@@ -1,0 +1,135 @@
+# ZERO2 Extended Testing Pack
+
+This pack adds a broader test strategy for the ZERO2 Dashboard backend. It is designed to be copied into the backend project root and run against a local Docker deployment.
+
+It goes beyond the existing smoke/E2E/stress scripts by covering:
+
+1. **API contract regression**
+2. **Client-feedback rule regression**
+3. **Role-based authorization, including READ_ONLY write blocking**
+4. **Backup CSV/Excel import behaviour**
+5. **Async import polling**
+6. **Invalid-input and security negative cases**
+7. **Data quality checks**
+8. **Concurrency and idempotency**
+9. **k6 load testing with thresholds**
+10. **NestJS unit-test examples for future internal tests**
+
+## Folder structure
+
+```text
+zero2_extended_test_pack/
+  requirements-test.txt
+  pytest.ini
+  run_extended_tests.ps1
+  run_k6_load_test.ps1
+  docs/
+    TESTING_METHOD_RESEARCH.md
+    TEST_MATRIX.md
+  tests/
+    conftest.py
+    api/
+      test_api_contract.py
+      test_client_feedback_rules.py
+    import_tests/
+      test_backup_import.py
+    security/
+      test_authz_and_invalid_inputs.py
+    data/
+      test_data_quality.py
+    reliability/
+      test_concurrency_idempotency.py
+    performance/
+      k6_zero2_api_load.js
+  nestjs-unit-examples/
+    README.md
+    manual-field.service.spec.ts
+    field-override.service.spec.ts
+```
+
+## Prerequisites
+
+Start the backend first:
+
+```powershell
+cd C:\Users\Lu\Downloads\zero2-mvp-backend
+docker compose up --build
+```
+
+Install Python test dependencies:
+
+```powershell
+py -m pip install -r .\zero2_extended_test_pack\requirements-test.txt
+```
+
+## Run all Python tests
+
+```powershell
+py -m pytest .\zero2_extended_test_pack\tests `
+  --base-url http://localhost:3000 `
+  -q
+```
+
+Or use the helper:
+
+```powershell
+.\zero2_extended_test_pack\run_extended_tests.ps1
+```
+
+## Run selected test groups
+
+API contract only:
+
+```powershell
+py -m pytest .\zero2_extended_test_pack\tests\api -q --base-url http://localhost:3000
+```
+
+Security/invalid input only:
+
+```powershell
+py -m pytest .\zero2_extended_test_pack\tests\security -q --base-url http://localhost:3000
+```
+
+Import behaviour only:
+
+```powershell
+py -m pytest .\zero2_extended_test_pack\tests\import_tests -q --base-url http://localhost:3000
+```
+
+Reliability/concurrency only:
+
+```powershell
+py -m pytest .\zero2_extended_test_pack\tests\reliability -q --base-url http://localhost:3000
+```
+
+## Run k6 performance test
+
+Install k6 first if needed, then:
+
+```powershell
+k6 run .\zero2_extended_test_pack\tests\performance\k6_zero2_api_load.js
+```
+
+Or use:
+
+```powershell
+.\zero2_extended_test_pack\run_k6_load_test.ps1
+```
+
+Optional environment variables:
+
+```powershell
+$env:ZERO2_BASE_URL="http://localhost:3000"
+$env:ZERO2_EMAIL="admin@zero2.local"
+$env:ZERO2_PASSWORD="Password123!"
+$env:ZERO2_RATE="30"
+$env:ZERO2_DURATION="2m"
+```
+
+## Notes
+
+- These tests create test subjects with prefixes such as `PYTEST-`, `ASYNC-`, `DQ-`, and `CONC-`.
+- The import tests use the retained CSV upload endpoint as a test/backup/EDC-export import path.
+- The Python tests focus on correctness and regression protection.
+- The k6 test focuses on performance thresholds and request latency/error rate.
+- The NestJS unit-test examples are templates for future internal Jest tests and are not run by the Python test command.

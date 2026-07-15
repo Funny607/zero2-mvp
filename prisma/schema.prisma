@@ -1,0 +1,289 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRoleName {
+  ADMIN
+  NCC_MONITOR
+  READ_ONLY
+}
+
+enum OverallStatus {
+  COMPLETE
+  PENDING
+  MISSING
+  OVERDUE
+  NOT_APPLICABLE
+}
+
+enum TrafficLight {
+  GREEN
+  AMBER
+  RED
+  GREY
+}
+
+enum JobStatus {
+  PENDING
+  RUNNING
+  SUCCESS
+  PARTIAL_SUCCESS
+  FAILED
+}
+
+enum ValueType {
+  TEXT
+  DATE
+  NUMBER
+  BOOLEAN
+  JSON
+  STATUS
+}
+
+enum SourceType {
+  C1
+  CSV
+  MANUAL
+  DERIVED
+}
+
+enum FileType {
+  CSV
+  EXCEL
+}
+
+model User {
+  id           String       @id @default(uuid())
+  email        String       @unique
+  name         String
+  passwordHash String
+  role         UserRoleName
+  isActive     Boolean      @default(true)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  auditLogs    AuditLog[]
+  importBatches ImportBatch[]
+  syncJobs     SyncJob[]
+  manualValues ManualValue[]
+  fieldOverrides FieldOverride[]
+}
+
+model Site {
+  id        String    @id @default(uuid())
+  code      String    @unique
+  name      String
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  subjects  Subject[]
+}
+
+model Subject {
+  id                 String        @id @default(uuid())
+  subjectNumber      String        @unique
+  c1SubjectId         String?
+  screeningNumber    String?
+  siteId             String?
+  site               Site?         @relation(fields: [siteId], references: [id])
+  registrationDate   DateTime?
+  isHidden           Boolean       @default(false)
+  hiddenReason       String?
+  overallStatus      OverallStatus @default(PENDING)
+  trafficLight       TrafficLight  @default(AMBER)
+  missingCount       Int           @default(0)
+  pendingCount       Int           @default(1)
+  completeCount      Int           @default(0)
+  overdueCount       Int           @default(0)
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  monitoringValues   MonitoringValue[]
+  manualValues       ManualValue[]
+  fieldOverrides     FieldOverride[]
+  rawEvents          RawC1Event[]
+  auditLogs          AuditLog[]
+
+  @@index([subjectNumber])
+  @@index([siteId])
+  @@index([overallStatus])
+  @@index([trafficLight])
+  @@index([isHidden])
+}
+
+model MonitoringField {
+  id                 String       @id @default(uuid())
+  key                String       @unique
+  label              String
+  sourceType         SourceType
+  valueType          ValueType
+  isDashboardVisible Boolean      @default(true)
+  isManuallyEditable Boolean      @default(false)
+  displayOrder       Int          @default(0)
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+
+  monitoringValues   MonitoringValue[]
+  manualValues       ManualValue[]
+  fieldOverrides     FieldOverride[]
+}
+
+model MonitoringValue {
+  id              String          @id @default(uuid())
+  subjectId       String
+  subject         Subject         @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  fieldId         String
+  field           MonitoringField @relation(fields: [fieldId], references: [id])
+  valueText       String?
+  valueDate       DateTime?
+  valueNumber     Float?
+  valueBoolean    Boolean?
+  valueJson       Json?
+  sourceRawEventId String?
+  sourceUpdatedAt DateTime?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  @@unique([subjectId, fieldId])
+  @@index([fieldId])
+}
+
+model ManualValue {
+  id          String          @id @default(uuid())
+  subjectId   String
+  subject     Subject         @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  fieldId     String
+  field       MonitoringField @relation(fields: [fieldId], references: [id])
+  valueText   String?
+  valueDate   DateTime?
+  valueNumber Float?
+  valueBoolean Boolean?
+  valueJson   Json?
+  reason      String?
+  updatedById String
+  updatedBy   User            @relation(fields: [updatedById], references: [id])
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  @@unique([subjectId, fieldId])
+}
+
+model FieldOverride {
+  id          String          @id @default(uuid())
+  subjectId   String
+  subject     Subject         @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  fieldId     String
+  field       MonitoringField @relation(fields: [fieldId], references: [id])
+  valueText   String?
+  valueDate   DateTime?
+  valueNumber Float?
+  valueBoolean Boolean?
+  valueJson   Json?
+  reason      String
+  isActive    Boolean         @default(true)
+  updatedById String
+  updatedBy   User            @relation(fields: [updatedById], references: [id])
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  @@index([subjectId, fieldId, isActive])
+}
+
+model ImportBatch {
+  id           String     @id @default(uuid())
+  fileName     String
+  fileType     FileType
+  status       JobStatus  @default(PENDING)
+  importedById String
+  importedBy   User       @relation(fields: [importedById], references: [id])
+  totalRows    Int        @default(0)
+  insertedRows Int        @default(0)
+  updatedRows  Int        @default(0)
+  failedRows   Int        @default(0)
+  startedAt    DateTime   @default(now())
+  finishedAt   DateTime?
+
+  errors       ImportError[]
+  rawEvents    RawC1Event[]
+}
+
+model ImportError {
+  id            String      @id @default(uuid())
+  importBatchId String
+  importBatch   ImportBatch @relation(fields: [importBatchId], references: [id], onDelete: Cascade)
+  rowNumber     Int
+  errorMessage  String
+  rawRow        Json?
+  createdAt     DateTime    @default(now())
+}
+
+model RawC1Event {
+  id                  String       @id @default(uuid())
+  subjectId            String?
+  subject              Subject?     @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  importBatchId        String?
+  importBatch          ImportBatch? @relation(fields: [importBatchId], references: [id], onDelete: SetNull)
+  sourceSystem         String       @default("C1_EDC")
+  sourceRowHash        String?
+  site                 String?
+  subjectNumber        String?
+  visitTitle           String?
+  formTitle            String?
+  questionLabel        String?
+  typeOfChange         String?
+  valueText            String?
+  eventDateTime        DateTime?
+  userName             String?
+  rawJson              Json
+  createdAt            DateTime     @default(now())
+
+  @@index([subjectNumber])
+  @@index([subjectId])
+  @@index([importBatchId])
+}
+
+model AuditLog {
+  id          String   @id @default(uuid())
+  actorUserId String?
+  actorUser   User?    @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+  subjectId   String?
+  subject     Subject? @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  action      String
+  entityType  String
+  entityId    String?
+  beforeJson  Json?
+  afterJson   Json?
+  reason      String?
+  createdAt   DateTime @default(now())
+
+  @@index([subjectId])
+  @@index([createdAt])
+}
+
+model SyncJob {
+  id          String     @id @default(uuid())
+  mode        String     @default("mock")
+  status      JobStatus  @default(PENDING)
+  triggeredById String?
+  triggeredBy User?      @relation(fields: [triggeredById], references: [id], onDelete: SetNull)
+  startedAt   DateTime   @default(now())
+  finishedAt  DateTime?
+  message     String?
+  totalEvents Int        @default(0)
+
+  logs        SyncLog[]
+}
+
+model SyncLog {
+  id        String   @id @default(uuid())
+  syncJobId String
+  syncJob   SyncJob  @relation(fields: [syncJobId], references: [id], onDelete: Cascade)
+  level     String
+  message   String
+  metaJson  Json?
+  createdAt DateTime @default(now())
+}

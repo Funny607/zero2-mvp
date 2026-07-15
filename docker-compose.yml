@@ -1,0 +1,32 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: zero2-dashboard-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: zero2_dashboard
+      POSTGRES_USER: zero2
+      POSTGRES_PASSWORD: zero2_password
+    volumes:
+      - zero2_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U zero2 -d zero2_dashboard"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: .
+    container_name: zero2-dashboard-api
+    restart: unless-stopped
+    env_file:
+      - .env
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    command: sh -c "npm run db:push && npm run db:generate && npm run db:seed && npm run start:prod"
+
+volumes:
+  zero2_pgdata:

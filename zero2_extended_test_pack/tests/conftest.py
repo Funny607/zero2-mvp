@@ -1,0 +1,171 @@
+from __future__ import annotations
+
+import csv
+import os
+import random
+import string
+import time
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+import pytest
+import requests
+
+
+def pytest_addoption(parser):
+    parser.addoption("--base-url", action="store", default=os.getenv("ZERO2_BASE_URL", "http://localhost:3000"))
+    parser.addoption("--admin-email", action="store", default=os.getenv("ZERO2_ADMIN_EMAIL", "admin@zero2.local"))
+    parser.addoption("--admin-password", action="store", default=os.getenv("ZERO2_ADMIN_PASSWORD", "Password123!"))
+    parser.addoption("--monitor-email", action="store", default=os.getenv("ZERO2_MONITOR_EMAIL", "monitor@zero2.local"))
+    parser.addoption("--monitor-password", action="store", default=os.getenv("ZERO2_MONITOR_PASSWORD", "Password123!"))
+    parser.addoption("--viewer-email", action="store", default=os.getenv("ZERO2_VIEWER_EMAIL", "viewer@zero2.local"))
+    parser.addoption("--viewer-password", action="store", default=os.getenv("ZERO2_VIEWER_PASSWORD", "Password123!"))
+
+
+@pytest.fixture(scope="session")
+def base_url(pytestconfig) -> str:
+    return pytestconfig.getoption("--base-url").rstrip("/")
+
+
+class Zero2Client:
+    def __init__(self, base_url: str, email: str, password: str):
+        self.base_url = base_url.rstrip("/")
+        self.email = email
+        self.password = password
+        self.session = requests.Session()
+        self.token: Optional[str] = None
+
+    def url(self, path: str) -> str:
+        return f"{self.base_url}{path}"
+
+    def login(self) -> str:
+        response = self.session.post(
+            self.url("/api/auth/login"),
+            json={"email": self.email, "password": self.password},
+            timeout=30,
+        )
+        assert response.status_code in (200, 201), response.text
+        self.token = response.json()["accessToken"]
+        return self.token
+
+    def headers(self) -> Dict[str, str]:
+        if not self.token:
+            self.login()
+        return {"Authorization": f"Bearer {self.token}"}
+
+    def get(self, path: str, **kwargs):
+        kwargs.setdefault("timeout", 60)
+        return self.session.get(self.url(path), headers=self.headers(), **kwargs)
+
+    def post(self, path: str, **kwargs):
+        kwargs.setdefault("timeout", 60)
+        return self.session.post(self.url(path), headers=self.headers(), **kwargs)
+
+    def patch(self, path: str, **kwargs):
+        kwargs.setdefault("timeout", 60)
+        return self.session.patch(self.url(path), headers=self.headers(), **kwargs)
+
+    def delete(self, path: str, **kwargs):
+        kwargs.setdefault("timeout", 60)
+        return self.session.delete(self.url(path), headers=self.headers(), **kwargs)
+
+
+@pytest.fixture(scope="session")
+def admin_client(pytestconfig, base_url) -> Zero2Client:
+    client = Zero2Client(
+        base_url,
+        pytestconfig.getoption("--admin-email"),
+        pytestconfig.getoption("--admin-password"),
+    )
+    client.login()
+    return client
+
+
+@pytest.fixture(scope="session")
+def monitor_client(pytestconfig, base_url) -> Zero2Client:
+    client = Zero2Client(
+        base_url,
+        pytestconfig.getoption("--monitor-email"),
+        pytestconfig.getoption("--monitor-password"),
+    )
+    client.login()
+    return client
+
+
+@pytest.fixture(scope="session")
+def viewer_client(pytestconfig, base_url) -> Zero2Client:
+    client = Zero2Client(
+        base_url,
+        pytestconfig.getoption("--viewer-email"),
+        pytestconfig.getoption("--viewer-password"),
+    )
+    client.login()
+    return client
+
+
+@pytest.fixture(scope="session")
+def run_id() -> str:
+    return time.strftime("%Y%m%d%H%M%S") + "-" + "".join(random.choice(string.ascii_lowercase) for _ in range(5))
+
+
+@pytest.fixture()
+def make_csv(tmp_path):
+    def _make_csv(prefix: str, rows: int = 3, dirty: bool = False) -> Path:
+        path = tmp_path / f"{prefix}.csv"
+        with path.open("w", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(f, fieldnames=["subjectNumber", "site", "registrationDate", "NSC", "NCC Comments"])
+            writer.writeheader()
+            for i in range(rows):
+                writer.writerow(
+                    {
+                        "subjectNumber": f"{prefix}-{i:03d}",
+                        "site": "PYTEST",
+                        "registrationDate": "2026-06-24",
+                        "NSC": "QA",
+                        "NCC Comments": f"pytest generated row {i}",
+                    }
+                )
+            if dirty:
+                writer.writerow(
+                    {
+                        "subjectNumber": "",
+                        "site": "PYTEST",
+                        "registrationDate": "not-a-date",
+                        "NSC": "BAD",
+                        "NCC Comments": "invalid row",
+                    }
+                )
+        return path
+
+    return _make_csv
+
+
+def upload_csv(client: Zero2Client, csv_path: Path, *, mode: Optional[str] = "sync", timeout: int = 120):
+    query = ""
+    if mode:
+        query = f"?mode={mode}"
+    with csv_path.open("rb") as f:
+        response = client.post(
+            f"/api/import/baseline{query}",
+            files={"file": (csv_path.name, f, "text/csv")},
+            timeout=timeout,
+        )
+    return response
+
+
+def ensure_subject(client: Zero2Client, make_csv, run_id: str) -> Dict[str, Any]:
+    prefix = f"PYTEST-{run_id}"
+    csv_path = make_csv(prefix, rows=1)
+    response = upload_csv(client, csv_path, mode="sync")
+    assert response.status_code in (200, 201), response.text
+
+    response = client.get(f"/api/subjects?page=1&pageSize=5&search={prefix}-000&showHidden=true")
+    assert response.status_code == 200, response.text
+    data = response.json().get("data", [])
+    assert data, f"No subject found for prefix {prefix}"
+    return data[0]
+
+
+@pytest.fixture()
+def imported_subject(admin_client, make_csv, run_id):
+    return ensure_subject(admin_client, make_csv, run_id)

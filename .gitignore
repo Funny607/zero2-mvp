@@ -1,0 +1,59 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+build/
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Python cache / pytest cache
+__pycache__/
+*.pyc
+.pytest_cache/
+zero2_extended_test_pack/.pytest_cache/
+
+# Test output
+stress-output/
+e2e-output/
+test-output/
+reports/
+
+# Local database / backups
+*.db
+*.sqlite
+*.sqlite3
+*.sql
+*.dump
+*.backup
+
+# Sensitive Clinical One / EDC exports
+Subject Data*.csv
+Subject Data*.xlsx
+clinical-one-export*
+c1-export*
+real-data/
+private-data/
+sensitive-data/
+
+# Archives
+*.zip
+*.7z
+*.rar
+*.tar
+*.gz
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
