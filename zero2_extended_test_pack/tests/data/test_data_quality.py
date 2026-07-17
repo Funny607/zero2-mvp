@@ -15,6 +15,9 @@ def test_imported_data_visible_in_table_detail_export_and_audit(admin_client, ma
     assert table.status_code == 200, table.text
     rows = table.json()["data"]
     assert len(rows) >= 2
+    assert all(row["zeroId"] == row["subjectNumber"] for row in rows)
+    assert all(row["nscAssignment"] == "QA" for row in rows)
+    assert all(row["centralReviewDueDate"] for row in rows)
 
     first = rows[0]
     detail = admin_client.get(f"/api/subjects/{first['id']}")

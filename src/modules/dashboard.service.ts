@@ -2,6 +2,16 @@ import { Injectable } from '@nestjs/common';
 import { JobStatus, OverallStatus } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 
+export function newestCompletedAt(
+  ...values: Array<Date | null | undefined>
+): Date | null {
+  return values.reduce<Date | null>((latest, value) => {
+    if (!value) return latest;
+    if (!latest || value.getTime() > latest.getTime()) return value;
+    return latest;
+  }, null);
+}
+
 @Injectable()
 export class DashboardService {
   constructor(private readonly prisma: PrismaService) {}
@@ -25,7 +35,8 @@ export class DashboardService {
       missing,
       overdue,
       notApplicable,
-      lastSyncAt: lastSync?.finishedAt ?? lastImport?.finishedAt ?? null,
+      // A newer file import must not be hidden by an older API sync job.
+      lastSyncAt: newestCompletedAt(lastSync?.finishedAt, lastImport?.finishedAt),
     };
   }
 }

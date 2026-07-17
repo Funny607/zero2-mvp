@@ -34,6 +34,9 @@ def test_viewer_cannot_perform_write_operations(viewer_client, imported_subject,
     )
     assert response.status_code in (401, 403), response.text
 
+    response = viewer_client.get("/api/import/batches")
+    assert response.status_code in (401, 403), response.text
+
     response = viewer_client.post("/api/sync/refresh", json={"mode": "incremental"})
     assert response.status_code in (401, 403), response.text
 
@@ -49,6 +52,9 @@ def test_viewer_cannot_perform_write_operations(viewer_client, imported_subject,
 
 @pytest.mark.security
 def test_monitor_cannot_admin_only_import(monitor_client, make_csv, run_id):
+    history = monitor_client.get("/api/import/batches")
+    assert history.status_code in (401, 403), history.text
+
     csv_path = make_csv(f"MONITOR-IMPORT-{run_id}", rows=1)
     with csv_path.open("rb") as f:
         response = monitor_client.post(

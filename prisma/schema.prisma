@@ -67,10 +67,10 @@ model User {
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
 
-  auditLogs    AuditLog[]
-  importBatches ImportBatch[]
-  syncJobs     SyncJob[]
-  manualValues ManualValue[]
+  auditLogs      AuditLog[]
+  importBatches  ImportBatch[]
+  syncJobs       SyncJob[]
+  manualValues   ManualValue[]
   fieldOverrides FieldOverride[]
 }
 
@@ -86,7 +86,7 @@ model Site {
 model Subject {
   id                 String        @id @default(uuid())
   subjectNumber      String        @unique
-  c1SubjectId         String?
+  c1SubjectId        String?
   screeningNumber    String?
   siteId             String?
   site               Site?         @relation(fields: [siteId], references: [id])
@@ -99,116 +99,121 @@ model Subject {
   pendingCount       Int           @default(1)
   completeCount      Int           @default(0)
   overdueCount       Int           @default(0)
+  lastSyncedAt       DateTime?
+  statusCalculatedAt DateTime?
   createdAt          DateTime      @default(now())
   updatedAt          DateTime      @updatedAt
 
-  monitoringValues   MonitoringValue[]
-  manualValues       ManualValue[]
-  fieldOverrides     FieldOverride[]
-  rawEvents          RawC1Event[]
-  auditLogs          AuditLog[]
+  monitoringValues MonitoringValue[]
+  manualValues     ManualValue[]
+  fieldOverrides   FieldOverride[]
+  rawEvents        RawC1Event[]
+  auditLogs        AuditLog[]
 
   @@index([subjectNumber])
+  @@index([c1SubjectId])
+  @@index([screeningNumber])
   @@index([siteId])
   @@index([overallStatus])
   @@index([trafficLight])
   @@index([isHidden])
+  @@index([lastSyncedAt])
 }
 
 model MonitoringField {
-  id                 String       @id @default(uuid())
-  key                String       @unique
+  id                 String     @id @default(uuid())
+  key                String     @unique
   label              String
   sourceType         SourceType
   valueType          ValueType
-  isDashboardVisible Boolean      @default(true)
-  isManuallyEditable Boolean      @default(false)
-  displayOrder       Int          @default(0)
-  createdAt          DateTime     @default(now())
-  updatedAt          DateTime     @updatedAt
+  isDashboardVisible Boolean    @default(true)
+  isManuallyEditable Boolean    @default(false)
+  displayOrder       Int        @default(0)
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
 
-  monitoringValues   MonitoringValue[]
-  manualValues       ManualValue[]
-  fieldOverrides     FieldOverride[]
+  monitoringValues MonitoringValue[]
+  manualValues     ManualValue[]
+  fieldOverrides   FieldOverride[]
 }
 
 model MonitoringValue {
-  id              String          @id @default(uuid())
-  subjectId       String
-  subject         Subject         @relation(fields: [subjectId], references: [id], onDelete: Cascade)
-  fieldId         String
-  field           MonitoringField @relation(fields: [fieldId], references: [id])
-  valueText       String?
-  valueDate       DateTime?
-  valueNumber     Float?
-  valueBoolean    Boolean?
-  valueJson       Json?
+  id               String          @id @default(uuid())
+  subjectId        String
+  subject          Subject         @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  fieldId          String
+  field            MonitoringField @relation(fields: [fieldId], references: [id])
+  valueText        String?
+  valueDate        DateTime?
+  valueNumber      Float?
+  valueBoolean     Boolean?
+  valueJson        Json?
   sourceRawEventId String?
-  sourceUpdatedAt DateTime?
-  createdAt       DateTime        @default(now())
-  updatedAt       DateTime        @updatedAt
+  sourceUpdatedAt  DateTime?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
 
   @@unique([subjectId, fieldId])
   @@index([fieldId])
 }
 
 model ManualValue {
-  id          String          @id @default(uuid())
-  subjectId   String
-  subject     Subject         @relation(fields: [subjectId], references: [id], onDelete: Cascade)
-  fieldId     String
-  field       MonitoringField @relation(fields: [fieldId], references: [id])
-  valueText   String?
-  valueDate   DateTime?
-  valueNumber Float?
+  id           String          @id @default(uuid())
+  subjectId    String
+  subject      Subject         @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  fieldId      String
+  field        MonitoringField @relation(fields: [fieldId], references: [id])
+  valueText    String?
+  valueDate    DateTime?
+  valueNumber  Float?
   valueBoolean Boolean?
-  valueJson   Json?
-  reason      String?
-  updatedById String
-  updatedBy   User            @relation(fields: [updatedById], references: [id])
-  createdAt   DateTime        @default(now())
-  updatedAt   DateTime        @updatedAt
+  valueJson    Json?
+  reason       String?
+  updatedById  String
+  updatedBy    User            @relation(fields: [updatedById], references: [id])
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
 
   @@unique([subjectId, fieldId])
 }
 
 model FieldOverride {
-  id          String          @id @default(uuid())
-  subjectId   String
-  subject     Subject         @relation(fields: [subjectId], references: [id], onDelete: Cascade)
-  fieldId     String
-  field       MonitoringField @relation(fields: [fieldId], references: [id])
-  valueText   String?
-  valueDate   DateTime?
-  valueNumber Float?
+  id           String          @id @default(uuid())
+  subjectId    String
+  subject      Subject         @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  fieldId      String
+  field        MonitoringField @relation(fields: [fieldId], references: [id])
+  valueText    String?
+  valueDate    DateTime?
+  valueNumber  Float?
   valueBoolean Boolean?
-  valueJson   Json?
-  reason      String
-  isActive    Boolean         @default(true)
-  updatedById String
-  updatedBy   User            @relation(fields: [updatedById], references: [id])
-  createdAt   DateTime        @default(now())
-  updatedAt   DateTime        @updatedAt
+  valueJson    Json?
+  reason       String
+  isActive     Boolean         @default(true)
+  updatedById  String
+  updatedBy    User            @relation(fields: [updatedById], references: [id])
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
 
   @@index([subjectId, fieldId, isActive])
 }
 
 model ImportBatch {
-  id           String     @id @default(uuid())
+  id           String    @id @default(uuid())
   fileName     String
   fileType     FileType
-  status       JobStatus  @default(PENDING)
+  status       JobStatus @default(PENDING)
   importedById String
-  importedBy   User       @relation(fields: [importedById], references: [id])
-  totalRows    Int        @default(0)
-  insertedRows Int        @default(0)
-  updatedRows  Int        @default(0)
-  failedRows   Int        @default(0)
-  startedAt    DateTime   @default(now())
+  importedBy   User      @relation(fields: [importedById], references: [id])
+  totalRows    Int       @default(0)
+  insertedRows Int       @default(0)
+  updatedRows  Int       @default(0)
+  failedRows   Int       @default(0)
+  startedAt    DateTime  @default(now())
   finishedAt   DateTime?
 
-  errors       ImportError[]
-  rawEvents    RawC1Event[]
+  errors    ImportError[]
+  rawEvents RawC1Event[]
 }
 
 model ImportError {
@@ -222,24 +227,24 @@ model ImportError {
 }
 
 model RawC1Event {
-  id                  String       @id @default(uuid())
-  subjectId            String?
-  subject              Subject?     @relation(fields: [subjectId], references: [id], onDelete: SetNull)
-  importBatchId        String?
-  importBatch          ImportBatch? @relation(fields: [importBatchId], references: [id], onDelete: SetNull)
-  sourceSystem         String       @default("C1_EDC")
-  sourceRowHash        String?
-  site                 String?
-  subjectNumber        String?
-  visitTitle           String?
-  formTitle            String?
-  questionLabel        String?
-  typeOfChange         String?
-  valueText            String?
-  eventDateTime        DateTime?
-  userName             String?
-  rawJson              Json
-  createdAt            DateTime     @default(now())
+  id            String       @id @default(uuid())
+  subjectId     String?
+  subject       Subject?     @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  importBatchId String?
+  importBatch   ImportBatch? @relation(fields: [importBatchId], references: [id], onDelete: SetNull)
+  sourceSystem  String       @default("C1_EDC")
+  sourceRowHash String?      @unique
+  site          String?
+  subjectNumber String?
+  visitTitle    String?
+  formTitle     String?
+  questionLabel String?
+  typeOfChange  String?
+  valueText     String?
+  eventDateTime DateTime?
+  userName      String?
+  rawJson       Json
+  createdAt     DateTime     @default(now())
 
   @@index([subjectNumber])
   @@index([subjectId])
@@ -265,17 +270,17 @@ model AuditLog {
 }
 
 model SyncJob {
-  id          String     @id @default(uuid())
-  mode        String     @default("mock")
-  status      JobStatus  @default(PENDING)
+  id            String    @id @default(uuid())
+  mode          String    @default("mock")
+  status        JobStatus @default(PENDING)
   triggeredById String?
-  triggeredBy User?      @relation(fields: [triggeredById], references: [id], onDelete: SetNull)
-  startedAt   DateTime   @default(now())
-  finishedAt  DateTime?
-  message     String?
-  totalEvents Int        @default(0)
+  triggeredBy   User?     @relation(fields: [triggeredById], references: [id], onDelete: SetNull)
+  startedAt     DateTime  @default(now())
+  finishedAt    DateTime?
+  message       String?
+  totalEvents   Int       @default(0)
 
-  logs        SyncLog[]
+  logs SyncLog[]
 }
 
 model SyncLog {
