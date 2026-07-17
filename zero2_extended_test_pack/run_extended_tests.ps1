@@ -1,7 +1,37 @@
 param(
-  [string]$BaseUrl = "http://localhost:3000"
+  [string]$BaseUrl = "http://localhost:3000",
+  [string]$PythonPath = ""
 )
 
+$ErrorActionPreference = "Stop"
+$ProjectRoot = Split-Path -Parent $PSScriptRoot
+
+if (-not $PythonPath) {
+  $VenvRoot = Join-Path $ProjectRoot ".venv-zero2-tests"
+  $PythonPath = Join-Path $VenvRoot "Scripts\python.exe"
+  if (-not (Test-Path -LiteralPath $PythonPath)) {
+    Write-Host "Creating test virtual environment at $VenvRoot"
+    py -3 -m venv $VenvRoot
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  }
+}
+
+if (-not (Test-Path -LiteralPath $PythonPath)) {
+  throw "Python executable not found: $PythonPath"
+}
+
+$BaseTemp = Join-Path $ProjectRoot (
+  "pytest-temp-{0}-{1}" -f (Get-Date -Format "yyyyMMdd-HHmmss"), $PID
+)
+New-Item -ItemType Directory -Path $BaseTemp | Out-Null
+
 Write-Host "Running ZERO2 extended Python tests against $BaseUrl"
-py -m pip install -r "$PSScriptRoot\requirements-test.txt"
-py -m pytest "$PSScriptRoot\tests" --base-url $BaseUrl -q
+Write-Host "Using project-local pytest temp directory $BaseTemp"
+& $PythonPath -m pip install -r "$PSScriptRoot\requirements-test.txt"
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+& $PythonPath -m pytest "$PSScriptRoot\tests" `
+  --base-url $BaseUrl `
+  --basetemp $BaseTemp `
+  -q
+exit $LASTEXITCODE

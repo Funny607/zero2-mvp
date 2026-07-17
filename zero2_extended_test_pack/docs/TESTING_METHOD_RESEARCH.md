@@ -1,6 +1,6 @@
 # Testing Method Research for ZERO2 Dashboard Backend
 
-The ZERO2 backend is a NestJS + Prisma + PostgreSQL API with authentication, role-based authorization, CSV/Excel backup import, data synchronization, manual NSC assignment, audit trail, dashboard aggregation, analytics, and export.
+The ZERO2 backend is a NestJS + Prisma + PostgreSQL API with authentication, role-based authorization, Clinical One CSV backup import, data synchronization, manual NSC assignment, audit trail, dashboard aggregation, analytics, and export.
 
 The test strategy follows common patterns used in similar web API/backend projects:
 

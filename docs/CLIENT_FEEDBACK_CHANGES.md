@@ -28,12 +28,16 @@ other C1/EDC sourced fields
 
 ## CSV upload retained
 
-CSV/Excel upload is retained for:
+Clinical One CSV upload is retained for:
 
 - local testing;
 - backup import;
 - C1 API outage fallback;
-- importing an EDC-downloaded CSV/Excel when API sync would be too slow or unavailable.
+- importing an EDC-downloaded CSV when API sync would be too slow or unavailable.
+
+Legacy XLS/XLSX parsing was removed in Batch 4 because Sprint 1 specifies the
+Clinical One CSV report and the previous spreadsheet parser has unpatched
+security vulnerabilities.
 
 Default upload is async to avoid long HTTP request blocking.
 
@@ -44,5 +48,5 @@ Default upload is async to avoid long HTTP request blocking.
 | View dashboard/subjects | yes | yes | yes |
 | Edit NSC assignment | yes | yes | no |
 | Field override | yes | yes | no |
-| CSV/Excel import | yes | no | no |
+| Clinical One CSV import/history | yes | no | no |
 | Sync refresh | yes | yes | no |

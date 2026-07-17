@@ -1,40 +1,281 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { OverallStatus, SourceType, TrafficLight, UserRoleName, ValueType } from '@prisma/client';
+import { Prisma, SourceType, ValueType } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
-import { makeTypedValue, parseDateValue, readTypedValue } from '../common/utils/value.util';
+import {
+  makeTypedValue,
+  parseDateValue,
+  parseImportDateValue,
+  readTypedValue,
+} from '../common/utils/value.util';
 import { RequestUser } from '../common/types/request-user.type';
+import {
+  computeSourceRowHash,
+  extractNscAssignment,
+  extractRegistrationDateValue,
+  extractSiteIdentity,
+  extractSubjectIdentity,
+  makeJsonSafeRow,
+  mapC1MonitoringFields,
+} from './c1-import-mapping';
+import { parseBooleanValue, parseSubjectListQuery } from './subject-query';
+import {
+  aggregateStage1Rows,
+  calculateStage1Status,
+  Stage1MappedField,
+  STAGE1_C1_FIELD_KEYS,
+  STAGE1_FIELD_DEFINITIONS,
+  stage1FieldSourceType,
+} from './stage1-monitoring';
 
-function intQuery(value: any, fallback: number, min: number, max: number): number {
-  const n = Number(value);
-  if (!Number.isFinite(n)) return fallback;
-  return Math.min(max, Math.max(min, Math.trunc(n)));
+type DatabaseClient = PrismaService | Prisma.TransactionClient;
+
+const SUBJECT_RELATIONS = {
+  site: true,
+  monitoringValues: {
+    where: { field: { isDashboardVisible: true } },
+    include: { field: true },
+  },
+  manualValues: {
+    where: { field: { isDashboardVisible: true } },
+    include: { field: true },
+  },
+  fieldOverrides: {
+    where: { isActive: true, field: { isDashboardVisible: true } },
+    include: { field: true },
+  },
+} as const;
+
+function isoOrNull(value: Date | string | null | undefined): string | null {
+  if (!value) return null;
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
-function isoOrNull(value: Date | null | undefined) {
-  return value ? value.toISOString() : null;
+function serializeValue(value: unknown): unknown {
+  if (value instanceof Date) return value.toISOString();
+  if (Array.isArray(value)) return value.map(serializeValue);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([key, item]) => [
+        key,
+        serializeValue(item),
+      ]),
+    );
+  }
+  return value ?? null;
+}
+
+function latestDate(values: Array<Date | string | null | undefined>): Date | null {
+  let latest: Date | null = null;
+  for (const value of values) {
+    if (!value) continue;
+    const candidate = value instanceof Date ? value : new Date(value);
+    if (Number.isNaN(candidate.getTime())) continue;
+    if (!latest || candidate.getTime() > latest.getTime()) latest = candidate;
+  }
+  return latest;
+}
+
+function normalizeReason(value: unknown, required = false): string | null {
+  if (value === undefined || value === null) {
+    if (required) throw new BadRequestException('reason is required');
+    return null;
+  }
+  if (typeof value !== 'string') throw new BadRequestException('reason must be text');
+  const reason = value.trim();
+  if (!reason && required) throw new BadRequestException('reason is required');
+  if (reason.length > 2000) throw new BadRequestException('reason is too long');
+  return reason || null;
+}
+
+function normalizeManualText(value: unknown): string | null {
+  if (value === undefined || value === null || value === '') return null;
+  if (typeof value === 'object') {
+    throw new BadRequestException('NSC Assignment must be text');
+  }
+  const text = String(value).trim();
+  if (text.length > 200) throw new BadRequestException('NSC Assignment value is too long');
+  return text || null;
+}
+
+function nullableText(value: unknown): string | null {
+  if (value === undefined || value === null || value === '') return null;
+  return String(value);
 }
 
 @Injectable()
 export class SubjectsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async ensureField(key: string, label: string, sourceType: SourceType, valueType: ValueType, manual = false) {
-    return this.prisma.monitoringField.upsert({
+  private async ensureField(
+    db: DatabaseClient,
+    key: string,
+    label: string,
+    sourceType: SourceType,
+    valueType: ValueType,
+    manual = false,
+    displayOrder?: number,
+  ) {
+    const orderUpdate = displayOrder === undefined ? {} : { displayOrder };
+    return db.monitoringField.upsert({
       where: { key },
-      update: { label, sourceType, valueType, isManuallyEditable: manual },
-      create: { key, label, sourceType, valueType, isManuallyEditable: manual },
+      update: {
+        label,
+        sourceType,
+        valueType,
+        isDashboardVisible: true,
+        isManuallyEditable: manual,
+        ...orderUpdate,
+      },
+      create: {
+        key,
+        label,
+        sourceType,
+        valueType,
+        isDashboardVisible: true,
+        isManuallyEditable: manual,
+        displayOrder: displayOrder ?? 0,
+      },
     });
   }
 
-  mapSubject(subject: any) {
+  projectEffectiveFields(subject: any) {
+    const fields = new Map<string, any>();
+
+    for (const value of subject.monitoringValues ?? []) {
+      fields.set(value.field.key, {
+        key: value.field.key,
+        label: value.field.label,
+        sourceType: value.field.sourceType,
+        origin: value.field.sourceType,
+        valueType: value.field.valueType,
+        value: serializeValue(readTypedValue(value)),
+        displayOrder: value.field.displayOrder,
+        updatedAt: isoOrNull(value.updatedAt),
+        sourceUpdatedAt: isoOrNull(value.sourceUpdatedAt),
+      });
+    }
+
+    for (const value of subject.manualValues ?? []) {
+      fields.set(value.field.key, {
+        key: value.field.key,
+        label: value.field.label,
+        sourceType: 'MANUAL',
+        origin: 'MANUAL',
+        valueType: value.field.valueType,
+        value: serializeValue(readTypedValue(value)),
+        displayOrder: value.field.displayOrder,
+        updatedAt: isoOrNull(value.updatedAt),
+        sourceUpdatedAt: null,
+      });
+    }
+
+    for (const value of subject.fieldOverrides ?? []) {
+      fields.set(value.field.key, {
+        key: value.field.key,
+        label: value.field.label,
+        sourceType: 'OVERRIDE',
+        declaredSourceType: value.field.sourceType,
+        origin: 'OVERRIDE',
+        valueType: value.field.valueType,
+        value: serializeValue(readTypedValue(value)),
+        displayOrder: value.field.displayOrder,
+        updatedAt: isoOrNull(value.updatedAt),
+        sourceUpdatedAt: null,
+        reason: value.reason,
+      });
+    }
+
+    if (!fields.has('central_review_due_date') && subject.registrationDate) {
+      const registrationDate = new Date(subject.registrationDate);
+      if (!Number.isNaN(registrationDate.getTime())) {
+        const dueDate = new Date(registrationDate.getTime() + 14 * 24 * 60 * 60 * 1000);
+        fields.set('central_review_due_date', {
+          key: 'central_review_due_date',
+          label: 'Central Review Due Date',
+          sourceType: 'DERIVED',
+          origin: 'DERIVED',
+          valueType: 'DATE',
+          value: dueDate.toISOString(),
+          displayOrder: 300,
+          updatedAt: isoOrNull(subject.updatedAt),
+          sourceUpdatedAt: null,
+        });
+      }
+    }
+
+    return [...fields.values()].sort(
+      (left, right) =>
+        (left.displayOrder ?? 0) - (right.displayOrder ?? 0) ||
+        left.key.localeCompare(right.key),
+    );
+  }
+
+  mapSubject(subject: any, effectiveFields = this.projectEffectiveFields(subject)) {
+    const fieldValues = Object.fromEntries(
+      effectiveFields.map((field: any) => [field.key, field.value]),
+    );
+    const updatedAt = latestDate([
+      subject.updatedAt,
+      ...(subject.monitoringValues ?? []).map((value: any) => value.updatedAt),
+      ...(subject.manualValues ?? []).map((value: any) => value.updatedAt),
+      ...(subject.fieldOverrides ?? []).map((value: any) => value.updatedAt),
+    ]);
+    const lastSyncedAt = latestDate([
+      subject.lastSyncedAt,
+      ...(subject.monitoringValues ?? []).map((value: any) => value.sourceUpdatedAt),
+    ]);
+
     return {
       id: subject.id,
       subjectNumber: subject.subjectNumber,
-      c1SubjectId: subject.c1SubjectId,
-      screeningNumber: subject.screeningNumber,
+      zeroId: subject.subjectNumber,
+      c1SubjectId: subject.c1SubjectId ?? null,
+      screeningNumber: subject.screeningNumber ?? null,
       site: subject.site?.code ?? subject.site?.name ?? null,
+      siteCode: subject.site?.code ?? null,
       siteName: subject.site?.name ?? null,
       registrationDate: isoOrNull(subject.registrationDate),
+      nsc: fieldValues.nsc ?? null,
+      nscAssignment: fieldValues.nsc ?? null,
+      nccComments: fieldValues.ncc_comments ?? null,
+      sampleSubmissionStatus: fieldValues.sample_submission_status ?? null,
+      centralReviewDueDate: fieldValues.central_review_due_date ?? null,
+      registrationMonitoringStatus: fieldValues.registration_monitoring_status ?? null,
+      mainConsentType: fieldValues.main_consent_type ?? null,
+      mainConsentMonitoringStatus: fieldValues.main_consent_monitoring_status ?? null,
+      mainConsentDelegated: fieldValues.main_consent_delegated ?? null,
+      germlineConsentType: fieldValues.germline_consent_type ?? null,
+      germlineConsentMonitoringStatus:
+        fieldValues.germline_consent_monitoring_status ?? null,
+      germlineConsentDelegated: fieldValues.germline_consent_delegated ?? null,
+      currentOncologistRecorded: fieldValues.current_oncologist_recorded ?? false,
+      oncologistEmailRecorded: fieldValues.oncologist_email_recorded ?? false,
+      patientStateRecorded: fieldValues.patient_state_recorded ?? false,
+      patientPostcodeRecorded: fieldValues.patient_postcode_recorded ?? false,
+      patientEventsMonitoringStatus:
+        fieldValues.patient_events_monitoring_status ?? null,
+      cohortAtRegistration: fieldValues.cohort_at_registration ?? null,
+      cohortAtRegistrationVerificationStatus:
+        fieldValues.cohort_at_registration_verification_status ?? null,
+      postRegistrationCohortStatus:
+        fieldValues.post_registration_cohort_status ?? null,
+      confirmedCohort: fieldValues.confirmed_cohort ?? null,
+      confirmedCohortVerificationStatus:
+        fieldValues.confirmed_cohort_verification_status ?? null,
+      centralReviewCohort: fieldValues.central_review_cohort ?? null,
+      tumourCollectionDate: fieldValues.tumour_collection_date ?? null,
+      tumourLinkVerificationStatus:
+        fieldValues.tumour_link_verification_status ?? null,
+      germlineCollectionDate: fieldValues.germline_collection_date ?? null,
+      germlineLinkVerificationStatus:
+        fieldValues.germline_link_verification_status ?? null,
+      finalSampleReceivedDate: fieldValues.final_sample_received_date ?? null,
+      sampleComments: fieldValues.sample_comments ?? null,
+      essentialDocumentsStatus: fieldValues.essential_documents_status ?? null,
+      gpsMonitoringStatus: fieldValues.gps_monitoring_status ?? null,
+      diagnosisVisitVisible: fieldValues.diagnosis_visit_visible ?? false,
+      centralReviewStatus: fieldValues.sample_submission_status ?? null,
       overallStatus: subject.overallStatus,
       trafficLight: subject.trafficLight,
       missingCount: subject.missingCount,
@@ -42,216 +283,618 @@ export class SubjectsService {
       completeCount: subject.completeCount,
       overdueCount: subject.overdueCount,
       isHidden: subject.isHidden,
-      updatedAt: isoOrNull(subject.updatedAt),
+      hiddenReason: subject.hiddenReason ?? null,
+      fieldValues,
+      statusCalculatedAt: isoOrNull(subject.statusCalculatedAt),
+      lastSyncedAt: isoOrNull(lastSyncedAt),
+      lastSyncAt: isoOrNull(lastSyncedAt),
+      createdAt: isoOrNull(subject.createdAt),
+      updatedAt: isoOrNull(updatedAt),
     };
   }
 
   async list(query: any) {
-    const page = intQuery(query.page, 1, 1, 100000);
-    const pageSize = intQuery(query.pageSize, 25, 1, 100);
-    const search = typeof query.search === 'string' ? query.search.slice(0, 200) : undefined;
-    const showHidden = String(query.showHidden).toLowerCase() === 'true';
-
-    const where: any = {};
-    if (!showHidden) where.isHidden = false;
-    if (search) {
-      where.OR = [
-        { subjectNumber: { contains: search, mode: 'insensitive' } },
-        { screeningNumber: { contains: search, mode: 'insensitive' } },
-        { site: { is: { code: { contains: search, mode: 'insensitive' } } } },
-        { site: { is: { name: { contains: search, mode: 'insensitive' } } } },
-      ];
-    }
-
+    const parsed = parseSubjectListQuery(query);
     const [total, rows] = await this.prisma.$transaction([
-      this.prisma.subject.count({ where }),
+      this.prisma.subject.count({ where: parsed.where }),
       this.prisma.subject.findMany({
-        where,
-        include: { site: true },
-        orderBy: { subjectNumber: 'asc' },
-        skip: (page - 1) * pageSize,
-        take: pageSize,
+        where: parsed.where,
+        include: SUBJECT_RELATIONS,
+        orderBy: parsed.orderBy,
+        skip: (parsed.page - 1) * parsed.pageSize,
+        take: parsed.pageSize,
       }),
     ]);
 
     return {
-      data: rows.map((s) => this.mapSubject(s)),
-      pagination: { page, pageSize, total, totalPages: Math.ceil(total / pageSize) },
+      data: rows.map((subject) => this.mapSubject(subject)),
+      pagination: {
+        page: parsed.page,
+        pageSize: parsed.pageSize,
+        total,
+        totalPages: Math.ceil(total / parsed.pageSize),
+      },
     };
   }
 
-  async getSubjectOrThrow(id: string) {
-    const subject = await this.prisma.subject.findUnique({ where: { id }, include: { site: true } });
+  async listForExport(query: any) {
+    const parsed = parseSubjectListQuery({ ...query, page: 1, pageSize: 100 });
+    const rows = await this.prisma.subject.findMany({
+      where: parsed.where,
+      include: SUBJECT_RELATIONS,
+      orderBy: parsed.orderBy,
+    });
+    return rows.map((subject) => this.mapSubject(subject));
+  }
+
+  private async getSubjectOrThrow(id: string, db: DatabaseClient = this.prisma) {
+    const subject = await db.subject.findUnique({
+      where: { id },
+      include: SUBJECT_RELATIONS,
+    });
     if (!subject) throw new NotFoundException('Subject not found');
     return subject;
   }
 
-  async detail(id: string) {
-    const subject = await this.getSubjectOrThrow(id);
-    const [monitoringValues, manualValues, overrides] = await Promise.all([
-      this.prisma.monitoringValue.findMany({ where: { subjectId: id }, include: { field: true }, orderBy: { field: { displayOrder: 'asc' } } }),
-      this.prisma.manualValue.findMany({ where: { subjectId: id }, include: { field: true } }),
-      this.prisma.fieldOverride.findMany({ where: { subjectId: id, isActive: true }, include: { field: true } }),
-    ]);
-
-    const fields = [
-      ...monitoringValues.map((v) => ({
-        key: v.field.key,
-        label: v.field.label,
-        sourceType: v.field.sourceType,
-        value: readTypedValue(v),
-      })),
-      ...manualValues.map((v) => ({
-        key: v.field.key,
-        label: v.field.label,
-        sourceType: 'MANUAL',
-        value: readTypedValue(v),
-      })),
-      ...overrides.map((v) => ({
-        key: v.field.key,
-        label: v.field.label,
-        sourceType: 'OVERRIDE',
-        value: readTypedValue(v),
-        reason: v.reason,
-      })),
-    ];
+  private detailFromSubject(subject: any) {
+    const fields = this.projectEffectiveFields(subject);
+    const fieldValues = Object.fromEntries(fields.map((field: any) => [field.key, field.value]));
+    const status = calculateStage1Status({
+      registrationDate: subject.registrationDate,
+      centralReviewDueDate: this.dateOrNull(fieldValues.central_review_due_date),
+      nscAssignment: fieldValues.nsc,
+      fieldValues,
+      asOf: subject.statusCalculatedAt ?? new Date(),
+    });
+    const detailedFields = [...fields];
+    const presentKeys = new Set(fields.map((field: any) => field.key));
+    for (const definition of STAGE1_FIELD_DEFINITIONS) {
+      if (presentKeys.has(definition.key)) continue;
+      detailedFields.push({
+        key: definition.key,
+        label: definition.label,
+        sourceType: stage1FieldSourceType(definition.key),
+        origin: stage1FieldSourceType(definition.key),
+        valueType: definition.valueType,
+        value: null,
+        displayOrder: definition.displayOrder,
+        updatedAt: null,
+        sourceUpdatedAt: null,
+      });
+    }
+    detailedFields.sort(
+      (left: any, right: any) =>
+        (left.displayOrder ?? 0) - (right.displayOrder ?? 0) ||
+        left.key.localeCompare(right.key),
+    );
+    const annotatedFields = detailedFields.map((field: any) => ({
+      ...field,
+      status: status.fieldStatuses[field.key] ?? null,
+    }));
 
     return {
-      subject: this.mapSubject(subject),
-      fields,
-      monitoringValues: fields,
-      manualFields: manualValues.map((v) => ({ key: v.field.key, value: readTypedValue(v), reason: v.reason })),
-      overrides: overrides.map((v) => ({ key: v.field.key, value: readTypedValue(v), reason: v.reason })),
+      subject: this.mapSubject(subject, fields),
+      statusSummary: status,
+      fields: annotatedFields,
+      fieldValues,
+      // Kept as an alias for existing clients while `fields` remains the
+      // canonical, de-duplicated effective-field collection.
+      monitoringValues: annotatedFields,
+      manualFields: (subject.manualValues ?? []).map((value: any) => ({
+        key: value.field.key,
+        value: serializeValue(readTypedValue(value)),
+        reason: value.reason,
+        updatedAt: isoOrNull(value.updatedAt),
+      })),
+      overrides: (subject.fieldOverrides ?? []).map((value: any) => ({
+        key: value.field.key,
+        value: serializeValue(readTypedValue(value)),
+        reason: value.reason,
+        updatedAt: isoOrNull(value.updatedAt),
+      })),
     };
   }
 
-  async updateManualFields(id: string, body: any, user: RequestUser) {
-    await this.getSubjectOrThrow(id);
-    if (!Array.isArray(body?.fields)) throw new BadRequestException('fields must be an array');
+  private async detailWithDb(id: string, db: DatabaseClient) {
+    return this.detailFromSubject(await this.getSubjectOrThrow(id, db));
+  }
 
-    const before = await this.detail(id);
-    const nscField = await this.ensureField('nsc', 'NSC Assignment', SourceType.MANUAL, ValueType.TEXT, true);
+  async detail(id: string) {
+    return this.detailWithDb(id, this.prisma);
+  }
 
-    for (const item of body.fields) {
-      if (!item || item.key !== 'nsc') {
-        throw new BadRequestException('Only NSC Assignment is dashboard-editable. Other C1-EDC fields are read-only and must be corrected in C1-EDC.');
-      }
-      const value = String(item.value ?? '');
-      if (value.length > 10000) throw new BadRequestException('NSC Assignment value is too long');
-      await this.prisma.manualValue.upsert({
-        where: { subjectId_fieldId: { subjectId: id, fieldId: nscField.id } },
-        update: { valueText: value, reason: body.reason ?? null, updatedById: user.id },
-        create: { subjectId: id, fieldId: nscField.id, valueText: value, reason: body.reason ?? null, updatedById: user.id },
-      });
-    }
+  private dateOrNull(value: unknown): Date | null {
+    if (value === undefined || value === null || value === '') return null;
+    const date = value instanceof Date ? value : new Date(String(value));
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
 
-    const after = await this.detail(id);
-    await this.prisma.auditLog.create({
-      data: { actorUserId: user.id, subjectId: id, action: 'MANUAL_FIELD_UPDATE', entityType: 'ManualValue', beforeJson: before as any, afterJson: after as any, reason: body.reason ?? null },
+  private typedStageValue(mapped: Stage1MappedField) {
+    const typedValue = mapped.valueType === ValueType.DATE
+      ? { valueDate: parseImportDateValue(mapped.value) }
+      : makeTypedValue(mapped.valueType, mapped.value);
+    return {
+      valueText: null,
+      valueDate: null,
+      valueNumber: null,
+      valueBoolean: null,
+      valueJson: Prisma.DbNull,
+      ...typedValue,
+    };
+  }
+
+  private async recalculateSubjectStatus(
+    db: DatabaseClient,
+    subjectId: string,
+    asOf = new Date(),
+  ) {
+    const subject = await this.getSubjectOrThrow(subjectId, db);
+    const fields = this.projectEffectiveFields(subject);
+    const fieldValues = Object.fromEntries(
+      fields.map((field: any) => [field.key, field.value]),
+    );
+    const result = calculateStage1Status({
+      registrationDate: subject.registrationDate,
+      centralReviewDueDate: this.dateOrNull(fieldValues.central_review_due_date),
+      nscAssignment: fieldValues.nsc,
+      fieldValues,
+      asOf,
     });
-    return after;
+
+    await db.subject.update({
+      where: { id: subjectId },
+      data: {
+        overallStatus: result.overallStatus,
+        trafficLight: result.trafficLight,
+        missingCount: result.missingCount,
+        pendingCount: result.pendingCount,
+        completeCount: result.completeCount,
+        overdueCount: result.overdueCount,
+        statusCalculatedAt: asOf,
+        updatedAt: new Date(),
+      },
+    });
+    return result;
+  }
+
+  /**
+   * Projects one complete long-form C1 subject snapshot into Stage 1 fields.
+   * The caller must preserve all rows for the subject, including REMOVED rows.
+   */
+  async recalculateStage1FromRows(
+    subjectNumber: string,
+    rows: any[],
+    asOf = new Date(),
+  ) {
+    const mappedFields = aggregateStage1Rows(rows);
+
+    return this.prisma.$transaction(
+      async (tx) => {
+        const subject = await tx.subject.findUnique({
+          where: { subjectNumber },
+          select: { id: true },
+        });
+        if (!subject) throw new NotFoundException('Subject not found after C1 import');
+
+        const existingCatalog = await tx.monitoringField.findMany({
+          where: { key: { in: STAGE1_C1_FIELD_KEYS } },
+          select: {
+            id: true,
+            key: true,
+            label: true,
+            sourceType: true,
+            valueType: true,
+            isDashboardVisible: true,
+            isManuallyEditable: true,
+            displayOrder: true,
+          },
+        });
+        const existingByKey = new Map(
+          existingCatalog.map((field) => [field.key, field]),
+        );
+        const catalogByKey = new Map<string, { id: string }>();
+        for (const definition of STAGE1_FIELD_DEFINITIONS) {
+          const sourceType = stage1FieldSourceType(definition.key);
+          const existingField = existingByKey.get(definition.key);
+          const isCurrent =
+            existingField &&
+            existingField.label === definition.label &&
+            existingField.sourceType === sourceType &&
+            existingField.valueType === definition.valueType &&
+            existingField.isDashboardVisible &&
+            !existingField.isManuallyEditable &&
+            existingField.displayOrder === definition.displayOrder;
+          const catalogField = isCurrent
+            ? existingField
+            : await this.ensureField(
+                tx,
+                definition.key,
+                definition.label,
+                sourceType,
+                definition.valueType,
+                false,
+                definition.displayOrder,
+              );
+          catalogByKey.set(definition.key, catalogField);
+        }
+
+        const hashes = mappedFields
+          .map((field) => field.sourceRowHash)
+          .filter((hash): hash is string => Boolean(hash));
+        const rawEvents = hashes.length
+          ? await tx.rawC1Event.findMany({
+              where: { sourceRowHash: { in: hashes } },
+              select: { id: true, sourceRowHash: true },
+            })
+          : [];
+        const rawEventByHash = new Map(
+          rawEvents
+            .filter((event) => event.sourceRowHash)
+            .map((event) => [event.sourceRowHash as string, event.id]),
+        );
+
+        const mappedKeys = new Set(mappedFields.map((field) => field.key));
+        const staleFieldIds = STAGE1_C1_FIELD_KEYS
+          .filter((key) => !mappedKeys.has(key))
+          .map((key) => catalogByKey.get(key)?.id)
+          .filter((id): id is string => Boolean(id));
+        if (staleFieldIds.length) {
+          await tx.monitoringValue.deleteMany({
+            where: { subjectId: subject.id, fieldId: { in: staleFieldIds } },
+          });
+        }
+
+        for (const mapped of mappedFields) {
+          const field = catalogByKey.get(mapped.key);
+          if (!field) throw new Error(`Stage 1 field not found: ${mapped.key}`);
+          const value = this.typedStageValue(mapped);
+          const sourceRawEventId = mapped.sourceRowHash
+            ? rawEventByHash.get(mapped.sourceRowHash) ?? null
+            : null;
+          await tx.monitoringValue.upsert({
+            where: {
+              subjectId_fieldId: { subjectId: subject.id, fieldId: field.id },
+            },
+            update: {
+              ...value,
+              sourceRawEventId,
+              sourceUpdatedAt: mapped.sourceUpdatedAt ?? null,
+            },
+            create: {
+              subjectId: subject.id,
+              fieldId: field.id,
+              ...value,
+              sourceRawEventId,
+              sourceUpdatedAt: mapped.sourceUpdatedAt ?? null,
+            },
+          });
+        }
+
+        const status = await this.recalculateSubjectStatus(tx, subject.id, asOf);
+        return {
+          subjectId: subject.id,
+          subjectNumber,
+          mappedFieldCount: mappedFields.length,
+          status,
+        };
+      },
+      { maxWait: 5000, timeout: 30000 },
+    );
+  }
+
+  async updateManualFields(id: string, body: any, user: RequestUser) {
+    if (!Array.isArray(body?.fields) || body.fields.length !== 1) {
+      throw new BadRequestException('fields must contain exactly one NSC Assignment update');
+    }
+    const item = body.fields[0];
+    if (!item || item.key !== 'nsc') {
+      throw new BadRequestException(
+        'Only NSC Assignment is dashboard-editable. Other C1-EDC fields are read-only and must be corrected in C1-EDC.',
+      );
+    }
+    const value = normalizeManualText(item.value);
+    const reason = normalizeReason(body.reason);
+
+    return this.prisma.$transaction(async (tx) => {
+      const before = await this.detailWithDb(id, tx);
+      const field = await this.ensureField(
+        tx,
+        'nsc',
+        'NSC Assignment',
+        SourceType.MANUAL,
+        ValueType.TEXT,
+        true,
+        10,
+      );
+
+      if (value === null) {
+        await tx.manualValue.deleteMany({ where: { subjectId: id, fieldId: field.id } });
+      } else {
+        await tx.manualValue.upsert({
+          where: { subjectId_fieldId: { subjectId: id, fieldId: field.id } },
+          update: { valueText: value, reason, updatedById: user.id },
+          create: {
+            subjectId: id,
+            fieldId: field.id,
+            valueText: value,
+            reason,
+            updatedById: user.id,
+          },
+        });
+      }
+
+      await this.recalculateSubjectStatus(tx, id);
+      const after = await this.detailWithDb(id, tx);
+      await tx.auditLog.create({
+        data: {
+          actorUserId: user.id,
+          subjectId: id,
+          action: 'MANUAL_FIELD_UPDATE',
+          entityType: 'ManualValue',
+          beforeJson: makeJsonSafeRow(before),
+          afterJson: makeJsonSafeRow(after),
+          reason,
+        },
+      });
+      return after;
+    });
   }
 
   async createOverride(id: string, body: any, user: RequestUser) {
-    await this.getSubjectOrThrow(id);
-    const fieldKey = body?.fieldKey;
-    if (fieldKey !== 'central_review_due_date') {
-      throw new BadRequestException('This field cannot be overridden in the dashboard. C1-EDC fields must be corrected in C1-EDC.');
+    if (body?.fieldKey !== 'central_review_due_date') {
+      throw new BadRequestException(
+        'This field cannot be overridden in the dashboard. C1-EDC fields must be corrected in C1-EDC.',
+      );
     }
-    const dueDate = parseDateValue(body?.value);
-    const field = await this.ensureField('central_review_due_date', 'Central Review Due Date', SourceType.DERIVED, ValueType.DATE, false);
-    const before = await this.detail(id);
-    await this.prisma.fieldOverride.updateMany({ where: { subjectId: id, fieldId: field.id, isActive: true }, data: { isActive: false } });
-    const override = await this.prisma.fieldOverride.create({
-      data: { subjectId: id, fieldId: field.id, valueDate: dueDate, reason: String(body?.reason ?? 'Manual override'), updatedById: user.id },
+    const dueDate = parseDateValue(body.value);
+    const reason = normalizeReason(body.reason, true) as string;
+
+    return this.prisma.$transaction(async (tx) => {
+      const before = await this.detailWithDb(id, tx);
+      const field = await this.ensureField(
+        tx,
+        'central_review_due_date',
+        'Central Review Due Date',
+        SourceType.DERIVED,
+        ValueType.DATE,
+        false,
+        300,
+      );
+      await tx.fieldOverride.updateMany({
+        where: { subjectId: id, fieldId: field.id, isActive: true },
+        data: { isActive: false },
+      });
+      const override = await tx.fieldOverride.create({
+        data: {
+          subjectId: id,
+          fieldId: field.id,
+          valueDate: dueDate,
+          reason,
+          updatedById: user.id,
+        },
+      });
+      await this.recalculateSubjectStatus(tx, id);
+      const after = await this.detailWithDb(id, tx);
+      await tx.auditLog.create({
+        data: {
+          actorUserId: user.id,
+          subjectId: id,
+          action: 'FIELD_OVERRIDE_CREATE',
+          entityType: 'FieldOverride',
+          entityId: override.id,
+          beforeJson: makeJsonSafeRow(before),
+          afterJson: makeJsonSafeRow(after),
+          reason,
+        },
+      });
+      return after;
     });
-    await this.prisma.subject.update({ where: { id }, data: { overallStatus: OverallStatus.PENDING, trafficLight: TrafficLight.AMBER } });
-    const after = await this.detail(id);
-    await this.prisma.auditLog.create({
-      data: { actorUserId: user.id, subjectId: id, action: 'FIELD_OVERRIDE_CREATE', entityType: 'FieldOverride', entityId: override.id, beforeJson: before as any, afterJson: after as any, reason: body?.reason ?? null },
-    });
-    return after;
   }
 
   async setHidden(id: string, body: any, user: RequestUser) {
-    const subject = await this.getSubjectOrThrow(id);
-    const isHidden = Boolean(body?.isHidden);
-    const updated = await this.prisma.subject.update({ where: { id }, data: { isHidden, hiddenReason: body?.reason ?? null }, include: { site: true } });
-    await this.prisma.auditLog.create({
-      data: { actorUserId: user.id, subjectId: id, action: isHidden ? 'SUBJECT_HIDE' : 'SUBJECT_UNHIDE', entityType: 'Subject', entityId: id, beforeJson: this.mapSubject(subject) as any, afterJson: this.mapSubject(updated) as any, reason: body?.reason ?? null },
+    const parsedHidden = parseBooleanValue(body?.isHidden, 'isHidden');
+    if (parsedHidden === undefined) throw new BadRequestException('isHidden is required');
+    const reason = normalizeReason(body?.reason);
+
+    return this.prisma.$transaction(async (tx) => {
+      const beforeSubject = await this.getSubjectOrThrow(id, tx);
+      const updated = await tx.subject.update({
+        where: { id },
+        data: {
+          isHidden: parsedHidden,
+          hiddenReason: parsedHidden ? reason : null,
+          updatedAt: new Date(),
+        },
+        include: SUBJECT_RELATIONS,
+      });
+      const before = this.mapSubject(beforeSubject);
+      const after = this.mapSubject(updated);
+      await tx.auditLog.create({
+        data: {
+          actorUserId: user.id,
+          subjectId: id,
+          action: parsedHidden ? 'SUBJECT_HIDE' : 'SUBJECT_UNHIDE',
+          entityType: 'Subject',
+          entityId: id,
+          beforeJson: makeJsonSafeRow(before),
+          afterJson: makeJsonSafeRow(after),
+          reason,
+        },
+      });
+      return after;
     });
-    return this.mapSubject(updated);
   }
 
   async audit(id: string) {
     await this.getSubjectOrThrow(id);
-    return this.prisma.auditLog.findMany({ where: { subjectId: id }, orderBy: { createdAt: 'desc' }, take: 100 });
+    return this.prisma.auditLog.findMany({
+      where: { subjectId: id },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    });
   }
 
-  async upsertSubjectFromImport(row: any, userId: string, importBatchId?: string) {
-    const subjectNumber = String(row.subjectNumber ?? row['Subject Number'] ?? '').trim();
-    if (!subjectNumber) throw new BadRequestException('Missing subjectNumber / Subject Number');
-
-    const siteText = String(row.site ?? row.Site ?? 'UNKNOWN').trim() || 'UNKNOWN';
-    const siteCode = siteText.includes(' - ') ? siteText.split(' - ')[0].trim() : siteText;
-    const site = await this.prisma.site.upsert({
-      where: { code: siteCode },
-      update: { name: siteText },
-      create: { code: siteCode, name: siteText },
-    });
-
-    let registrationDate: Date | undefined;
-    const regValue = row.registrationDate ?? row['Registration Date'];
-    if (regValue !== undefined && String(regValue).trim() !== '') {
-      registrationDate = parseDateValue(regValue);
+  async upsertSubjectFromImport(
+    row: any,
+    userId: string,
+    importBatchId?: string,
+  ) {
+    const identity = extractSubjectIdentity(row);
+    if (!identity.subjectNumber) {
+      throw new BadRequestException('Missing subjectNumber / Subject Number');
     }
 
-    const existing = await this.prisma.subject.findUnique({ where: { subjectNumber } });
-    const subject = await this.prisma.subject.upsert({
-      where: { subjectNumber },
-      update: { siteId: site.id, registrationDate: registrationDate ?? undefined },
-      create: { subjectNumber, siteId: site.id, registrationDate: registrationDate ?? null },
-    });
+    const siteIdentity = extractSiteIdentity(row, identity);
+    const registrationValue = extractRegistrationDateValue(row);
+    const registrationDate = registrationValue === null
+      ? undefined
+      : parseImportDateValue(registrationValue);
+    const isLongFormC1Row = Object.prototype.hasOwnProperty.call(
+      row,
+      'Question Label',
+    );
+    // Long-form C1 values are promoted only after the complete subject
+    // snapshot has been replayed. This prevents partial fields from leaking
+    // through if a row or the final projection fails.
+    const mappedValues = isLongFormC1Row ? [] : mapC1MonitoringFields(row);
+    const nscAssignment = extractNscAssignment(row);
+    const sourceRowHash = row.__sourceRowHash ?? computeSourceRowHash(row);
+    const eventDateTime = this.tryDate(row['Date & Time']);
+    const rawJson = makeJsonSafeRow(row);
+    const syncedAt = new Date();
 
-    const rawEvent = await this.prisma.rawC1Event.create({
-      data: {
-        subjectId: subject.id,
-        importBatchId,
-        site: siteText,
-        subjectNumber,
-        visitTitle: row['Visit/Event Title'] ?? null,
-        formTitle: row['Form Title'] ?? null,
-        questionLabel: row['Question Label'] ?? null,
-        typeOfChange: row['Type of Change'] ?? 'CREATED',
-        valueText: row.Value ?? row.value ?? row['NCC Comments'] ?? null,
-        eventDateTime: this.tryDate(row['Date & Time']),
-        userName: row['User Name'] ?? null,
-        rawJson: row,
+    return this.prisma.$transaction(
+      async (tx) => {
+        const site = await tx.site.upsert({
+          where: { code: siteIdentity.code },
+          // Existing curated names take precedence over C1 spelling variants.
+          update: {},
+          create: { code: siteIdentity.code, name: siteIdentity.name },
+        });
+
+        const existing = await tx.subject.findUnique({
+          where: { subjectNumber: identity.subjectNumber },
+          select: { id: true },
+        });
+        const subject = await tx.subject.upsert({
+          where: { subjectNumber: identity.subjectNumber },
+          update: {
+            c1SubjectId: identity.c1SubjectId ?? undefined,
+            screeningNumber: identity.screeningNumber ?? undefined,
+            siteId: site.id,
+            registrationDate,
+            lastSyncedAt: syncedAt,
+          },
+          create: {
+            subjectNumber: identity.subjectNumber,
+            c1SubjectId: identity.c1SubjectId,
+            screeningNumber: identity.screeningNumber,
+            siteId: site.id,
+            registrationDate: registrationDate ?? null,
+            lastSyncedAt: syncedAt,
+          },
+        });
+
+        const rawEvent = await tx.rawC1Event.upsert({
+          where: { sourceRowHash },
+          update: { subjectId: subject.id },
+          create: {
+            subjectId: subject.id,
+            importBatchId,
+            sourceRowHash,
+            site: siteIdentity.name,
+            subjectNumber: identity.subjectNumber,
+            visitTitle: nullableText(row['Visit/Event Title']),
+            formTitle: nullableText(row['Form Title']),
+            questionLabel: nullableText(row['Question Label']),
+            typeOfChange: nullableText(row['Type of Change']) ?? 'CREATED',
+            valueText: nullableText(row.Value ?? row.value ?? row['NCC Comments']),
+            eventDateTime,
+            userName: nullableText(row['User Name']),
+            rawJson,
+          },
+        });
+
+        for (const mappedValue of mappedValues) {
+          const field = await this.ensureField(
+            tx,
+            mappedValue.key,
+            mappedValue.label,
+            mappedValue.sourceType,
+            mappedValue.valueType,
+            false,
+          );
+          const typedValue = mappedValue.valueType === ValueType.DATE
+            ? { valueDate: parseImportDateValue(mappedValue.value) }
+            : makeTypedValue(mappedValue.valueType, mappedValue.value);
+          const clearedTypedValue = {
+            valueText: null,
+            valueDate: null,
+            valueNumber: null,
+            valueBoolean: null,
+            valueJson: Prisma.DbNull,
+            ...typedValue,
+          };
+          await tx.monitoringValue.upsert({
+            where: { subjectId_fieldId: { subjectId: subject.id, fieldId: field.id } },
+            update: {
+              ...clearedTypedValue,
+              sourceRawEventId: rawEvent.id,
+              sourceUpdatedAt: eventDateTime ?? syncedAt,
+            },
+            create: {
+              subjectId: subject.id,
+              fieldId: field.id,
+              ...clearedTypedValue,
+              sourceRawEventId: rawEvent.id,
+              sourceUpdatedAt: eventDateTime ?? syncedAt,
+            },
+          });
+        }
+
+        if (nscAssignment !== null) {
+          const field = await this.ensureField(
+            tx,
+            'nsc',
+            'NSC Assignment',
+            SourceType.MANUAL,
+            ValueType.TEXT,
+            true,
+            10,
+          );
+          await tx.manualValue.upsert({
+            where: { subjectId_fieldId: { subjectId: subject.id, fieldId: field.id } },
+            update: {
+              valueText: nscAssignment,
+              reason: 'Baseline import',
+              updatedById: userId,
+            },
+            create: {
+              subjectId: subject.id,
+              fieldId: field.id,
+              valueText: nscAssignment,
+              reason: 'Baseline import',
+              updatedById: userId,
+            },
+          });
+        }
+
+        if (!isLongFormC1Row) {
+          await this.recalculateSubjectStatus(tx, subject.id, syncedAt);
+        }
+
+        return { subject, inserted: !existing };
       },
-    });
-
-    const comments = row['NCC Comments'] ?? row['NSC Comments'] ?? this.c1CommentValue(row);
-    if (comments !== undefined && comments !== null && String(comments).trim() !== '') {
-      const field = await this.ensureField('ncc_comments', 'NSC Comments from C1/EDC', SourceType.C1, ValueType.TEXT, false);
-      await this.prisma.monitoringValue.upsert({
-        where: { subjectId_fieldId: { subjectId: subject.id, fieldId: field.id } },
-        update: { valueText: String(comments), sourceRawEventId: rawEvent.id, sourceUpdatedAt: new Date() },
-        create: { subjectId: subject.id, fieldId: field.id, valueText: String(comments), sourceRawEventId: rawEvent.id, sourceUpdatedAt: new Date() },
-      });
-    }
-
-    return { subject, inserted: !existing };
-  }
-
-  private c1CommentValue(row: any) {
-    const label = String(row['Question Label'] ?? '').toLowerCase();
-    if (label.includes('comment') || label.includes('note')) return row.Value;
-    return undefined;
+      { maxWait: 5000, timeout: 30000 },
+    );
   }
 
   private tryDate(value: any) {
     if (!value) return null;
-    const d = new Date(String(value));
-    return Number.isNaN(d.getTime()) ? null : d;
+    try {
+      return parseImportDateValue(value);
+    } catch {
+      return null;
+    }
   }
 }

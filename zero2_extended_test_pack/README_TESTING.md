@@ -7,7 +7,7 @@ It goes beyond the existing smoke/E2E/stress scripts by covering:
 1. **API contract regression**
 2. **Client-feedback rule regression**
 3. **Role-based authorization, including READ_ONLY write blocking**
-4. **Backup CSV/Excel import behaviour**
+4. **Backup Clinical One CSV import behaviour**
 5. **Async import polling**
 6. **Invalid-input and security negative cases**
 7. **Data quality checks**
@@ -52,28 +52,36 @@ zero2_extended_test_pack/
 Start the backend first:
 
 ```powershell
-cd C:\Users\Lu\Downloads\zero2-mvp-backend
+cd C:\Users\Lu\Downloads\zero2-mvp
 docker compose up --build
 ```
 
-Install Python test dependencies:
+The recommended helper creates `.venv-zero2-tests`, installs the test
+dependencies there, and uses a unique project-local pytest temporary
+directory. The local temporary directory avoids `WinError 5` when a Windows
+profile temp directory is locked by another process.
 
-```powershell
-py -m pip install -r .\zero2_extended_test_pack\requirements-test.txt
-```
-
-## Run all Python tests
-
-```powershell
-py -m pytest .\zero2_extended_test_pack\tests `
-  --base-url http://localhost:3000 `
-  -q
-```
-
-Or use the helper:
+Run all Python tests:
 
 ```powershell
 .\zero2_extended_test_pack\run_extended_tests.ps1
+```
+
+## Manual execution
+
+If you prefer to run pytest directly, create the virtual environment and
+provide a project-local `--basetemp`:
+
+```powershell
+$venv = ".\.venv-zero2-tests\Scripts\python.exe"
+if (-not (Test-Path $venv)) { py -3 -m venv .\.venv-zero2-tests }
+& $venv -m pip install -r .\zero2_extended_test_pack\requirements-test.txt
+$temp = Join-Path (Get-Location) ("pytest-temp-" + (Get-Date -Format "yyyyMMdd-HHmmss"))
+New-Item -ItemType Directory -Path $temp | Out-Null
+& $venv -m pytest .\zero2_extended_test_pack\tests `
+  --base-url http://localhost:3000 `
+  --basetemp $temp `
+  -q
 ```
 
 ## Run selected test groups

@@ -17,12 +17,14 @@ import { ExportController } from './modules/export.controller';
 import { SyncController } from './modules/sync.controller';
 import { SyncService } from './modules/sync.service';
 import { AuditController } from './modules/audit.controller';
+import { getJwtExpiresIn, getJwtSecret } from './common/config/security.config';
+import { HealthController } from './modules/health.controller';
 
 @Module({
   imports: [
     JwtModule.register({
-      secret: process.env.JWT_SECRET || 'change-me-in-real-env',
-      signOptions: { expiresIn: process.env.JWT_EXPIRES_IN || '8h' },
+      secret: getJwtSecret(),
+      signOptions: { expiresIn: getJwtExpiresIn() },
     }),
   ],
   controllers: [
@@ -34,6 +36,7 @@ import { AuditController } from './modules/audit.controller';
     ExportController,
     SyncController,
     AuditController,
+    HealthController,
   ],
   providers: [
     PrismaService,

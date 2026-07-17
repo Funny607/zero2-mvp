@@ -4,6 +4,7 @@ node_modules/
 # Build output
 dist/
 build/
+*.tsbuildinfo
 
 # Environment files
 .env
@@ -21,24 +22,30 @@ __pycache__/
 *.pyc
 .pytest_cache/
 zero2_extended_test_pack/.pytest_cache/
+.venv-zero2-tests/
+pytest-temp-*/
 
 # Test output
 stress-output/
 e2e-output/
 test-output/
 reports/
+uat-subject-export.csv
 
 # Local database / backups
 *.db
 *.sqlite
 *.sqlite3
 *.sql
+!prisma/migrations/**/*.sql
 *.dump
 *.backup
+database-backups/
 
 # Sensitive Clinical One / EDC exports
 Subject Data*.csv
 Subject Data*.xlsx
+tgt_visit_form_question.csv
 clinical-one-export*
 c1-export*
 real-data/

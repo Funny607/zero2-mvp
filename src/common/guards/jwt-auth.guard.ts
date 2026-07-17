@@ -26,9 +26,7 @@ export class JwtAuthGuard implements CanActivate {
     }
 
     try {
-      const payload = await this.jwtService.verifyAsync(token, {
-        secret: process.env.JWT_SECRET || 'change-me-in-real-env',
-      });
+      const payload = await this.jwtService.verifyAsync(token);
       request.user = { id: payload.sub, email: payload.email, role: payload.role };
       return true;
     } catch {
