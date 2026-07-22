@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotImplementedException } from '@nestjs/common';
 import { JobStatus } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import { SubjectsService } from './subjects.service';
@@ -9,6 +9,14 @@ export class SyncService {
   constructor(private readonly prisma: PrismaService, private readonly subjectsService: SubjectsService) {}
 
   async refresh(user: RequestUser, body: any) {
+    const mockEnabled =
+      process.env.NODE_ENV !== 'production' &&
+      process.env.MOCK_C1_SYNC?.trim().toLowerCase() === 'true';
+    if (!mockEnabled) {
+      throw new NotImplementedException(
+        'Clinical One automatic sync is not enabled. Use the approved CSV import path.',
+      );
+    }
     const job = await this.prisma.syncJob.create({
       data: { mode: body?.mode ?? 'mock', status: JobStatus.RUNNING, triggeredById: user.id, message: 'Mock C1 sync started' },
     });

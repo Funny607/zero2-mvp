@@ -1,20 +1,22 @@
 # ZERO2 Backend API Reference
 
-Release baseline: `1.6.3-sprint1-backend-only`
-API base path: `/api`
+Release baseline: `2.0.0-sprint2-batch6`
+API base paths: `/api` (legacy) and `/api/v1` (versioned)
 Local Docker URL: `http://localhost:3000/api`
 
 ## 1. Contract overview
 
-All endpoints return JSON unless the endpoint explicitly returns CSV. The API
-does not currently publish an OpenAPI/Swagger document, so this file is the
-reviewed contract for the Sprint 1 backend.
+All endpoints return JSON unless the endpoint explicitly returns CSV. Generated
+OpenAPI is available at `/api/docs` and `/api/openapi.json` when
+`ENABLE_API_DOCS=true`. Documentation is enabled by default outside production
+and disabled by default in production.
 
 Public endpoints:
 
 - `POST /api/auth/login`
 - `GET /api/health/live`
 - `GET /api/health/ready`
+- `GET /api/health/system`
 
 Every other endpoint requires this header:
 
@@ -22,19 +24,26 @@ Every other endpoint requires this header:
 Authorization: Bearer <access-token>
 ```
 
-Tokens are stateless. There is no logout or refresh-token endpoint in Sprint
-1; a client logs out by securely discarding its access token.
+There is no refresh-token or logout endpoint in this batch. A client logs out
+by securely discarding its access token. Every authenticated request reloads
+the user from PostgreSQL and verifies `isActive` and `tokenVersion`, so disabling
+an account or incrementing its token version invalidates issued tokens. The
+current database role, rather than the role originally encoded at login, is
+used for authorization.
 
 ## 2. Roles
 
-| Role | Read subjects/reports | Update NSC/due date/visibility | Import/history |
-| --- | --- | --- | --- |
-| `ADMIN` | Yes | Yes | Yes |
-| `NCC_MONITOR` | Yes | Yes | No |
-| `READ_ONLY` | Yes | No | No |
+| Role | Subjects | Approved subject writes | Stage 2 reports | Import/jobs | Configuration | Export | Audit | Mock sync |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `ADMIN` | Read | Yes | Read/rebuild | Manage | Manage | Yes | Yes | Manage |
+| `DATA_MANAGER` | Read | No | Read/rebuild | Manage | Read/query | Yes | No | No |
+| `NCC_MONITOR` | Read | Yes | Read | No | Read/query | Yes | No | No |
+| `AUDITOR` | Read | No | Read | No | Read/query | No | Yes | No |
+| `READ_ONLY` | Read | No | Read | No | Read/query | No | No | No |
 
-An authenticated endpoint without a narrower role annotation accepts all
-three roles.
+Authorization is permission-based. The role names are demonstration defaults;
+the permission map is centralized in `src/common/auth/permission.ts` so future
+project decisions do not require controller rewrites.
 
 ## 3. Common responses
 
@@ -66,7 +75,7 @@ GREEN, AMBER, RED, GREY
 Import/sync job status:
 
 ```text
-PENDING, RUNNING, SUCCESS, PARTIAL_SUCCESS, FAILED
+PENDING, RUNNING, RETRY_WAIT, SUCCESS, PARTIAL_SUCCESS, FAILED, CANCELLED
 ```
 
 Field value type:
@@ -81,15 +90,42 @@ Effective field origin in subject detail:
 C1, MANUAL, OVERRIDE, DERIVED
 ```
 
+Background job type:
+
+```text
+IMPORT_CSV, RECALCULATE_STATUS
+```
+
+Configuration lifecycle:
+
+```text
+DRAFT, VALIDATED, ACTIVE, RETIRED
+```
+
+Filter source and operator:
+
+```text
+BUILTIN, PROJECTION
+EQUALS, CONTAINS, IN, GTE, LTE, BETWEEN
+```
+
 ### 3.3 Typical errors
+
+Errors use `application/problem+json` and include the request identifier:
 
 ```json
 {
-  "statusCode": 400,
-  "message": "overallStatus must be one of: COMPLETE, PENDING, MISSING, OVERDUE, NOT_APPLICABLE",
-  "error": "Bad Request"
+  "type": "https://zero2.local/problems/bad-request",
+  "title": "Bad Request",
+  "status": 400,
+  "detail": "overallStatus must be one of the allowed values",
+  "instance": "/api/subjects",
+  "requestId": "<request-id>",
+  "timestamp": "<timestamp>"
 }
 ```
+
+The same request identifier is returned as `X-Request-Id`.
 
 Common status codes:
 
@@ -97,9 +133,10 @@ Common status codes:
 | --- | --- |
 | `400` | Invalid query, body, date, boolean, sort, or upload |
 | `401` | Missing, invalid, expired token, or bad credentials |
-| `403` | Authenticated user lacks the required role |
-| `404` | Subject or import batch not found |
-| `503` | Readiness check cannot reach PostgreSQL |
+| `403` | Authenticated user lacks the required permission |
+| `404` | Subject, report instance, import batch, or background job not found |
+| `409` | Configuration lifecycle conflict or report rebuild blocked by an active import |
+| `503` | API dependencies are unavailable or no fresh worker heartbeat exists |
 
 ## 4. Endpoint index
 
@@ -108,28 +145,52 @@ Common status codes:
 | `POST` | `/auth/login` | Public | Authenticate and receive JWT |
 | `GET` | `/auth/me` | Authenticated | Current token identity |
 | `GET` | `/health/live` | Public | Process liveness |
-| `GET` | `/health/ready` | Public | Database readiness |
+| `GET` | `/health/ready` | Public | Database and upload-storage readiness |
+| `GET` | `/health/system` | Public | Database, storage, and worker health |
 | `GET` | `/subjects` | Authenticated | Search/filter subject list |
 | `GET` | `/subjects/:id` | Authenticated | Subject detail |
+| `GET` | `/subjects/:id/stages/:stageKey` | Authenticated | Typed stage projection and status |
 | `PATCH` | `/subjects/:id/manual-fields` | Admin/Monitor | Set or clear NSC |
 | `POST` | `/subjects/:id/field-overrides` | Admin/Monitor | Override review due date |
 | `PATCH` | `/subjects/:id/hidden` | Admin/Monitor | Hide or restore subject |
 | `GET` | `/subjects/:id/audit` | Authenticated | Subject audit history |
-| `POST` | `/import/baseline` | Admin | Upload Clinical One CSV |
-| `GET` | `/import/batches` | Admin | Recent import batches |
-| `GET` | `/import/batches/:id` | Admin | Import batch status |
-| `GET` | `/import/batches/:id/errors` | Admin | Import errors |
+| `GET` | `/subjects/:subjectId/reports` | Authenticated | Stage 2 report list and empty state |
+| `POST` | `/subjects/:subjectId/reports/rebuild` | Admin/Data Manager | Rebuild from stored C1 events |
+| `GET` | `/reports/:reportId` | Authenticated | Read one report instance and fields |
+| `POST` | `/import/baseline` | Admin/Data Manager | Persist and enqueue Clinical One CSV |
+| `GET` | `/import/batches` | Admin/Data Manager | Recent import batches |
+| `GET` | `/import/batches/:id` | Admin/Data Manager | Import batch status and attempts |
+| `GET` | `/import/batches/:id/errors` | Admin/Data Manager | Import errors |
+| `GET` | `/jobs` | Admin/Data Manager | Search background jobs |
+| `GET` | `/jobs/:id` | Admin/Data Manager | Job, attempt, file, and batch detail |
+| `POST` | `/jobs/recalculate-status` | Admin | Queue all-subject Stage 1 recalculation |
+| `POST` | `/jobs/:id/retry` | Admin/Data Manager | Retry a failed/cancelled job |
+| `GET` | `/configurations` | Authenticated | List profiles and active versions |
+| `POST` | `/configurations/profiles` | Admin | Create profile with empty draft |
+| `POST` | `/configurations/import` | Admin | Import JSON as the next draft |
+| `GET` | `/configurations/:profileKey` | Authenticated | Profile, versions, and active filters |
+| `GET` | `/configurations/:profileKey/export` | Authenticated | Export active or selected version |
+| `GET` | `/configurations/:profileKey/versions/:version` | Authenticated | Version and filter detail |
+| `POST` | `/configurations/:profileKey/versions` | Admin | Clone a new draft version |
+| `POST` | `/configurations/:profileKey/versions/:version/validate` | Admin | Validate a draft |
+| `POST` | `/configurations/:profileKey/versions/:version/activate` | Admin | Activate a validated version |
+| `POST` | `/configurations/:profileKey/rollback` | Admin | Reactivate a retired version |
+| `POST` | `/configurations/:profileKey/versions/:version/filters` | Admin | Add draft filter |
+| `PATCH` | `/configurations/:profileKey/versions/:version/filters/:key` | Admin | Edit draft filter |
+| `DELETE` | `/configurations/:profileKey/versions/:version/filters/:key` | Admin | Delete draft filter |
+| `POST` | `/configurations/:profileKey/query/subjects` | Authenticated | Execute active safe filters |
 | `GET` | `/dashboard/summary` | Authenticated | Dashboard totals |
 | `GET` | `/analytics/summary` | Authenticated | Status/light aggregation |
 | `GET` | `/analytics/by-site` | Authenticated | Site aggregation |
 | `GET` | `/analytics/by-status` | Authenticated | Status aggregation |
-| `GET` | `/export/subjects` | Authenticated | Filtered CSV export |
-| `GET` | `/audit` | Authenticated | Global recent audit history |
-| `POST` | `/sync/refresh` | Admin/Monitor | Mock sync seam only |
-| `GET` | `/sync/jobs` | Authenticated | Recent mock sync jobs |
-| `GET` | `/sync/logs` | Authenticated | Recent mock sync logs |
+| `GET` | `/export/subjects` | Admin/Data Manager/Monitor | Filtered CSV export |
+| `GET` | `/audit` | Admin/Auditor | Global recent audit history |
+| `POST` | `/sync/refresh` | Admin | Mock sync seam only |
+| `GET` | `/sync/jobs` | Admin | Recent mock sync jobs |
+| `GET` | `/sync/logs` | Admin | Recent mock sync logs |
 
-Paths in the remaining sections are relative to `/api`.
+Paths in the remaining sections are relative to `/api`. The same controllers
+are also exposed under `/api/v1`.
 
 ## 5. Authentication
 
@@ -191,7 +252,8 @@ Response:
 }
 ```
 
-The identity is read from the verified JWT payload.
+The user ID and token version are read from the verified JWT. The active flag,
+name, email, and effective role are loaded from PostgreSQL.
 
 ## 6. Health
 
@@ -212,18 +274,41 @@ Healthy response:
 ```json
 {
   "status": "ready",
-  "database": "reachable"
+  "database": "reachable",
+  "storage": "writable"
 }
 ```
 
-If PostgreSQL is unreachable, the endpoint returns `503` with:
+If PostgreSQL or the persisted upload directory is unavailable, the endpoint
+returns `503` with their individual states:
 
 ```json
 {
   "status": "not_ready",
-  "database": "unreachable"
+  "database": "unreachable",
+  "storage": "writable"
 }
 ```
+
+### `GET /health/system`
+
+This is the batch 6 whole-stack acceptance probe. It adds the persisted
+worker-runtime heartbeat to the readiness dependencies:
+
+```json
+{
+  "status": "operational",
+  "database": "reachable",
+  "storage": "writable",
+  "worker": "reachable",
+  "activeWorkers": 1
+}
+```
+
+It returns `503` with `status: "degraded"` when any dependency is unavailable
+or every registered worker heartbeat is stale/stopped. An idle worker updates
+this record independently of job progress; a long-running import therefore
+does not become unhealthy merely because a progress counter is unchanged.
 
 ## 7. Subjects
 
@@ -346,6 +431,41 @@ Returns:
 `fields` is the canonical de-duplicated effective-field collection.
 `monitoringValues` is currently a compatibility alias of the same collection.
 
+### `GET /subjects/:id/stages/:stageKey`
+
+Returns the persisted typed projection and status snapshot for one subject and
+stage. Batch 3 implements `stage1`; an unknown well-formed stage key returns
+`stage: null` and an empty field list.
+
+```json
+{
+  "stage": {
+    "stageKey": "stage1",
+    "overallStatus": "OVERDUE",
+    "trafficLight": "RED",
+    "dueDate": "2026-06-15T00:00:00.000Z",
+    "calculatedAt": "2026-07-21T00:00:00.000Z",
+    "ruleVersion": "stage1-v1"
+  },
+  "fields": [
+    {
+      "fieldKey": "nsc",
+      "origin": "MANUAL",
+      "valueType": "TEXT",
+      "value": "QA",
+      "fieldStatus": "COMPLETE",
+      "isRequired": true,
+      "isApplicable": true,
+      "ruleVersion": "stage1-v1"
+    }
+  ]
+}
+```
+
+The endpoint reads the current projection, not raw C1 event rows. Existing
+subjects receive this projection after import, an approved local change, or a
+manual/daily recalculation job.
+
 ### `PATCH /subjects/:id/manual-fields`
 
 Roles: `ADMIN`, `NCC_MONITOR`.
@@ -428,9 +548,169 @@ hidden reason. The response is the mapped subject object.
 Returns the newest 100 audit entries for the subject. A missing subject returns
 `404`.
 
-## 8. Import
+## 8. Stage 2 report tracking
 
-Import and import-history endpoints require `ADMIN`.
+Stage 2 uses report-instance projection version `stage2-draft-v1`. Clinical
+report values are read-only. The API has no create, patch, override, or delete
+operation for a report value.
+
+### `GET /subjects/:subjectId/reports`
+
+Requires `report:read`, assigned to all five demonstration roles.
+
+Query parameters:
+
+| Parameter | Type/default | Behaviour |
+| --- | --- | --- |
+| `page` | integer, default `1` | `1..100000` |
+| `pageSize` | integer, default `25` | `1..100` |
+| `reportType` | text | Case-insensitive partial match |
+| `status` | overall-status enum | Exact report status |
+| `pendingFollowUp` | boolean | Exact pending-follow-up state |
+
+Example response when reports exist:
+
+```json
+{
+  "subject": {
+    "id": "<subject-uuid>",
+    "subjectNumber": "Z08-0001"
+  },
+  "stage": {
+    "stageKey": "stage2",
+    "overallStatus": "PENDING",
+    "trafficLight": "AMBER",
+    "pendingCount": 1,
+    "completeCount": 1,
+    "requiredCount": 0,
+    "ruleVersion": "stage2-draft-v1"
+  },
+  "emptyState": null,
+  "subjectReportCount": 2,
+  "clinicalFieldsReadOnly": true,
+  "data": [
+    {
+      "id": "<report-uuid>",
+      "identity": {
+        "sourceEventId": "<C1 event ID or stable title fallback>",
+        "eventIdentitySource": "ID",
+        "sourceFormId": "<C1 form ID or stable title fallback>",
+        "formIdentitySource": "ID",
+        "reportType": "Molecular Report",
+        "repeatInstance": "1",
+        "sourceKey": "<sha256>"
+      },
+      "reportType": "Molecular Report",
+      "issueDate": "2026-07-01T00:00:00.000Z",
+      "sentToSiteDate": "2026-07-02T00:00:00.000Z",
+      "pendingFollowUp": true,
+      "overallStatus": "PENDING",
+      "trafficLight": "AMBER",
+      "ruleVersion": "stage2-draft-v1",
+      "revision": 1,
+      "fields": [
+        {
+          "key": "report_type",
+          "label": "Report Type",
+          "sourceType": "C1",
+          "valueType": "TEXT",
+          "value": "Molecular Report",
+          "status": "COMPLETE",
+          "required": false,
+          "editable": false
+        }
+      ]
+    }
+  ],
+  "pagination": {
+    "page": 1,
+    "pageSize": 25,
+    "total": 2,
+    "totalPages": 1
+  }
+}
+```
+
+For a subject with no tracking data, `data` is empty, `emptyState` is
+`NOT_APPLICABLE`, and the Stage 2 status is `NOT_APPLICABLE`/`GREY`. This shape
+is returned even before an existing subject has been backfilled. When a filter
+has no matches but the subject does have reports, `data` is empty while
+`subjectReportCount` remains non-zero and `emptyState` remains `null`.
+
+`eventIdentitySource` and `formIdentitySource` are `ID`, `TITLE_FALLBACK`, or
+`SYNTHETIC_FALLBACK`, so a client does not mistake an export-title fallback for
+an authoritative Clinical One identifier.
+
+`requiredCount` remains `0` in `stage2-draft-v1`; the project has not yet
+confirmed which reports or fields are required. Report counts remain available
+through status counters and list pagination.
+
+### `GET /reports/:reportId`
+
+Requires `report:read`. Returns:
+
+```json
+{
+  "clinicalFieldsReadOnly": true,
+  "report": {
+    "id": "<report-uuid>",
+    "reportType": "Molecular Report",
+    "fields": []
+  }
+}
+```
+
+A missing UUID-shaped report identifier returns `404`; an invalid UUID returns
+`400`.
+
+### `POST /subjects/:subjectId/reports/rebuild`
+
+Requires `report:manage`, assigned only to `ADMIN` and `DATA_MANAGER`. The
+request has no body. It replays retained `RawC1Event` rows for the subject and
+atomically refreshes the report-instance projection.
+Any non-empty body is rejected with `400`; the endpoint cannot be used to
+submit or alter report values.
+If a source import has already observed rows for the subject and is still
+pending/running/retrying, rebuild returns `409` rather than projecting an
+incomplete snapshot.
+
+```json
+{
+  "subjectId": "<subject-uuid>",
+  "subjectNumber": "Z08-0001",
+  "stageKey": "stage2",
+  "ruleVersion": "stage2-draft-v1",
+  "sourceRowCount": 24,
+  "reportCount": 2,
+  "skippedAsStale": false,
+  "changes": {
+    "created": 0,
+    "updated": 1,
+    "deleted": 0,
+    "unchanged": 1
+  },
+  "stage": {
+    "overallStatus": "PENDING",
+    "trafficLight": "AMBER"
+  }
+}
+```
+
+The operation locks the subject before reading its source history. It prefers
+the latest successful long-form import's exact
+`RawEventObservation.sourceRowNumber`
+order and uses raw-event creation order only for legacy pre-lineage data. It
+skips unchanged report checksums, increments revision only for changed reports,
+deletes stale current projections, and writes a `STAGE2_REPORTS_REBUILD` audit
+entry. A snapshot older than the currently calculated Stage 2 status is
+skipped and audited as `STAGE2_REPORTS_REBUILD_SKIPPED_STALE`. Raw events and
+import-observation history are never deleted. The rebuild is a source
+projection operation, not a clinical-value edit.
+
+## 9. Import
+
+Import, import-history, and background-job endpoints require the
+`import:manage` permission (`ADMIN` and `DATA_MANAGER` by default).
 
 ### `POST /import/baseline`
 
@@ -456,33 +736,42 @@ curl -X POST \
   -F "file=@Subject-Data.csv;type=text/csv"
 ```
 
-Accepted response:
+Accepted response (`202 Accepted`):
 
 ```json
 {
   "id": "<batch-uuid>",
   "fileName": "Subject-Data.csv",
   "fileType": "CSV",
-  "status": "RUNNING",
+  "status": "PENDING",
   "totalRows": 0,
   "insertedRows": 0,
   "updatedRows": 0,
   "failedRows": 0,
   "startedAt": "<timestamp>",
   "finishedAt": null,
+  "jobId": "<job-uuid>",
   "accepted": true,
   "mode": "ASYNC"
 }
 ```
 
-Automated tests may request synchronous mode:
+All imports are asynchronous. `?mode=async` is accepted but unnecessary;
+`?mode=sync` is rejected with `400`. The API stores the file and creates its
+file metadata, background job, and import batch in one database transaction.
+The worker streams the persisted CSV from the shared upload directory.
 
-```text
-POST /api/import/baseline?mode=sync
-```
+For each complete long-form subject snapshot, the worker first rebuilds the
+approved Stage 1 projection and then the `stage2-draft-v1` report projection.
+The batch-5 CSV path assumes a complete subject export: reports absent from that
+snapshot are removed from the current projection while retained raw history is
+left intact. Incremental C1 API semantics remain deferred to the optional sync
+adapter.
 
-Synchronous mode holds the request until parsing and processing finish and
-returns the final ImportBatch object. Use asynchronous mode for real files.
+Filename/extension and multipart failures are rejected before enqueueing.
+Content and row-level parse failures occur in the worker and therefore appear
+as a terminal batch/job state plus import error records rather than changing
+the original `202` response.
 
 `insertedRows` and `updatedRows` count processed source event rows. On a first
 long-form import the first row for a new subject counts as inserted and its
@@ -505,7 +794,218 @@ SUCCESS, PARTIAL_SUCCESS, FAILED
 Returns up to 500 row errors ordered by source row number. Error records may
 contain raw source-row material and must be restricted as clinical data.
 
-## 9. Dashboard and analytics
+## 10. Background jobs
+
+### `GET /jobs`
+
+Optional query parameters:
+
+| Parameter | Type/default | Behaviour |
+| --- | --- | --- |
+| `status` | `JobStatus` | Exact status filter |
+| `type` | `IMPORT_CSV` or `RECALCULATE_STATUS` | Exact job-type filter |
+| `page` | integer, default `1` | Minimum 1 |
+| `pageSize` | integer, default `25` | `1..100` |
+
+The response contains `data` plus pagination. Import jobs include a compact
+batch summary.
+
+### `GET /jobs/:id`
+
+Returns progress counters, current status, lease/heartbeat information,
+`lastError`, ordered attempt history, import-batch detail, and persisted-file
+metadata. It does not return the server filesystem path or file contents.
+
+### `POST /jobs/:id/retry`
+
+Only a `FAILED` or `CANCELLED` job may be manually retried. The operation
+returns the job to `PENDING`, preserves earlier attempts, clears the active
+lease/error, and creates an audit entry. Retrying any other status returns
+`400`.
+
+Workers atomically claim one available job with a PostgreSQL row lock. An
+unexpected handler failure uses exponential backoff up to `JOB_MAX_ATTEMPTS`.
+A job left `RUNNING` after a worker crash is recovered after
+`JOB_STALE_AFTER_SECONDS`.
+
+### `POST /jobs/recalculate-status`
+
+Role: `ADMIN`. Returns `202 Accepted` with a durable
+`RECALCULATE_STATUS` job.
+
+```json
+{
+  "stageKey": "stage1",
+  "asOf": "2026-07-21"
+}
+```
+
+Both properties are optional. `stageKey` currently accepts only `stage1`, and
+an omitted `asOf` uses the current time. The worker UUID-pages every subject,
+uses bounded concurrency, persists progress and heartbeat, and applies the
+same retry/stale-lease recovery as imports. The configured daily scheduler
+uses a unique time-zone date key so multiple workers enqueue at most one daily
+job.
+
+## 11. Configuration and safe subject query
+
+Configuration read/query endpoints require `config:read`; subject query also
+requires `subject:read`. All demonstration roles have both. Mutation and
+lifecycle endpoints require `config:manage`, assigned only to `ADMIN`.
+
+### `GET /configurations`
+
+Lists profiles with their active-version identity and version count. It does
+not return historical document bodies.
+
+### `POST /configurations/profiles`
+
+Creates a profile and empty version 1 in `DRAFT`:
+
+```json
+{
+  "key": "subject-dashboard",
+  "name": "Subject Dashboard",
+  "description": "Project filter profile"
+}
+```
+
+### `POST /configurations/import`
+
+Imports schema `1.0` JSON as the next `DRAFT`; it never activates implicitly.
+The body may be read directly from a project-controlled JSON file:
+
+```json
+{
+  "schemaVersion": "1.0",
+  "profile": {
+    "key": "subject-dashboard",
+    "name": "Subject Dashboard",
+    "description": "Project filter profile"
+  },
+  "filters": [
+    {
+      "key": "site",
+      "label": "Site",
+      "description": "One or more site codes",
+      "sourceKind": "BUILTIN",
+      "fieldKey": "site",
+      "stageKey": null,
+      "operator": "IN",
+      "valueType": "TEXT",
+      "allowedValues": null,
+      "isEnabled": true,
+      "displayOrder": 10
+    }
+  ]
+}
+```
+
+A document contains at most 50 uniquely keyed filters. Keys use lowercase
+letters, digits, `_`, and `-`, starting with a letter.
+
+### `GET /configurations/:profileKey`
+
+Returns profile metadata, compact version history, and the active version with
+ordered filters. An existing profile can have no active version while its
+first draft is being prepared.
+
+### `GET /configurations/:profileKey/export`
+
+Without a query parameter, exports the active version in the import document
+shape. `?version=2` exports that exact historical version. Export order and the
+version checksum are deterministic.
+
+### `GET /configurations/:profileKey/versions/:versionNumber`
+
+Returns one version and ordered filters, including status, checksum, validation
+report, and lifecycle timestamps.
+
+### `POST /configurations/:profileKey/versions`
+
+Clones the latest version into a new `DRAFT`. To select a source explicitly:
+
+```json
+{ "sourceVersion": 2 }
+```
+
+### Draft filter CRUD
+
+Add a filter:
+
+```http
+POST /configurations/:profileKey/versions/:versionNumber/filters
+```
+
+The body is one filter object from the import schema. `PATCH` the same resource
+with only changed properties, or `DELETE` it by filter key. All three operations
+return `409` unless the version is `DRAFT`; each refreshes the document checksum
+and creates an audit event.
+
+### Validate, activate, and rollback
+
+```http
+POST /configurations/:profileKey/versions/:versionNumber/validate
+POST /configurations/:profileKey/versions/:versionNumber/activate
+POST /configurations/:profileKey/rollback
+```
+
+Rollback body:
+
+```json
+{ "versionNumber": 1 }
+```
+
+Validation returns `{ "report": { "valid", "errors", ... }, "version": ... }`.
+An invalid report leaves the version in `DRAFT`. A valid report transitions it
+to `VALIDATED`. Activation accepts only `VALIDATED`, retires the current active
+version, and makes the selected version `ACTIVE` in one transaction. Rollback
+accepts only a previously `RETIRED` version. Validated, active, and retired
+content is immutable; clone it to make further changes.
+
+### `POST /configurations/:profileKey/query/subjects`
+
+Executes filters from the profile's `ACTIVE` version and returns `200`:
+
+```json
+{
+  "filters": [
+    { "key": "site", "value": ["Z08"] },
+    { "key": "overall_status", "value": ["OVERDUE", "MISSING"] }
+  ],
+  "page": 1,
+  "pageSize": 25,
+  "sortBy": "subjectNumber",
+  "sortOrder": "asc"
+}
+```
+
+Response prefix:
+
+```json
+{
+  "configuration": {
+    "profileKey": "subject-dashboard",
+    "versionNumber": 1,
+    "checksum": "<sha256>"
+  },
+  "data": [],
+  "pagination": {}
+}
+```
+
+The client supplies only configured logical keys and values. Operators and
+data sources come from the active immutable definition. Unsupported/disabled
+keys, duplicate keys, bad types, enum values, dates, or `allowedValues` return
+`400`. Hidden subjects are excluded unless an active `is_hidden` filter is
+explicitly submitted.
+
+Whitelisted built-ins are `subject_number`, `c1_subject_id`,
+`screening_number`, `site`, `registration_date`, `overall_status`,
+`traffic_light`, `is_hidden`, and `last_synced_at`. Projection filters are
+restricted to known `stage1` typed fields; no raw event field is queryable.
+
+## 12. Dashboard and analytics
 
 ### `GET /dashboard/summary`
 
@@ -555,7 +1055,7 @@ Hidden subjects are excluded.
 
 Returns the Prisma group-by status collection. Hidden subjects are excluded.
 
-## 10. Export
+## 13. Export
 
 ### `GET /export/subjects`
 
@@ -580,7 +1080,7 @@ centralReviewDueDate, centralReviewStatus, overallStatus, trafficLight,
 status counters, isHidden, statusCalculatedAt, lastSyncedAt, updatedAt
 ```
 
-## 11. Audit
+## 14. Audit
 
 ### `GET /audit`
 
@@ -594,15 +1094,15 @@ The default is 100 and the upper cap is 500. Results are newest first.
 Audit entries may contain before/after snapshots, so access and downstream
 storage must be treated as clinical project data.
 
-## 12. Mock sync seam
+## 15. Mock sync seam
 
 ### `POST /sync/refresh`
 
-Roles: `ADMIN`, `NCC_MONITOR`.
+Permission: `sync:manage` (`ADMIN` by default).
 
-This is not a production Clinical One integration. It imports three fixed mock
-subjects and records one successful mock job/log. Do not call it in a real-data
-UAT or production database unless mock records are intentionally required.
+This is not a production Clinical One integration. It is available only when
+`NODE_ENV` is not `production` and `MOCK_C1_SYNC=true`; otherwise it returns
+`501`. Production explicitly rejects mock sync even if the flag is set.
 
 Optional body:
 
@@ -618,7 +1118,7 @@ Returns up to 50 mock sync jobs, newest first.
 
 Returns up to 100 mock sync logs, newest first.
 
-## 13. Security and data-handling notes
+## 16. Security and data-handling notes
 
 - Never log or commit JWTs, `.env`, database dumps, or Clinical One exports.
 - Replace demo credentials and the Docker database password before any shared
@@ -629,5 +1129,12 @@ Returns up to 100 mock sync logs, newest first.
   separately approved use case.
 - Subject APIs and CSV export expose presence booleans rather than oncologist,
   email, state/country, or postcode values.
+- Stage 2 report fields are projected from retained C1 events and always return
+  `editable: false`; rebuild authorization does not grant clinical editing.
+  Unconfirmed report questions are retained as non-visible projection rows and
+  are not returned until a later project-approved rule version exposes them.
 - Import-error and audit payloads can contain source data and are not suitable
   for public logs.
+- Persisted uploads and PostgreSQL are separate durable Docker volumes. Both
+  require approved backup, encryption, retention, archival, and deletion rules
+  before production use.

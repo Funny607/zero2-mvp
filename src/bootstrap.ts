@@ -1,0 +1,58 @@
+import {
+  INestApplication,
+  ValidationPipe,
+  VERSION_NEUTRAL,
+  VersioningType,
+} from '@nestjs/common';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { getCorsOrigins } from './common/config/security.config';
+import { APPLICATION_VERSION } from './common/constants/application.constants';
+import { HttpProblemDetailsFilter } from './common/filters/http-problem-details.filter';
+import { requestIdMiddleware } from './common/middleware/request-id.middleware';
+
+export type ApplicationOptions = {
+  enableApiDocs?: boolean;
+};
+
+export function apiDocsEnabled(environment = process.env): boolean {
+  const configured = environment.ENABLE_API_DOCS?.trim().toLowerCase();
+  if (configured) return configured === 'true';
+  return environment.NODE_ENV !== 'production';
+}
+
+export function configureApplication(
+  app: INestApplication,
+  options: ApplicationOptions = {},
+) {
+  app.use(requestIdMiddleware);
+  app.setGlobalPrefix('api');
+  app.enableVersioning({
+    type: VersioningType.URI,
+    defaultVersion: VERSION_NEUTRAL,
+  });
+  app.enableCors({ origin: getCorsOrigins(), credentials: true });
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      transform: true,
+      forbidNonWhitelisted: true,
+      forbidUnknownValues: true,
+    }),
+  );
+  app.useGlobalFilters(new HttpProblemDetailsFilter());
+
+  if (options.enableApiDocs ?? apiDocsEnabled()) {
+    const config = new DocumentBuilder()
+      .setTitle('ZERO2 Monitoring API')
+      .setDescription('Versioned backend contract for ZERO2 monitoring and data operations')
+      .setVersion(APPLICATION_VERSION)
+      .addBearerAuth()
+      .build();
+    const documentFactory = () => SwaggerModule.createDocument(app, config);
+    SwaggerModule.setup('api/docs', app, documentFactory, {
+      jsonDocumentUrl: 'api/openapi.json',
+    });
+  }
+
+  return app;
+}

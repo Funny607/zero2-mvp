@@ -1,4 +1,9 @@
 import { Controller, Get, Header, Query } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { Permission } from '../common/auth/permission';
+import { API_VERSIONS } from '../common/constants/api-version.constants';
+import { RequirePermissions } from '../common/decorators/permissions.decorator';
+import { SubjectListQueryDto } from '../common/dto/subject.dto';
 import { SubjectsService } from './subjects.service';
 
 export function csvEscape(value: any): string {
@@ -11,13 +16,16 @@ export function csvEscape(value: any): string {
   return text;
 }
 
-@Controller('export')
+@ApiTags('exports')
+@ApiBearerAuth()
+@RequirePermissions(Permission.EXPORT_READ)
+@Controller({ path: 'export', version: API_VERSIONS })
 export class ExportController {
   constructor(private readonly subjectsService: SubjectsService) {}
 
   @Get('subjects')
   @Header('Content-Type', 'text/csv; charset=utf-8')
-  async subjects(@Query() query: any) {
+  async subjects(@Query() query: SubjectListQueryDto) {
     const rows = await this.subjectsService.listForExport(query);
     const headers = [
       'registrationDate',

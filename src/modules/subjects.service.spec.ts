@@ -113,11 +113,17 @@ describe('SubjectsService import transaction', () => {
         update: jest.fn().mockResolvedValue(storedSubject),
       },
       rawC1Event: { upsert: jest.fn().mockResolvedValue({ id: 'event-1' }) },
+      rawEventObservation: { upsert: jest.fn() },
       monitoringField: {
         upsert: jest.fn().mockResolvedValue({ id: 'field-nsc' }),
       },
       monitoringValue: { upsert: jest.fn() },
       manualValue: { upsert: jest.fn().mockResolvedValue({ id: 'manual-1' }) },
+      subjectFieldProjection: {
+        deleteMany: jest.fn(),
+        createMany: jest.fn(),
+      },
+      subjectStageStatus: { upsert: jest.fn() },
     };
     const prisma = {
       $transaction: jest.fn(async (callback: any) => callback(tx)),
@@ -142,6 +148,14 @@ describe('SubjectsService import transaction', () => {
         create: expect.objectContaining({ valueText: 'MW', updatedById: 'user-1' }),
       }),
     );
+    expect(tx.rawEventObservation.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({
+          importBatchId: 'batch-1',
+          rawEventId: 'event-1',
+        }),
+      }),
+    );
     expect(tx.subject.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
         create: expect.objectContaining({ lastSyncedAt: expect.any(Date) }),
@@ -156,6 +170,8 @@ describe('SubjectsService import transaction', () => {
         }),
       }),
     );
+    expect(tx.subjectFieldProjection.createMany).toHaveBeenCalled();
+    expect(tx.subjectStageStatus.upsert).toHaveBeenCalled();
   });
 
   it('replaces one long-form subject snapshot and persists typed Stage 1 values', async () => {
@@ -168,7 +184,14 @@ describe('SubjectsService import transaction', () => {
             id: 'subject-1',
             subjectNumber: 'Z08-0001',
             registrationDate: new Date('2026-03-20T00:00:00.000Z'),
-            monitoringValues: [],
+            monitoringValues: [
+              {
+                field: field('patient_postcode_recorded', 'BOOLEAN', 120),
+                valueBoolean: true,
+                updatedAt: new Date('2026-03-20T03:30:00.000Z'),
+                sourceUpdatedAt: new Date('2026-03-20T03:30:00.000Z'),
+              },
+            ],
             manualValues: [],
             fieldOverrides: [],
           }),
@@ -190,6 +213,11 @@ describe('SubjectsService import transaction', () => {
         deleteMany: jest.fn(),
         upsert: jest.fn(),
       },
+      subjectFieldProjection: {
+        deleteMany: jest.fn(),
+        createMany: jest.fn(),
+      },
+      subjectStageStatus: { upsert: jest.fn() },
     };
     const prisma = {
       $transaction: jest.fn(async (callback: any) => callback(tx)),
@@ -245,6 +273,17 @@ describe('SubjectsService import transaction', () => {
     expect(tx.subject.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ overallStatus: 'MISSING', trafficLight: 'AMBER' }),
+      }),
+    );
+    expect(tx.subjectFieldProjection.createMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.arrayContaining([
+          expect.objectContaining({
+            stageKey: 'stage1',
+            fieldKey: 'patient_postcode_recorded',
+            valueBoolean: true,
+          }),
+        ]),
       }),
     );
   });

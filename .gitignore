@@ -29,7 +29,7 @@ pytest-temp-*/
 stress-output/
 e2e-output/
 test-output/
-reports/
+/reports/
 uat-subject-export.csv
 
 # Local database / backups
@@ -41,6 +41,7 @@ uat-subject-export.csv
 *.dump
 *.backup
 database-backups/
+data/
 
 # Sensitive Clinical One / EDC exports
 Subject Data*.csv

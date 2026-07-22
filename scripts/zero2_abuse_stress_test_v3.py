@@ -16,7 +16,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
-from typing import Any, Dict, Iterable, Optional, Tuple
+from typing import Any, Dict, Tuple
 
 import requests
 
@@ -119,14 +119,29 @@ def make_dirty_csv(path: Path, prefix: str) -> None:
         writer.writerow({"subjectNumber": f"{prefix}-OK-003", "site": "DIRTY", "registrationDate": "2026-06-24", "NSC": "SQL", "NCC Comments": "' OR '1'='1"})
 
 
-def upload_csv(api: Api, path: Path, mode: Optional[str] = "sync") -> Tuple[int, Any, str]:
-    query = f"?mode={mode}" if mode else ""
+def upload_csv(
+    api: Api,
+    path: Path,
+    wait_for_completion: bool = True,
+) -> Tuple[int, Any, str]:
     with path.open("rb") as f:
-        return api.request(
+        status, body, raw = api.request(
             "POST",
-            f"/api/import/baseline{query}",
+            "/api/import/baseline",
             files={"file": (path.name, f, "text/csv")},
         )
+    if wait_for_completion and status == 202 and isinstance(body, dict) and body.get("id"):
+        batch_id = body["id"]
+        deadline = time.monotonic() + api.timeout
+        while time.monotonic() < deadline:
+            status, body, raw = api.request("GET", f"/api/import/batches/{batch_id}")
+            if status != 200:
+                return status, body, raw
+            if isinstance(body, dict) and body.get("status") in ("SUCCESS", "PARTIAL_SUCCESS", "FAILED"):
+                return status, body, raw
+            time.sleep(1)
+        raise TestFailure(f"import batch {batch_id} did not finish within {api.timeout}s")
+    return status, body, raw
 
 
 def assert_no_severe(name: str, status: int, body: Any, raw: str) -> None:
@@ -208,7 +223,7 @@ def main() -> int:
         print(f"Text file:     {text_file}")
 
         t0 = time.perf_counter()
-        status, body, raw = upload_csv(api, large_csv, mode="sync")
+        status, body, raw = upload_csv(api, large_csv)
         elapsed = time.perf_counter() - t0
         assert_no_severe("import_large_valid_csv", status, body, raw)
         if status not in (200, 201):
@@ -217,13 +232,13 @@ def main() -> int:
         print(pretty(body))
         print(f"[OK] Large valid CSV imported/safely processed: rows={args.import_rows}, elapsed={elapsed:.1f}s")
 
-        status, body, raw = upload_csv(api, dirty_csv, mode="sync")
+        status, body, raw = upload_csv(api, dirty_csv)
         assert_no_severe("dirty_csv", status, body, raw)
         print("Dirty import result:")
         print(pretty(body))
         print("[OK] Dirty CSV returned controlled response")
 
-        status, body, raw = upload_csv(api, malformed_csv, mode="sync")
+        status, body, raw = upload_csv(api, malformed_csv)
         if status >= 500 or status == 0:
             raise TestFailure(f"malformed CSV returned severe failure: status={status} body={raw[:500]}")
         print("Malformed import result:")
@@ -231,7 +246,7 @@ def main() -> int:
         print("[OK] Malformed CSV returned controlled response")
 
         with text_file.open("rb") as f:
-            status, body, raw = api.request("POST", "/api/import/baseline?mode=sync", files={"file": (text_file.name, f, "text/plain")})
+            status, body, raw = api.request("POST", "/api/import/baseline", files={"file": (text_file.name, f, "text/plain")})
         if status >= 500 or status == 0:
             raise TestFailure(f"non-CSV returned severe failure: status={status} body={raw[:500]}")
         print("Non-CSV import result:")

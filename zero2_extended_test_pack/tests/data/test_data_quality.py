@@ -8,7 +8,7 @@ def test_imported_data_visible_in_table_detail_export_and_audit(admin_client, ma
     prefix = f"DQ-{run_id}"
     csv_path = make_csv(prefix, rows=2)
 
-    response = upload_csv(admin_client, csv_path, mode="sync")
+    response = upload_csv(admin_client, csv_path)
     assert response.status_code in (200, 201), response.text
 
     table = admin_client.get(f"/api/subjects?page=1&pageSize=10&search={prefix}&showHidden=true")

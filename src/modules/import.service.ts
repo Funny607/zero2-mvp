@@ -1,214 +1,157 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { FileType, JobStatus } from '@prisma/client';
-import { PrismaService } from '../prisma.service';
-import { SubjectsService } from './subjects.service';
+import { BackgroundJobType, FileType, JobStatus, Prisma } from '@prisma/client';
+import { randomUUID } from 'crypto';
+import { getJobMaxAttempts } from '../common/config/job.config';
 import { RequestUser } from '../common/types/request-user.type';
-import { parseImportRows } from './import-file.parser';
-import { extractSubjectIdentity, makeJsonSafeRow } from './c1-import-mapping';
-
-type IndexedImportRow = {
-  index: number;
-  row: any;
-};
+import { PrismaService } from '../prisma.service';
+import {
+  FileStorageService,
+  InspectedUpload,
+} from '../storage/file-storage.service';
 
 @Injectable()
 export class ImportService {
-  constructor(private readonly prisma: PrismaService, private readonly subjectsService: SubjectsService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly fileStorage: FileStorageService,
+  ) {}
 
-  async start(file: Express.Multer.File, mode: string | undefined, user: RequestUser) {
+  async start(
+    file: Express.Multer.File,
+    mode: string | undefined,
+    user: RequestUser,
+  ) {
     if (!file) throw new BadRequestException('File is required');
-    const fileName = file.originalname || 'upload';
-    const fileType = this.fileType(fileName);
-
-    const batch = await this.prisma.importBatch.create({
-      data: { fileName, fileType, status: JobStatus.RUNNING, importedById: user.id },
-    });
-
-    if (String(mode).toLowerCase() === 'sync') {
-      return this.process(batch.id, file.buffer, fileName, fileType, user.id);
+    if (mode && mode.toLowerCase() !== 'async') {
+      if (file.path) await this.fileStorage.discardPath(file.path);
+      throw new BadRequestException(
+        'Synchronous import is no longer supported; submit the job and poll its status',
+      );
     }
 
-    setImmediate(() => {
-      this.process(batch.id, file.buffer, fileName, fileType, user.id).catch(async (error) => {
-        const current = await this.prisma.importBatch.findUnique({
-          where: { id: batch.id },
-          select: { status: true },
-        });
-        if (current?.status === JobStatus.RUNNING) {
-          await this.prisma.importError.create({ data: { importBatchId: batch.id, rowNumber: 1, errorMessage: error?.message ?? String(error), rawRow: { fileName } } });
-          await this.prisma.importBatch.update({ where: { id: batch.id }, data: { status: JobStatus.FAILED, failedRows: 1, finishedAt: new Date() } });
-        }
-      });
-    });
-
-    return { ...batch, accepted: true, mode: 'ASYNC' };
-  }
-
-  async process(batchId: string, buffer: Buffer, fileName: string, fileType: FileType, userId: string) {
-    let rows: any[];
+    let fileType: FileType;
+    let inspected: InspectedUpload;
     try {
-      rows = this.parseRows(buffer, fileType);
-    } catch (error: any) {
-      await this.prisma.importError.create({
-        data: { importBatchId: batchId, rowNumber: 1, errorMessage: `Failed to parse import file: ${error?.message ?? String(error)}`, rawRow: { fileName } },
-      });
-      await this.prisma.importBatch.update({
-        where: { id: batchId },
-        data: { status: JobStatus.FAILED, totalRows: 0, failedRows: 1, finishedAt: new Date() },
-      });
-      throw new BadRequestException(`Failed to parse import file: ${error?.message ?? String(error)}`);
+      fileType = this.fileType(file.originalname || 'upload');
+      inspected = await this.fileStorage.inspectUpload(file);
+    } catch (error) {
+      if (file.path) await this.fileStorage.discardPath(file.path);
+      throw error;
     }
+    const storedFileId = randomUUID();
+    const jobId = randomUUID();
+    const batchId = randomUUID();
 
-    if (rows.length === 0) {
-      const message = 'Import file contains no data rows';
-      await this.prisma.importError.create({
-        data: {
-          importBatchId: batchId,
-          rowNumber: 1,
-          errorMessage: message,
-          rawRow: { fileName },
-        },
-      });
-      await this.prisma.importBatch.update({
-        where: { id: batchId },
-        data: {
-          status: JobStatus.FAILED,
-          totalRows: 0,
-          failedRows: 1,
-          finishedAt: new Date(),
-        },
-      });
-      throw new BadRequestException(message);
+    try {
+      const [, job, batch] = await this.prisma.$transaction([
+        this.prisma.storedFile.create({
+          data: {
+            id: storedFileId,
+            ...inspected,
+            createdById: user.id,
+          },
+        }),
+        this.prisma.backgroundJob.create({
+          data: {
+            id: jobId,
+            type: BackgroundJobType.IMPORT_CSV,
+            status: JobStatus.PENDING,
+            maxAttempts: getJobMaxAttempts(),
+            requestedById: user.id,
+            payloadJson: {
+              importBatchId: batchId,
+              storedFileId,
+            } satisfies Prisma.InputJsonObject,
+          },
+        }),
+        this.prisma.importBatch.create({
+          data: {
+            id: batchId,
+            fileName: inspected.originalName,
+            fileType,
+            status: JobStatus.PENDING,
+            importedById: user.id,
+            storedFileId,
+            jobId,
+          },
+        }),
+      ]);
+
+      return {
+        ...batch,
+        jobId: job.id,
+        accepted: true,
+        mode: 'ASYNC',
+      };
+    } catch (error) {
+      await this.fileStorage.discardPath(file.path);
+      throw error;
     }
-
-    let insertedRows = 0;
-    let updatedRows = 0;
-    let failedRows = 0;
-
-    const groups = this.groupRowsBySubject(rows);
-    let nextGroupIndex = 0;
-    const workerCount = Math.min(4, groups.length);
-
-    const worker = async () => {
-      while (nextGroupIndex < groups.length) {
-        const groupIndex = nextGroupIndex;
-        nextGroupIndex += 1;
-
-        // Preserve source order within a subject so multiple C1 changes to the
-        // same dashboard field cannot race each other. Different subjects can
-        // be processed concurrently to reduce large-import wall time.
-        const group = groups[groupIndex];
-        const successfulRows: any[] = [];
-        let groupInsertedRows = 0;
-        let groupUpdatedRows = 0;
-        for (const { index, row } of group) {
-          try {
-            const result = await this.subjectsService.upsertSubjectFromImport(
-              row,
-              userId,
-              batchId,
-            );
-            successfulRows.push(row);
-            if (result.inserted) groupInsertedRows += 1;
-            else groupUpdatedRows += 1;
-          } catch (error: any) {
-            failedRows += 1;
-            await this.prisma.importError.create({
-              data: {
-                importBatchId: batchId,
-                rowNumber: Number(row.__sourceRowNumber) || index + 2,
-                errorMessage: error?.message ?? String(error),
-                rawRow: makeJsonSafeRow(row),
-              },
-            });
-          }
-        }
-
-        const isCompleteLongFormSnapshot =
-          successfulRows.length === group.length &&
-          successfulRows.length > 0 &&
-          successfulRows.every((row) =>
-            Object.prototype.hasOwnProperty.call(row, 'Question Label'),
-          );
-        if (isCompleteLongFormSnapshot) {
-          const first = group[0];
-          const subjectNumber = extractSubjectIdentity(first.row).subjectNumber;
-          try {
-            await this.subjectsService.recalculateStage1FromRows(
-              subjectNumber,
-              successfulRows,
-            );
-          } catch (error: any) {
-            // All raw rows remain available for diagnosis/retry, but this
-            // subject is not counted as successfully processed until its
-            // Stage 1 projection and status transaction also succeeds.
-            failedRows += successfulRows.length;
-            await this.prisma.importError.create({
-              data: {
-                importBatchId: batchId,
-                rowNumber:
-                  Number(first.row.__sourceRowNumber) || first.index + 2,
-                errorMessage: `Stage 1 projection failed: ${
-                  error?.message ?? String(error)
-                }`,
-                rawRow: makeJsonSafeRow(first.row),
-              },
-            });
-            continue;
-          }
-        }
-
-        insertedRows += groupInsertedRows;
-        updatedRows += groupUpdatedRows;
-      }
-    };
-
-    await Promise.all(Array.from({ length: workerCount }, () => worker()));
-
-    const status = failedRows === 0 ? JobStatus.SUCCESS : insertedRows + updatedRows > 0 ? JobStatus.PARTIAL_SUCCESS : JobStatus.FAILED;
-    return this.prisma.importBatch.update({
-      where: { id: batchId },
-      data: { status, totalRows: rows.length, insertedRows, updatedRows, failedRows, finishedAt: new Date() },
-    });
   }
 
-  async listBatches() {
-    return this.prisma.importBatch.findMany({ orderBy: { startedAt: 'desc' }, take: 50 });
+  listBatches() {
+    return this.prisma.importBatch.findMany({
+      orderBy: { startedAt: 'desc' },
+      take: 50,
+      include: {
+        job: {
+          select: {
+            id: true,
+            status: true,
+            progressTotal: true,
+            progressProcessed: true,
+            progressFailed: true,
+            attemptCount: true,
+            maxAttempts: true,
+            heartbeatAt: true,
+          },
+        },
+        storedFile: {
+          select: {
+            id: true,
+            originalName: true,
+            sizeBytes: true,
+            sha256: true,
+            createdAt: true,
+          },
+        },
+      },
+    });
   }
 
   async getBatch(id: string) {
-    const batch = await this.prisma.importBatch.findUnique({ where: { id } });
+    const batch = await this.prisma.importBatch.findUnique({
+      where: { id },
+      include: {
+        job: { include: { attempts: { orderBy: { attemptNumber: 'asc' } } } },
+        storedFile: {
+          select: {
+            id: true,
+            originalName: true,
+            sizeBytes: true,
+            sha256: true,
+            createdAt: true,
+          },
+        },
+      },
+    });
     if (!batch) throw new NotFoundException('Import batch not found');
     return batch;
   }
 
   async getErrors(id: string) {
     await this.getBatch(id);
-    return this.prisma.importError.findMany({ where: { importBatchId: id }, orderBy: { rowNumber: 'asc' }, take: 500 });
+    return this.prisma.importError.findMany({
+      where: { importBatchId: id },
+      orderBy: { rowNumber: 'asc' },
+      take: 500,
+    });
   }
 
   private fileType(name: string): FileType {
-    const lower = name.toLowerCase();
-    if (lower.endsWith('.csv')) return FileType.CSV;
+    if (name.toLowerCase().endsWith('.csv')) return FileType.CSV;
     throw new BadRequestException(
-      'Only Clinical One CSV exports are supported in Sprint 1',
+      'Only Clinical One CSV exports are supported',
     );
-  }
-
-  private parseRows(buffer: Buffer, fileType: FileType): any[] {
-    return parseImportRows(buffer, fileType);
-  }
-
-  private groupRowsBySubject(rows: any[]): IndexedImportRow[][] {
-    const groups = new Map<string, IndexedImportRow[]>();
-    rows.forEach((row, index) => {
-      const subjectNumber = extractSubjectIdentity(row).subjectNumber;
-      // Invalid rows get their own group and retain their precise error row.
-      const key = subjectNumber || `__invalid_row_${index}`;
-      const group = groups.get(key) ?? [];
-      group.push({ index, row });
-      groups.set(key, group);
-    });
-    return [...groups.values()];
   }
 }

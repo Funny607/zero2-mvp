@@ -3,14 +3,18 @@
 | Area | Test file | Purpose | Expected result |
 |---|---|---|---|
 | Auth contract | `tests/api/test_api_contract.py` | Login and `/auth/me` | Token issued and user object returned |
+| Runtime health | `tests/api/test_api_contract.py` | Liveness, database/upload readiness, and worker heartbeat | API ready and full system operational |
 | Protected routes | `tests/security/test_authz_and_invalid_inputs.py` | No token / bad token | Controlled 401/403 |
 | Role matrix | `tests/security/test_authz_and_invalid_inputs.py` | READ_ONLY cannot write/import/sync | Controlled 403/401 |
 | Subject contract | `tests/api/test_api_contract.py` | Subject table/detail fields | Stable JSON shape |
+| Stage projection | `tests/api/test_api_contract.py` | Typed `stage1` status and fields | Projection/rule version available |
+| Stage 2 reports | `tests/api/test_api_contract.py` | Empty/N/A state, stored-source rebuild, role denial | Read-only report middleware contract; viewer cannot rebuild |
+| Filter configuration | `tests/api/test_api_contract.py` | Import, validate, activate, export, query, role denial | Active safe query succeeds; viewer mutation rejected |
 | Client feedback | `tests/api/test_client_feedback_rules.py` | Only NSC manual field editable | `nsc` accepted; C1/EDC fields rejected |
 | Override rules | `tests/api/test_client_feedback_rules.py` | Only approved derived field override | Due date accepted; EDC field rejected |
-| Backup import sync | `tests/import_tests/test_backup_import.py` | `?mode=sync` import | Import batch success/partial success |
-| Backup import async | `tests/import_tests/test_backup_import.py` | default async import | Batch accepted and pollable |
-| Malformed import | `tests/import_tests/test_backup_import.py` | broken CSV / non-CSV | 400, no 500 |
+| Backup import | `tests/import_tests/test_backup_import.py` | asynchronous import and polling | Import batch success/partial success |
+| Durable import acceptance | `tests/import_tests/test_backup_import.py` | upload returns `202` | Batch and job accepted and pollable |
+| Malformed import | `tests/import_tests/test_backup_import.py` | broken CSV / non-CSV | Terminal failed batch or upload 4xx; no 5xx |
 | Invalid query fuzz | `tests/security/test_authz_and_invalid_inputs.py` | bad query/search/sort | 2xx/4xx, no 5xx |
 | Data quality | `tests/data/test_data_quality.py` | Imported subject visible and auditable | Consistent API outputs |
 | Concurrency | `tests/reliability/test_concurrency_idempotency.py` | repeated manual updates/imports | No 5xx, final state readable |

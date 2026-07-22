@@ -140,23 +140,39 @@ def make_csv(tmp_path):
     return _make_csv
 
 
-def upload_csv(client: Zero2Client, csv_path: Path, *, mode: Optional[str] = "sync", timeout: int = 120):
-    query = ""
-    if mode:
-        query = f"?mode={mode}"
+def upload_csv(
+    client: Zero2Client,
+    csv_path: Path,
+    *,
+    wait_for_completion: bool = True,
+    timeout: int = 120,
+):
     with csv_path.open("rb") as f:
         response = client.post(
-            f"/api/import/baseline{query}",
+            "/api/import/baseline",
             files={"file": (csv_path.name, f, "text/csv")},
             timeout=timeout,
         )
+    # Sprint 2 always queues imports. Tests that need a completed batch poll
+    # client-side; work never runs inside the API request process.
+    if wait_for_completion and response.status_code == 202:
+        batch_id = response.json().get("id")
+        deadline = time.monotonic() + timeout
+        while batch_id and time.monotonic() < deadline:
+            poll = client.get(f"/api/import/batches/{batch_id}", timeout=30)
+            if poll.status_code != 200:
+                return poll
+            if poll.json().get("status") in ("SUCCESS", "PARTIAL_SUCCESS", "FAILED"):
+                return poll
+            time.sleep(1)
+        pytest.fail(f"Import batch {batch_id} did not finish within {timeout}s")
     return response
 
 
 def ensure_subject(client: Zero2Client, make_csv, run_id: str) -> Dict[str, Any]:
     prefix = f"PYTEST-{run_id}"
     csv_path = make_csv(prefix, rows=1)
-    response = upload_csv(client, csv_path, mode="sync")
+    response = upload_csv(client, csv_path)
     assert response.status_code in (200, 201), response.text
 
     response = client.get(f"/api/subjects?page=1&pageSize=5&search={prefix}-000&showHidden=true")

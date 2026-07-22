@@ -1,26 +1,40 @@
-# ZERO2 Monitoring Dashboard — Sprint 1 Backend
+# ZERO2 Monitoring Dashboard — Sprint 2 Backend Foundation
 
-Current baseline: `1.6.3-sprint1-backend-only`
-Runtime scope: NestJS API + PostgreSQL; no frontend service
+Current baseline: `2.0.0-sprint2-batch6`
+Runtime scope: NestJS API + background worker + PostgreSQL; no frontend service
 
 ZERO2 is a clinical monitoring backend that imports a Clinical One Subject
 Data export, reconstructs the current subject state, projects the approved
 Stage 1 Tracker fields, calculates monitoring status, and exposes controlled
 read/write APIs with audit history.
 
-This repository is the accepted backend-only Sprint 1 baseline. The earlier
-React/Nginx experiment is intentionally excluded. A client may consume the API
-on port `3000`, but no UI is built or served by this package.
+Sprint 2 batches 1–6 retain the accepted Stage 1 behaviour while adding a
+versioned API contract, database-verified JWT permissions, persisted uploads,
+a restart-safe worker, explicit typed stage projections, and scheduled status
+recalculation, versioned filter configuration, and safe query compilation. A
+report-instance Stage 2 draft projection now keeps repeated ZERO Reports
+separate and exposes read-only tracking middleware. A client may consume the
+API on port `3000`. Batch 6 closes the backend integration loop with persisted
+worker-runtime heartbeats, database/storage/worker health checks, non-root
+containers, upgrade-safe upload-volume permissions, and one-command Docker
+verification. No UI is built or served by this package.
 
 ## Documentation
 
 - [Sprint 1 implementation, corrected problems, and improvement roadmap](docs/SPRINT1_IMPLEMENTATION_FIXES_AND_ROADMAP.md)
 - [Backend API reference](docs/API_REFERENCE.md)
+- [Sprint 2 batch 1 handoff](docs/SPRINT2_BATCH1.md)
+- [Sprint 2 batch 2 handoff](docs/SPRINT2_BATCH2.md)
+- [Sprint 2 batch 2 test-pack correction R1](docs/SPRINT2_BATCH2_TEST_PACK_R1.md)
+- [Sprint 2 batch 3 handoff](docs/SPRINT2_BATCH3.md)
+- [Sprint 2 batch 4 handoff](docs/SPRINT2_BATCH4.md)
+- [Sprint 2 batch 5 handoff](docs/SPRINT2_BATCH5.md)
+- [Sprint 2 batch 6 handoff and Docker acceptance](docs/SPRINT2_BATCH6.md)
 
 ## Release status
 
-The backend has completed clean-machine Windows/Docker UAT with the supplied
-Clinical One long-form data:
+The inherited Sprint 1 backend completed clean-machine Windows/Docker UAT with
+the supplied Clinical One long-form data:
 
 - Docker deployment and three Prisma migrations verified;
 - authentication and `ADMIN` / `NCC_MONITOR` / `READ_ONLY` authorization
@@ -33,26 +47,43 @@ Clinical One long-form data:
 - PostgreSQL backup restored into an isolated database with all compared table
   counts matching.
 
-This is a development/acceptance baseline, not a production deployment. Read
-the security and known-limitations sections before using it outside a local
-environment.
+Sprint 2 batch 6 has passed 38 local Jest suites (125 tests), the production
+build, lint, Prisma schema validation, Python syntax checks, and dependency
+audit. Coverage includes report projection, idempotency, read-only API,
+permissions, DTOs, worker heartbeat ownership, dependency health, import
+integration, and OpenAPI. The Docker/real-data UAT command is supplied, but
+must be run on a Docker-capable host before final acceptance.
 
 ## Included capabilities
 
 - NestJS 11 API on Node.js 22.
 - PostgreSQL 16 persistence through Prisma 5.22.
 - Committed migrations and non-destructive repeat seed behaviour.
-- JWT authentication with bounded expiry and exact CORS allow-list.
-- Three-role authorization.
-- Clinical One long-form CSV parsing with report-preamble detection.
+- JWT authentication with bounded expiry, database revocation, and exact CORS allow-list.
+- Five demonstration roles mapped to explicit permissions.
+- Legacy `/api` routes plus `/api/v1` and generated OpenAPI documentation.
+- Disk-streamed Clinical One CSV parsing with report-preamble detection.
 - `CREATED` / `UPDATED` / `REMOVED` / `CLEARED` event replay.
 - Repeating-section association and Stage 1 field projection.
+- Typed per-stage effective-field projections with recorded origin/rule version.
+- Persisted per-stage status snapshots and durable manual/daily recalculation.
+- Versioned JSON/UI-manageable filter profiles with validation, activation,
+  rollback, deterministic export, and audit history.
+- Whitelist-only configured subject queries over approved Subject/projection fields.
+- Report-instance Stage 2 draft projection with typed values, raw-event
+  lineage, revisions, pending/empty states, and read-only list/detail APIs.
 - Stable raw-row hash deduplication and repeat-import idempotency.
+- Persistent file metadata, jobs, attempts, progress, heartbeat, exponential
+  retry, and stale-worker recovery.
+- Persisted idle/processing worker-runtime heartbeat with stale-instance and
+  replacement-process protection.
+- Import-to-raw-event observation lineage across repeat imports.
 - Subject search, filtering, sorting, pagination, and detail.
 - Manual NSC, approved due-date override, and subject hide/restore.
 - Transactional status recalculation and audit creation.
 - Dashboard summary, analytics, full filtered CSV export, and audit APIs.
-- Public liveness and database-aware readiness endpoints.
+- Public liveness, database/upload readiness, and full-system worker health.
+- Non-root API/worker images with an upgrade-safe upload-volume initializer.
 - Jest unit/contract tests and an extended pytest regression pack.
 
 Clinical One values are read-only. The only approved local subject writes are
@@ -61,11 +92,14 @@ NSC Assignment, Central Review Due Date override, and hide/restore.
 ## Architecture
 
 ```mermaid
-flowchart LR
+flowchart TD
   Client[API client] -->|HTTP 3000| API[NestJS API]
-  CSV[Clinical One CSV] -->|Admin upload| API
-  API -->|Prisma| DB[(PostgreSQL 16)]
-  API -. future OAuth/API adapter .-> C1[Clinical One]
+  CSV[Clinical One CSV] -->|stream to volume| API
+  API -->|enqueue| DB[(PostgreSQL 16)]
+  Worker[Background worker] -->|claim and heartbeat| DB
+  Worker -->|read stored CSV| Files[(Upload volume)]
+  API --> Files
+  Worker -. future source adapter .-> C1[Clinical One]
 ```
 
 The current `/api/sync/*` implementation is a mock/test seam. It is not a
@@ -77,12 +111,21 @@ production Clinical One integration.
 zero2-mvp/
   src/
     common/                   security, guards, utilities
+    configuration/            version lifecycle and safe filter compiler
+    jobs/                     queue, job API, worker loop
+    projections/              effective fields and per-stage status jobs
+    reports/                  report-instance Stage 2 draft middleware
+    runtime/                  worker registration and heartbeat state
+    storage/                  persisted-file access
     modules/                  auth, subjects, import, status, reporting
+    worker.ts                 worker process entry point
+    worker-health.ts          worker container health command
   prisma/
-    migrations/               three committed database migrations
+    migrations/               nine committed database migrations
     schema.prisma             relational data model
-    seed.ts                   local demo users/site/field catalogue
+    seed.ts                   non-destructive demo/catalogue/default config seed
   docs/                       design, repair, and API documentation
+  config/                     trusted default filter-profile JSON
   samples/                    non-clinical sample CSV
   scripts/                    PowerShell smoke/stress helpers
   zero2_extended_test_pack/   pytest and optional k6 tests
@@ -102,7 +145,7 @@ Recommended Docker workflow:
 
 - Windows 10/11, macOS, or Linux;
 - Docker Desktop/Engine with Compose v2 or later;
-- at least 2 GiB free memory for the two containers;
+- at least 2 GiB free memory for the API, worker, and database containers;
 - PowerShell 7 for the Windows examples.
 
 Optional local-development workflow:
@@ -130,9 +173,26 @@ Principal variables:
 | `JWT_SECRET` | Yes | Random non-default value, minimum 32 characters |
 | `JWT_EXPIRES_IN` | Yes | Seconds or duration such as `30m`, `8h`, `7d` |
 | `CORS_ORIGIN` | Yes | Comma-separated exact allowed origins; no `*` |
+| `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD` | Docker | PostgreSQL container credentials; keep synchronized with `DATABASE_URL` |
 | `DATABASE_URL` | Yes | PostgreSQL Prisma connection string |
+| `UPLOAD_DIR` | Yes in Docker | Shared persisted CSV directory |
+| `WORKER_POLL_MS` | No | Idle job polling interval |
+| `WORKER_HEARTBEAT_MS` | No | Idle/processing runtime heartbeat interval; default 5 seconds |
+| `WORKER_HEALTH_STALE_AFTER_SECONDS` | No | Full-system/worker health freshness window; default 20 seconds |
+| `WORKER_INSTANCE_ID` | No | Stable worker instance name; leave empty in Docker to use its hostname |
+| `JOB_STALE_AFTER_SECONDS` | No | Lease timeout used for crash recovery |
+| `JOB_MAX_ATTEMPTS` | No | Automatic attempt limit |
+| `JOB_RETRY_DELAY_SECONDS` | No | Base delay for exponential retry |
+| `IMPORT_CONCURRENCY` | No | Hard cross-subject row concurrency limit |
+| `STATUS_RECALC_ENABLED` | No | Enables daily status recalculation; defaults true |
+| `STATUS_RECALC_TIME_ZONE` | No | IANA time zone for the daily slot |
+| `STATUS_RECALC_LOCAL_HOUR` | No | First eligible local hour, `0..23` |
+| `STATUS_RECALC_BATCH_SIZE` | No | Subject page size for recalculation |
+| `STATUS_RECALC_CONCURRENCY` | No | Bounded subject recalculation concurrency |
+| `DEMO_USER_PASSWORD` | Development | Initial password for demonstration users |
+| `ENABLE_API_DOCS` | No | Enables `/api/docs` and `/api/openapi.json` |
 | `CLINICAL_ONE_*` | Future | Reserved for the unimplemented production adapter |
-| `MOCK_C1_SYNC` | Test only | Indicates mock sync behaviour |
+| `MOCK_C1_SYNC` | Test only | Enables mock sync outside production; defaults off |
 
 Generate a strong JWT secret in PowerShell without printing it:
 
@@ -162,7 +222,10 @@ Expected services:
 
 ```text
 db
+storage-init
+migrate
 api
+worker
 ```
 
 ## Quick start with Docker
@@ -170,26 +233,34 @@ api
 Build and start:
 
 ```powershell
-docker compose up --build -d
-docker compose ps
+docker compose up --build --detach
+docker compose ps --all
 ```
 
-The API container waits for PostgreSQL, applies committed migrations, runs the
-idempotent seed, and starts NestJS. Expected local endpoints:
+The one-shot `storage-init` service repairs ownership on both new and existing
+upload volumes. The one-shot migration service waits for PostgreSQL, applies
+all committed migrations, and runs the idempotent seed. API and worker start
+as the unprivileged `node` user only after both initializers succeed. Expected
+local endpoints:
 
 | Purpose | URL |
 | --- | --- |
 | API base | `http://localhost:3000/api` |
+| Versioned API | `http://localhost:3000/api/v1` |
 | Liveness | `http://localhost:3000/api/health/live` |
-| Readiness | `http://localhost:3000/api/health/ready` |
+| API readiness (database + upload storage) | `http://localhost:3000/api/health/ready` |
+| Full-system health (database + storage + worker) | `http://localhost:3000/api/health/system` |
+| OpenAPI UI | `http://localhost:3000/api/docs` |
 
 Check the deployment:
 
 ```powershell
 docker compose logs --tail 200 api
+docker compose logs --tail 200 worker
 docker compose exec api ./node_modules/.bin/prisma migrate status
 curl.exe -sS -i http://localhost:3000/api/health/live
 curl.exe -sS -i http://localhost:3000/api/health/ready
+curl.exe -sS -i http://localhost:3000/api/health/system
 ```
 
 PostgreSQL is deliberately not published on a host port.
@@ -199,13 +270,15 @@ PostgreSQL is deliberately not published on a host port.
 | Role | Email | Initial password |
 | --- | --- | --- |
 | `ADMIN` | `admin@zero2.local` | `Password123!` |
+| `DATA_MANAGER` | `data.manager@zero2.local` | `Password123!` |
 | `NCC_MONITOR` | `monitor@zero2.local` | `Password123!` |
+| `AUDITOR` | `auditor@zero2.local` | `Password123!` |
 | `READ_ONLY` | `viewer@zero2.local` | `Password123!` |
 
-These accounts are local test fixtures. The seed does not reset an existing
-password on container restart, but the fixed initial password is unacceptable
-for a shared or production environment. Replace or disable the accounts before
-such deployment.
+These accounts are local test fixtures. Set `DEMO_USER_PASSWORD` to create
+them. The seed does not reset passwords or reactivate disabled accounts. When
+`NODE_ENV=production` and no demo password is supplied, it creates no demo
+users.
 
 ## First authenticated request
 
@@ -282,11 +355,12 @@ do {
 } while ($terminal -notcontains $batch.status)
 ```
 
-Use `?mode=sync` only for small automated-test inputs. The default async mode
-is appropriate for real exports.
+All imports are asynchronous. The obsolete `?mode=sync` path is rejected so
+API restarts cannot lose in-process work. Poll the batch or `/api/jobs/:jobId`.
 
-Import-history and error endpoints are administrator-only. Errors can contain
-raw source-row data and must be handled as clinical project data.
+Import-history, job, and error endpoints require the `import:manage` permission
+(`ADMIN` and `DATA_MANAGER` in the demonstration map). Errors can contain raw
+source-row data and must be handled as clinical project data.
 
 ## Stage 1 mapping behaviour
 
@@ -342,17 +416,31 @@ NOT_APPLICABLE=GREY
 The due date is evaluated using the `Australia/Sydney` calendar boundary, so a
 subject does not become overdue at the start of its due date.
 
+The current result is stored in `SubjectStageStatus`; its typed effective
+fields are stored in `SubjectFieldProjection`. Both record rule version
+`stage1-v1`. Import, NSC changes, and due-date overrides refresh the projection
+transactionally. The worker also enqueues one idempotent recalculation per
+configured local day, and an admin may enqueue one explicitly.
+
 ## Main API groups
 
 - `/api/auth` — login and current identity.
-- `/api/subjects` — list, detail, NSC, override, visibility, and subject audit.
+- `/api/subjects` — list, detail, typed stage projection, NSC, override,
+  visibility, and subject audit.
 - `/api/import` — CSV upload, batch polling, and errors.
+- `/api/jobs` — durable progress, attempts, failure details, retry, and status
+  recalculation enqueueing.
+- `/api/configurations` — JSON import/export, draft filter CRUD, lifecycle,
+  active configuration discovery, and safe configured subject queries.
 - `/api/dashboard` — status totals and last successful ingestion.
 - `/api/analytics` — site/status/light aggregates.
 - `/api/export` — complete filtered CSV export.
 - `/api/audit` — recent global audit events.
-- `/api/health` — liveness/readiness.
+- `/api/health` — process liveness, API readiness, and full-system health.
 - `/api/sync` — mock test seam, not production C1 sync.
+
+Every group is also exposed beneath `/api/v1`. OpenAPI is available when
+`ENABLE_API_DOCS=true`.
 
 Request bodies, parameters, roles, response examples, and errors are documented
 in the [API reference](docs/API_REFERENCE.md).
@@ -367,14 +455,28 @@ Create `.env` first because Prisma validation requires `DATABASE_URL`.
 npm ci
 npm run lint
 npm run verify
-npx prisma validate
 npm audit --omit=dev
 ```
 
-`npm run verify` runs Jest serially and then performs the NestJS production
-build.
+`npm run verify` runs Jest serially, performs the NestJS production build, and
+validates the Prisma schema.
 
-### Docker smoke test
+### Complete Docker integration verification
+
+The recommended batch 6 command builds the stack, waits for container health,
+checks one-shot initialization and all migrations, then runs a non-clinical
+async-import smoke path. It preserves named volumes and leaves the stack
+running for inspection:
+
+```powershell
+.\scripts\verify_docker_stack.ps1
+```
+
+Add `-RunExtendedTests` for the complete pytest regression pack, or
+`-StopAfter` to remove containers and the network after success while still
+preserving named volumes.
+
+### API smoke test only
 
 With the stack healthy:
 
@@ -437,6 +539,7 @@ Show status/logs:
 ```powershell
 docker compose ps
 docker compose logs --tail 200 api
+docker compose logs --tail 200 worker
 ```
 
 Stop without deleting containers:
@@ -445,7 +548,7 @@ Stop without deleting containers:
 docker compose stop
 ```
 
-Remove containers/network while preserving the named database volume:
+Remove containers/network while preserving the named database and upload volumes:
 
 ```powershell
 docker compose down
@@ -474,12 +577,10 @@ credentialed CORS.
 
 - No frontend is included.
 - Production Clinical One OAuth/API sync is not implemented.
-- Async imports run in-process rather than in a durable job queue.
-- The API does not implement refresh tokens, token revocation, or server-side
-  logout.
-- Several request contracts are manually validated rather than typed DTOs.
-- OpenAPI generation, CI/CD, central monitoring, and scheduled backups are not
-  included.
+- JWT refresh tokens and a user-management UI are not implemented.
+- Stage 2 remains `stage2-draft-v1` until the project confirms its 18 source
+  fields, 8 logical rules, required fields, and due/overdue semantics.
+- CI/CD, central monitoring, and scheduled backups are not included yet.
 - `insertedRows` and `updatedRows` are source-event counters, not distinct
   subject counters.
 
@@ -495,12 +596,20 @@ characters. The example placeholder is intentionally rejected.
 
 ### Readiness returns `503`
 
-Check PostgreSQL health and API logs:
+Readiness checks PostgreSQL and the upload directory. Check both initializers,
+PostgreSQL, and API logs:
 
 ```powershell
-docker compose ps
-docker compose logs --tail 200 db api
+docker compose ps --all
+docker compose logs --tail 200 db storage-init migrate api
 ```
+
+### Full-system health returns `503`
+
+If `/api/health/ready` succeeds but `/api/health/system` fails, the worker has
+not registered a fresh heartbeat. Check `docker compose ps worker` and
+`docker compose logs --tail 200 worker`. A processing worker remains healthy
+because its runtime heartbeat is independent of job progress updates.
 
 ### Port 3000 is already in use
 
@@ -521,8 +630,10 @@ supported in this release.
 
 ### Import appears to remain at zero rows
 
-The default import is asynchronous. Poll `/api/import/batches/:id`; counters
-are finalised after parsing and processing completes.
+The API only enqueues work. Confirm that the `worker` service is running and
+poll `/api/import/batches/:id` or `/api/jobs/:jobId`. A stopped worker leaves
+the job safely pending; a crashed worker lease is recovered after the configured
+stale interval.
 
 ## License and data
 

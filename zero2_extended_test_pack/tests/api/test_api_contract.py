@@ -1,5 +1,6 @@
 import pytest
 import requests
+import uuid
 
 
 @pytest.mark.contract
@@ -10,7 +11,19 @@ def test_public_health_contract(base_url):
 
     ready = requests.get(f"{base_url}/api/health/ready", timeout=30)
     assert ready.status_code == 200, ready.text
-    assert ready.json() == {"status": "ready", "database": "reachable"}
+    assert ready.json() == {
+        "status": "ready",
+        "database": "reachable",
+        "storage": "writable",
+    }
+
+    system = requests.get(f"{base_url}/api/health/system", timeout=30)
+    assert system.status_code == 200, system.text
+    assert system.json()["status"] == "operational"
+    assert system.json()["database"] == "reachable"
+    assert system.json()["storage"] == "writable"
+    assert system.json()["worker"] == "reachable"
+    assert system.json()["activeWorkers"] >= 1
 
 
 @pytest.mark.contract
@@ -126,6 +139,129 @@ def test_subject_detail_contract(admin_client, imported_subject):
         "requiredCount",
         "fieldStatuses",
     }.issubset(body["statusSummary"])
+
+    stage_response = admin_client.get(f"/api/subjects/{subject_id}/stages/stage1")
+    assert stage_response.status_code == 200, stage_response.text
+    projection = stage_response.json()
+    assert projection["stage"]["stageKey"] == "stage1"
+    assert projection["stage"]["ruleVersion"] == "stage1-v1"
+    assert isinstance(projection["fields"], list)
+    projected_keys = {field["fieldKey"] for field in projection["fields"]}
+    assert {"registration_date", "nsc", "central_review_due_date"}.issubset(
+        projected_keys
+    )
+
+
+@pytest.mark.contract
+def test_stage2_report_empty_state_and_rebuild_contract(
+    admin_client, viewer_client, imported_subject
+):
+    subject_id = imported_subject["id"]
+
+    initial = viewer_client.get(f"/api/subjects/{subject_id}/reports")
+    assert initial.status_code == 200, initial.text
+    body = initial.json()
+    assert body["clinicalFieldsReadOnly"] is True
+    assert body["emptyState"] == "NOT_APPLICABLE"
+    assert body["subjectReportCount"] == 0
+    assert body["data"] == []
+    assert body["stage"]["stageKey"] == "stage2"
+    assert body["stage"]["ruleVersion"] == "stage2-draft-v1"
+
+    rebuilt = admin_client.post(f"/api/subjects/{subject_id}/reports/rebuild")
+    assert rebuilt.status_code == 201, rebuilt.text
+    assert rebuilt.json()["stage"]["overallStatus"] == "NOT_APPLICABLE"
+    assert rebuilt.json()["reportCount"] == 0
+
+    forbidden = viewer_client.post(f"/api/subjects/{subject_id}/reports/rebuild")
+    assert forbidden.status_code == 403, forbidden.text
+
+
+@pytest.mark.contract
+def test_configuration_filter_lifecycle_contract(
+    admin_client, viewer_client, imported_subject
+):
+    profile_key = f"pytest-{uuid.uuid4().hex[:12]}"
+    document = {
+        "schemaVersion": "1.0",
+        "profile": {
+            "key": profile_key,
+            "name": "Pytest Subject Filters",
+            "description": "Non-clinical extended-test configuration",
+        },
+        "filters": [
+            {
+                "key": "site",
+                "label": "Site",
+                "sourceKind": "BUILTIN",
+                "fieldKey": "site",
+                "stageKey": None,
+                "operator": "IN",
+                "valueType": "TEXT",
+                "allowedValues": None,
+                "isEnabled": True,
+                "displayOrder": 10,
+            },
+            {
+                "key": "subject_number",
+                "label": "ZERO ID",
+                "sourceKind": "BUILTIN",
+                "fieldKey": "subject_number",
+                "stageKey": None,
+                "operator": "EQUALS",
+                "valueType": "TEXT",
+                "allowedValues": None,
+                "isEnabled": True,
+                "displayOrder": 20,
+            },
+        ],
+    }
+
+    imported = admin_client.post("/api/configurations/import", json=document)
+    assert imported.status_code == 201, imported.text
+    version = imported.json()
+    assert version["status"] == "DRAFT"
+    assert version["versionNumber"] == 1
+
+    validated = admin_client.post(
+        f"/api/configurations/{profile_key}/versions/1/validate"
+    )
+    assert validated.status_code == 201, validated.text
+    assert validated.json()["report"]["valid"] is True
+
+    activated = admin_client.post(
+        f"/api/configurations/{profile_key}/versions/1/activate"
+    )
+    assert activated.status_code == 201, activated.text
+    assert activated.json()["status"] == "ACTIVE"
+
+    exported = viewer_client.get(f"/api/configurations/{profile_key}/export")
+    assert exported.status_code == 200, exported.text
+    exported_document = exported.json()
+    assert exported_document["schemaVersion"] == "1.0"
+    assert exported_document["profile"] == document["profile"]
+    assert exported_document["filters"][0]["key"] == "site"
+    assert exported_document["filters"][0]["operator"] == "IN"
+
+    queried = viewer_client.post(
+        f"/api/configurations/{profile_key}/query/subjects",
+        json={
+            "filters": [
+                {"key": "site", "value": ["PYTEST"]},
+                {
+                    "key": "subject_number",
+                    "value": imported_subject["subjectNumber"],
+                },
+            ]
+        },
+    )
+    assert queried.status_code == 200, queried.text
+    body = queried.json()
+    assert body["configuration"]["versionNumber"] == 1
+    assert any(row["id"] == imported_subject["id"] for row in body["data"])
+
+    forbidden = viewer_client.post("/api/configurations/import", json=document)
+    assert forbidden.status_code == 403, forbidden.text
 
 
 @pytest.mark.contract

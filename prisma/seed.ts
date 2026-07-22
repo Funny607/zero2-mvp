@@ -1,28 +1,128 @@
-import { PrismaClient, SourceType, UserRoleName, ValueType } from '@prisma/client';
+import {
+  ConfigurationVersionStatus,
+  FilterOperator,
+  FilterSourceKind,
+  Prisma,
+  PrismaClient,
+  SourceType,
+  UserRoleName,
+  ValueType,
+} from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import {
   stage1FieldSourceType,
   STAGE1_FIELD_DEFINITIONS,
 } from '../src/modules/stage1-monitoring';
+import {
+  buildConfigurationDocument,
+  configurationChecksum,
+} from '../src/configuration/configuration-document';
 
 const prisma = new PrismaClient();
 
+async function seedDefaultConfiguration() {
+  const filePath = join(process.cwd(), 'config', 'default-subject-filters.json');
+  const raw = JSON.parse(readFileSync(filePath, 'utf8')) as any;
+  const profileKey = String(raw?.profile?.key ?? '');
+  if (!profileKey || !Array.isArray(raw?.filters)) {
+    throw new Error('Default subject-filter configuration is invalid');
+  }
+  const existing = await prisma.configurationProfile.findUnique({
+    where: { key: profileKey },
+    select: { id: true },
+  });
+  if (existing) {
+    console.log('Default configuration already exists; seed left it unchanged.');
+    return;
+  }
+
+  const filters = raw.filters.map((filter: any) => ({
+    key: String(filter.key),
+    label: String(filter.label),
+    description: filter.description ? String(filter.description) : null,
+    sourceKind: filter.sourceKind as FilterSourceKind,
+    fieldKey: String(filter.fieldKey),
+    stageKey: filter.stageKey ? String(filter.stageKey) : null,
+    operator: filter.operator as FilterOperator,
+    valueType: filter.valueType as ValueType,
+    allowedValuesJson: filter.allowedValues == null
+      ? Prisma.DbNull
+      : filter.allowedValues,
+    isEnabled: filter.isEnabled !== false,
+    displayOrder: Number(filter.displayOrder ?? 0),
+  }));
+  const document = buildConfigurationDocument({
+    schemaVersion: String(raw.schemaVersion),
+    profileKey,
+    profileName: String(raw.profile.name),
+    profileDescription: raw.profile.description ?? null,
+    filters,
+  });
+  const now = new Date();
+
+  await prisma.$transaction(async (transaction) => {
+    const profile = await transaction.configurationProfile.create({
+      data: {
+        key: profileKey,
+        name: document.profile.name,
+        description: document.profile.description,
+      },
+    });
+    const version = await transaction.configurationVersion.create({
+      data: {
+        profileId: profile.id,
+        versionNumber: 1,
+        status: ConfigurationVersionStatus.ACTIVE,
+        schemaVersion: document.schemaVersion,
+        profileName: document.profile.name,
+        profileDescription: document.profile.description,
+        documentJson: document as any,
+        checksum: configurationChecksum(document),
+        validationJson: {
+          valid: true,
+          errors: [],
+          checkedAt: now.toISOString(),
+          source: 'trusted-default-seed',
+        },
+        validatedAt: now,
+        activatedAt: now,
+        filters: { create: filters },
+      },
+    });
+    await transaction.configurationProfile.update({
+      where: { id: profile.id },
+      data: { activeVersionId: version.id },
+    });
+  });
+}
+
 async function main() {
-  const passwordHash = await bcrypt.hash('Password123!', 10);
+  const configuredPassword = process.env.DEMO_USER_PASSWORD?.trim();
+  const demoPassword = configuredPassword ||
+    (process.env.NODE_ENV === 'production' ? null : 'Password123!');
 
   const users = [
     { email: 'admin@zero2.local', name: 'ZERO2 Admin', role: UserRoleName.ADMIN },
+    { email: 'data.manager@zero2.local', name: 'Data Manager', role: UserRoleName.DATA_MANAGER },
     { email: 'monitor@zero2.local', name: 'NCC Monitor', role: UserRoleName.NCC_MONITOR },
+    { email: 'auditor@zero2.local', name: 'Audit Reviewer', role: UserRoleName.AUDITOR },
     { email: 'viewer@zero2.local', name: 'Read Only Viewer', role: UserRoleName.READ_ONLY },
   ];
 
-  for (const user of users) {
-    await prisma.user.upsert({
-      where: { email: user.email },
-      // Do not reset an existing user's password every time the container starts.
-      update: { name: user.name, role: user.role, isActive: true },
-      create: { ...user, passwordHash, isActive: true },
-    });
+  if (demoPassword) {
+    const passwordHash = await bcrypt.hash(demoPassword, 10);
+    for (const user of users) {
+      await prisma.user.upsert({
+        where: { email: user.email },
+        // Do not reset passwords or reactivate disabled users on container restart.
+        update: { name: user.name, role: user.role },
+        create: { ...user, passwordHash, isActive: true },
+      });
+    }
+  } else {
+    console.log('DEMO_USER_PASSWORD is not set; production demo users were not created.');
   }
 
   await prisma.site.upsert({
@@ -95,7 +195,9 @@ async function main() {
     });
   }
 
-  console.log('Seed complete. Default users: admin@zero2.local, monitor@zero2.local, viewer@zero2.local / Password123!');
+  await seedDefaultConfiguration();
+
+  console.log('Seed complete. Demo credentials are controlled by DEMO_USER_PASSWORD.');
 }
 
 main()

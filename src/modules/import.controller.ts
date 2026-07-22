@@ -1,52 +1,61 @@
-import { Controller, Get, Param, Post, Query, Req, UploadedFile, UseInterceptors } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  Req,
+  UploadedFile,
+  UseInterceptors,
+} from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { memoryStorage } from 'multer';
-import { UserRoleName } from '@prisma/client';
-import { Roles } from '../common/decorators/roles.decorator';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { Permission } from '../common/auth/permission';
+import { API_VERSIONS } from '../common/constants/api-version.constants';
+import { RequirePermissions } from '../common/decorators/permissions.decorator';
+import { ImportRequestQueryDto } from '../common/dto/import-query.dto';
+import { BASELINE_UPLOAD_OPTIONS } from './import-upload.config';
 import { ImportService } from './import.service';
+import { UploadCleanupOnErrorInterceptor } from './upload-cleanup.interceptor';
 
-export const BASELINE_UPLOAD_LIMITS = {
-  fileSize: 100 * 1024 * 1024,
-  files: 1,
-  fields: 0,
-  // Busboy emits `partsLimit` when this threshold is reached, and Multer
-  // converts that event into an error. Two allows the one permitted file
-  // while `files: 1` and `fields: 0` still reject every additional part.
-  parts: 2,
-  fieldNameSize: 100,
-} as const;
+export { BASELINE_UPLOAD_LIMITS } from './import-upload.config';
 
-@Controller('import')
+@ApiTags('imports')
+@ApiBearerAuth()
+@RequirePermissions(Permission.IMPORT_MANAGE)
+@Controller({ path: 'import', version: API_VERSIONS })
 export class ImportController {
   constructor(private readonly importService: ImportService) {}
 
-  @Roles(UserRoleName.ADMIN)
   @Post('baseline')
+  @HttpCode(HttpStatus.ACCEPTED)
   @UseInterceptors(
-    FileInterceptor('file', {
-      storage: memoryStorage(),
-      limits: BASELINE_UPLOAD_LIMITS,
-    }),
+    UploadCleanupOnErrorInterceptor,
+    FileInterceptor('file', BASELINE_UPLOAD_OPTIONS),
   )
-  upload(@UploadedFile() file: Express.Multer.File, @Query('mode') mode: string, @Req() req: any) {
-    return this.importService.start(file, mode, req.user);
+  upload(
+    @UploadedFile() file: Express.Multer.File,
+    @Query() query: ImportRequestQueryDto,
+    @Req() req: any,
+  ) {
+    return this.importService.start(file, query.mode, req.user);
   }
 
   @Get('batches')
-  @Roles(UserRoleName.ADMIN)
   list() {
     return this.importService.listBatches();
   }
 
   @Get('batches/:id')
-  @Roles(UserRoleName.ADMIN)
-  get(@Param('id') id: string) {
+  get(@Param('id', new ParseUUIDPipe()) id: string) {
     return this.importService.getBatch(id);
   }
 
   @Get('batches/:id/errors')
-  @Roles(UserRoleName.ADMIN)
-  errors(@Param('id') id: string) {
+  errors(@Param('id', new ParseUUIDPipe()) id: string) {
     return this.importService.getErrors(id);
   }
 }
