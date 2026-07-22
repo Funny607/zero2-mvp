@@ -9,7 +9,9 @@ datasource db {
 
 enum UserRoleName {
   ADMIN
+  DATA_MANAGER
   NCC_MONITOR
+  AUDITOR
   READ_ONLY
 }
 
@@ -31,9 +33,23 @@ enum TrafficLight {
 enum JobStatus {
   PENDING
   RUNNING
+  RETRY_WAIT
   SUCCESS
   PARTIAL_SUCCESS
   FAILED
+  CANCELLED
+}
+
+enum BackgroundJobType {
+  IMPORT_CSV
+  RECALCULATE_STATUS
+}
+
+enum WorkerRuntimeStatus {
+  STARTING
+  IDLE
+  PROCESSING
+  STOPPED
 }
 
 enum ValueType {
@@ -57,6 +73,27 @@ enum FileType {
   EXCEL
 }
 
+enum ConfigurationVersionStatus {
+  DRAFT
+  VALIDATED
+  ACTIVE
+  RETIRED
+}
+
+enum FilterSourceKind {
+  BUILTIN
+  PROJECTION
+}
+
+enum FilterOperator {
+  EQUALS
+  CONTAINS
+  IN
+  GTE
+  LTE
+  BETWEEN
+}
+
 model User {
   id           String       @id @default(uuid())
   email        String       @unique
@@ -64,14 +101,19 @@ model User {
   passwordHash String
   role         UserRoleName
   isActive     Boolean      @default(true)
+  tokenVersion Int          @default(0)
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
 
-  auditLogs      AuditLog[]
-  importBatches  ImportBatch[]
-  syncJobs       SyncJob[]
-  manualValues   ManualValue[]
-  fieldOverrides FieldOverride[]
+  auditLogs             AuditLog[]
+  importBatches         ImportBatch[]
+  syncJobs              SyncJob[]
+  storedFiles           StoredFile[]
+  backgroundJobs        BackgroundJob[]
+  manualValues          ManualValue[]
+  fieldOverrides        FieldOverride[]
+  configurationProfiles ConfigurationProfile[] @relation("ConfigurationProfileCreator")
+  configurationVersions ConfigurationVersion[] @relation("ConfigurationVersionCreator")
 }
 
 model Site {
@@ -109,6 +151,9 @@ model Subject {
   fieldOverrides   FieldOverride[]
   rawEvents        RawC1Event[]
   auditLogs        AuditLog[]
+  fieldProjections SubjectFieldProjection[]
+  stageStatuses    SubjectStageStatus[]
+  reportInstances  ReportInstance[]
 
   @@index([subjectNumber])
   @@index([c1SubjectId])
@@ -199,21 +244,29 @@ model FieldOverride {
 }
 
 model ImportBatch {
-  id           String    @id @default(uuid())
+  id           String         @id @default(uuid())
   fileName     String
   fileType     FileType
-  status       JobStatus @default(PENDING)
+  status       JobStatus      @default(PENDING)
+  storedFileId String?
+  storedFile   StoredFile?    @relation(fields: [storedFileId], references: [id], onDelete: SetNull)
+  jobId        String?        @unique
+  job          BackgroundJob? @relation(fields: [jobId], references: [id], onDelete: SetNull)
   importedById String
-  importedBy   User      @relation(fields: [importedById], references: [id])
-  totalRows    Int       @default(0)
-  insertedRows Int       @default(0)
-  updatedRows  Int       @default(0)
-  failedRows   Int       @default(0)
-  startedAt    DateTime  @default(now())
+  importedBy   User           @relation(fields: [importedById], references: [id])
+  totalRows    Int            @default(0)
+  insertedRows Int            @default(0)
+  updatedRows  Int            @default(0)
+  failedRows   Int            @default(0)
+  startedAt    DateTime       @default(now())
   finishedAt   DateTime?
 
-  errors    ImportError[]
-  rawEvents RawC1Event[]
+  errors       ImportError[]
+  rawEvents    RawC1Event[]
+  observations RawEventObservation[]
+
+  @@index([storedFileId])
+  @@index([status, startedAt])
 }
 
 model ImportError {
@@ -227,28 +280,310 @@ model ImportError {
 }
 
 model RawC1Event {
-  id            String       @id @default(uuid())
-  subjectId     String?
-  subject       Subject?     @relation(fields: [subjectId], references: [id], onDelete: SetNull)
-  importBatchId String?
-  importBatch   ImportBatch? @relation(fields: [importBatchId], references: [id], onDelete: SetNull)
-  sourceSystem  String       @default("C1_EDC")
-  sourceRowHash String?      @unique
-  site          String?
-  subjectNumber String?
-  visitTitle    String?
-  formTitle     String?
-  questionLabel String?
-  typeOfChange  String?
-  valueText     String?
-  eventDateTime DateTime?
-  userName      String?
-  rawJson       Json
-  createdAt     DateTime     @default(now())
+  id                String                @id @default(uuid())
+  subjectId         String?
+  subject           Subject?              @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  importBatchId     String?
+  importBatch       ImportBatch?          @relation(fields: [importBatchId], references: [id], onDelete: SetNull)
+  sourceSystem      String                @default("C1_EDC")
+  sourceRowHash     String?               @unique
+  site              String?
+  subjectNumber     String?
+  visitTitle        String?
+  formTitle         String?
+  questionLabel     String?
+  typeOfChange      String?
+  valueText         String?
+  eventDateTime     DateTime?
+  userName          String?
+  rawJson           Json
+  createdAt         DateTime              @default(now())
+  observations      RawEventObservation[]
+  reportFieldValues ReportFieldValue[]
 
   @@index([subjectNumber])
   @@index([subjectId])
   @@index([importBatchId])
+}
+
+model RawEventObservation {
+  id              String      @id @default(uuid())
+  importBatchId   String
+  importBatch     ImportBatch @relation(fields: [importBatchId], references: [id], onDelete: Cascade)
+  rawEventId      String
+  rawEvent        RawC1Event  @relation(fields: [rawEventId], references: [id], onDelete: Cascade)
+  sourceRowNumber Int
+  observedAt      DateTime    @default(now())
+
+  @@unique([importBatchId, rawEventId, sourceRowNumber])
+  @@index([importBatchId, sourceRowNumber])
+  @@index([rawEventId])
+}
+
+model StoredFile {
+  id           String   @id @default(uuid())
+  originalName String
+  storageKey   String   @unique
+  mimeType     String?
+  sizeBytes    Int
+  sha256       String
+  createdById  String
+  createdBy    User     @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt    DateTime @default(now())
+
+  importBatches ImportBatch[]
+
+  @@index([sha256])
+  @@index([createdAt])
+}
+
+model BackgroundJob {
+  id                String            @id @default(uuid())
+  type              BackgroundJobType
+  status            JobStatus         @default(PENDING)
+  priority          Int               @default(0)
+  payloadJson       Json
+  progressTotal     Int               @default(0)
+  progressProcessed Int               @default(0)
+  progressFailed    Int               @default(0)
+  attemptCount      Int               @default(0)
+  maxAttempts       Int               @default(3)
+  availableAt       DateTime          @default(now())
+  lockedAt          DateTime?
+  lockedBy          String?
+  heartbeatAt       DateTime?
+  requestedById     String?
+  requestedBy       User?             @relation(fields: [requestedById], references: [id], onDelete: SetNull)
+  createdAt         DateTime          @default(now())
+  startedAt         DateTime?
+  finishedAt        DateTime?
+  lastError         String?
+  dedupeKey         String?           @unique
+
+  importBatch ImportBatch?
+  attempts    JobAttempt[]
+
+  @@index([status, availableAt, priority, createdAt])
+  @@index([requestedById])
+  @@index([createdAt])
+}
+
+model WorkerHeartbeat {
+  instanceId         String              @id
+  workerId           String
+  hostName           String
+  processId          Int
+  status             WorkerRuntimeStatus @default(STARTING)
+  currentJobId       String?
+  applicationVersion String
+  startedAt          DateTime
+  heartbeatAt        DateTime
+  stoppedAt          DateTime?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  @@index([heartbeatAt])
+  @@index([status, heartbeatAt])
+  @@index([workerId])
+}
+
+model SubjectFieldProjection {
+  id              String         @id @default(uuid())
+  subjectId       String
+  subject         Subject        @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  stageKey        String
+  fieldKey        String
+  label           String
+  origin          String
+  valueType       ValueType
+  valueText       String?
+  valueDate       DateTime?
+  valueNumber     Float?
+  valueBoolean    Boolean?
+  valueJson       Json?
+  fieldStatus     OverallStatus?
+  isRequired      Boolean        @default(false)
+  isApplicable    Boolean        @default(true)
+  displayOrder    Int            @default(0)
+  sourceUpdatedAt DateTime?
+  projectedAt     DateTime       @default(now())
+  ruleVersion     String
+
+  @@unique([subjectId, stageKey, fieldKey])
+  @@index([stageKey, fieldKey, valueText])
+  @@index([stageKey, fieldKey, valueDate])
+  @@index([stageKey, fieldKey, valueNumber])
+  @@index([stageKey, fieldKey, valueBoolean])
+  @@index([stageKey, fieldStatus])
+}
+
+model SubjectStageStatus {
+  id                 String        @id @default(uuid())
+  subjectId          String
+  subject            Subject       @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  stageKey           String
+  overallStatus      OverallStatus
+  trafficLight       TrafficLight
+  missingCount       Int
+  pendingCount       Int
+  completeCount      Int
+  overdueCount       Int
+  notApplicableCount Int
+  requiredCount      Int
+  dueDate            DateTime?
+  fieldStatusesJson  Json
+  calculatedAt       DateTime
+  ruleVersion        String
+
+  @@unique([subjectId, stageKey])
+  @@index([stageKey, overallStatus])
+  @@index([stageKey, trafficLight])
+  @@index([stageKey, calculatedAt])
+}
+
+model ConfigurationProfile {
+  id              String                 @id @default(uuid())
+  key             String                 @unique
+  name            String
+  description     String?
+  activeVersionId String?                @unique
+  activeVersion   ConfigurationVersion?  @relation("ActiveConfigurationVersion", fields: [activeVersionId], references: [id], onDelete: SetNull)
+  createdById     String?
+  createdBy       User?                  @relation("ConfigurationProfileCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+  versions        ConfigurationVersion[] @relation("ConfigurationProfileVersions")
+
+  @@index([createdById])
+}
+
+model ConfigurationVersion {
+  id                 String                     @id @default(uuid())
+  profileId          String
+  profile            ConfigurationProfile       @relation("ConfigurationProfileVersions", fields: [profileId], references: [id], onDelete: Cascade)
+  activeForProfile   ConfigurationProfile?      @relation("ActiveConfigurationVersion")
+  versionNumber      Int
+  status             ConfigurationVersionStatus @default(DRAFT)
+  schemaVersion      String                     @default("1.0")
+  profileName        String
+  profileDescription String?
+  documentJson       Json
+  checksum           String
+  validationJson     Json?
+  validatedAt        DateTime?
+  activatedAt        DateTime?
+  retiredAt          DateTime?
+  createdById        String?
+  createdBy          User?                      @relation("ConfigurationVersionCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt          DateTime                   @default(now())
+  updatedAt          DateTime                   @updatedAt
+  filters            FilterDefinition[]
+
+  @@unique([profileId, versionNumber])
+  @@index([profileId, status])
+  @@index([createdById])
+}
+
+model FilterDefinition {
+  id                String               @id @default(uuid())
+  versionId         String
+  version           ConfigurationVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  key               String
+  label             String
+  description       String?
+  sourceKind        FilterSourceKind
+  fieldKey          String
+  stageKey          String?
+  operator          FilterOperator
+  valueType         ValueType
+  allowedValuesJson Json?
+  isEnabled         Boolean              @default(true)
+  displayOrder      Int                  @default(0)
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+
+  @@unique([versionId, key])
+  @@index([versionId, isEnabled, displayOrder])
+  @@index([sourceKind, stageKey, fieldKey])
+}
+
+model ReportInstance {
+  id               String             @id @default(uuid())
+  subjectId        String
+  subject          Subject            @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  sourceEventId    String
+  sourceFormId     String
+  reportType       String
+  repeatInstance   String
+  sourceKey        String
+  sourceVisitTitle String?
+  sourceFormTitle  String?
+  issueDate        DateTime?
+  sentToSiteDate   DateTime?
+  pendingFollowUp  Boolean            @default(false)
+  overallStatus    OverallStatus      @default(PENDING)
+  trafficLight     TrafficLight       @default(AMBER)
+  sourceChecksum   String
+  sourceUpdatedAt  DateTime?
+  projectedAt      DateTime           @default(now())
+  ruleVersion      String
+  revision         Int                @default(1)
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  fields           ReportFieldValue[]
+
+  @@unique([subjectId, sourceKey])
+  @@unique([subjectId, sourceEventId, sourceFormId, reportType, repeatInstance])
+  @@index([subjectId, reportType])
+  @@index([subjectId, overallStatus])
+  @@index([subjectId, pendingFollowUp])
+  @@index([sourceEventId, sourceFormId])
+}
+
+model ReportFieldValue {
+  id                 String         @id @default(uuid())
+  reportInstanceId   String
+  reportInstance     ReportInstance @relation(fields: [reportInstanceId], references: [id], onDelete: Cascade)
+  fieldKey           String
+  sourceFieldId      String?
+  label              String
+  sourceType         SourceType
+  valueType          ValueType
+  valueText          String?
+  valueDate          DateTime?
+  valueNumber        Float?
+  valueBoolean       Boolean?
+  valueJson          Json?
+  fieldStatus        OverallStatus?
+  isRequired         Boolean        @default(false)
+  isDashboardVisible Boolean        @default(false)
+  displayOrder       Int            @default(0)
+  sourceRawEventId   String?
+  sourceRawEvent     RawC1Event?    @relation(fields: [sourceRawEventId], references: [id], onDelete: SetNull)
+  sourceUpdatedAt    DateTime?
+  projectedAt        DateTime       @default(now())
+  ruleVersion        String
+
+  @@unique([reportInstanceId, fieldKey])
+  @@index([reportInstanceId, isDashboardVisible, displayOrder])
+  @@index([fieldKey, valueDate])
+  @@index([sourceRawEventId])
+}
+
+model JobAttempt {
+  id            String        @id @default(uuid())
+  jobId         String
+  job           BackgroundJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  attemptNumber Int
+  workerId      String
+  status        JobStatus     @default(RUNNING)
+  startedAt     DateTime      @default(now())
+  heartbeatAt   DateTime      @default(now())
+  finishedAt    DateTime?
+  errorMessage  String?
+
+  @@unique([jobId, attemptNumber])
+  @@index([status, heartbeatAt])
 }
 
 model AuditLog {

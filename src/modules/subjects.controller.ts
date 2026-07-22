@@ -1,42 +1,73 @@
-import { Body, Controller, Get, Param, Patch, Post, Query, Req } from '@nestjs/common';
-import { UserRoleName } from '@prisma/client';
-import { Roles } from '../common/decorators/roles.decorator';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { Permission } from '../common/auth/permission';
+import { API_VERSIONS } from '../common/constants/api-version.constants';
+import { RequirePermissions } from '../common/decorators/permissions.decorator';
+import {
+  CreateFieldOverrideDto,
+  SetSubjectHiddenDto,
+  SubjectListQueryDto,
+  UpdateManualFieldsDto,
+} from '../common/dto/subject.dto';
 import { SubjectsService } from './subjects.service';
 
-@Controller('subjects')
+@ApiTags('subjects')
+@ApiBearerAuth()
+@RequirePermissions(Permission.SUBJECT_READ)
+@Controller({ path: 'subjects', version: API_VERSIONS })
 export class SubjectsController {
   constructor(private readonly subjectsService: SubjectsService) {}
 
   @Get()
-  list(@Query() query: any) {
+  list(@Query() query: SubjectListQueryDto) {
     return this.subjectsService.list(query);
   }
 
   @Get(':id')
-  detail(@Param('id') id: string) {
+  detail(@Param('id', new ParseUUIDPipe()) id: string) {
     return this.subjectsService.detail(id);
   }
 
-  @Roles(UserRoleName.ADMIN, UserRoleName.NCC_MONITOR)
+  @Get(':id/stages/:stageKey')
+  stageProjection(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Param('stageKey') stageKey: string,
+  ) {
+    return this.subjectsService.stageProjection(id, stageKey);
+  }
+
+  @RequirePermissions(Permission.SUBJECT_WRITE)
   @Patch(':id/manual-fields')
-  updateManual(@Param('id') id: string, @Body() body: any, @Req() req: any) {
+  updateManual(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() body: UpdateManualFieldsDto,
+    @Req() req: any,
+  ) {
     return this.subjectsService.updateManualFields(id, body, req.user);
   }
 
-  @Roles(UserRoleName.ADMIN, UserRoleName.NCC_MONITOR)
+  @RequirePermissions(Permission.SUBJECT_WRITE)
   @Post(':id/field-overrides')
-  override(@Param('id') id: string, @Body() body: any, @Req() req: any) {
+  override(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() body: CreateFieldOverrideDto,
+    @Req() req: any,
+  ) {
     return this.subjectsService.createOverride(id, body, req.user);
   }
 
-  @Roles(UserRoleName.ADMIN, UserRoleName.NCC_MONITOR)
+  @RequirePermissions(Permission.SUBJECT_WRITE)
   @Patch(':id/hidden')
-  hidden(@Param('id') id: string, @Body() body: any, @Req() req: any) {
+  hidden(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() body: SetSubjectHiddenDto,
+    @Req() req: any,
+  ) {
     return this.subjectsService.setHidden(id, body, req.user);
   }
 
   @Get(':id/audit')
-  audit(@Param('id') id: string) {
+  audit(@Param('id', new ParseUUIDPipe()) id: string) {
     return this.subjectsService.audit(id);
   }
 }

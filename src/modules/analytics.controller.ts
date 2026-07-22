@@ -1,7 +1,14 @@
 import { Controller, Get } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { Permission } from '../common/auth/permission';
+import { API_VERSIONS } from '../common/constants/api-version.constants';
+import { RequirePermissions } from '../common/decorators/permissions.decorator';
 import { PrismaService } from '../prisma.service';
 
-@Controller('analytics')
+@ApiTags('analytics')
+@ApiBearerAuth()
+@RequirePermissions(Permission.SUBJECT_READ)
+@Controller({ path: 'analytics', version: API_VERSIONS })
 export class AnalyticsController {
   constructor(private readonly prisma: PrismaService) {}
 

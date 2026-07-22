@@ -43,7 +43,7 @@ def test_viewer_cannot_perform_write_operations(viewer_client, imported_subject,
     csv_path = make_csv(f"VIEWER-IMPORT-{run_id}", rows=1)
     with csv_path.open("rb") as f:
         response = viewer_client.post(
-            "/api/import/baseline?mode=sync",
+            "/api/import/baseline",
             files={"file": (csv_path.name, f, "text/csv")},
             timeout=60,
         )
@@ -58,7 +58,7 @@ def test_monitor_cannot_admin_only_import(monitor_client, make_csv, run_id):
     csv_path = make_csv(f"MONITOR-IMPORT-{run_id}", rows=1)
     with csv_path.open("rb") as f:
         response = monitor_client.post(
-            "/api/import/baseline?mode=sync",
+            "/api/import/baseline",
             files={"file": (csv_path.name, f, "text/csv")},
             timeout=60,
         )

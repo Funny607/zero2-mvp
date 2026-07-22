@@ -1,7 +1,7 @@
 {
   "name": "zero2-mvp-backend",
-  "version": "1.6.3-sprint1-backend-only",
-  "description": "ZERO2 Monitoring Dashboard - Sprint 1 backend API and data services",
+  "version": "2.0.0-sprint2-batch6",
+  "description": "ZERO2 Monitoring Dashboard - Sprint 2 backend and application middleware",
   "private": true,
   "license": "UNLICENSED",
   "engines": {
@@ -13,6 +13,8 @@
     "start": "nest start",
     "start:dev": "nest start --watch",
     "start:prod": "node dist/src/main.js",
+    "start:worker": "tsx src/worker.ts",
+    "start:worker:prod": "node dist/src/worker.js",
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
     "db:migrate:deploy": "prisma migrate deploy",
@@ -20,7 +22,8 @@
     "db:seed:prod": "node dist/prisma/seed.js",
     "lint": "eslint \"{src,prisma}/**/*.ts\" --fix",
     "test": "jest",
-    "verify": "npm run test -- --runInBand && npm run build",
+    "verify": "npm run test -- --runInBand && npm run build && npm run db:validate",
+    "db:validate": "prisma validate",
     "verify:deps": "node -e \"require('prisma/package.json'); require('@prisma/client/package.json'); console.log('Prisma deps found')\""
   },
   "dependencies": {
@@ -28,13 +31,14 @@
     "@nestjs/core": "^11.1.28",
     "@nestjs/jwt": "^11.0.2",
     "@nestjs/platform-express": "^11.1.28",
+    "@nestjs/swagger": "11.4.6",
     "@prisma/client": "5.22.0",
-    "prisma": "5.22.0",
     "bcryptjs": "^2.4.3",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.2",
     "csv-parse": "^5.6.0",
     "multer": "^2.2.0",
+    "prisma": "5.22.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2"
   },

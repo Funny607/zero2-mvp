@@ -24,7 +24,10 @@ def test_only_nsc_assignment_is_manually_editable(admin_client, monitor_client, 
         },
     )
     assert response.status_code == 400, response.text
-    assert "C1-EDC" in response.text or "read-only" in response.text or "Only NSC" in response.text
+    problem = response.json()
+    assert problem.get("status") == 400
+    assert "fields.0.key" in problem.get("detail", "")
+    assert problem.get("requestId")
 
     # NCC monitor should also be able to update NSC assignment.
     response = monitor_client.patch(
@@ -61,7 +64,10 @@ def test_override_limited_to_approved_derived_fields(admin_client, imported_subj
         },
     )
     assert response.status_code == 400, response.text
-    assert "C1-EDC" in response.text or "cannot be overridden" in response.text
+    problem = response.json()
+    assert problem.get("status") == 400
+    assert "fieldKey" in problem.get("detail", "")
+    assert problem.get("requestId")
 
 
 @pytest.mark.client_feedback

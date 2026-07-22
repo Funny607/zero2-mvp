@@ -10,12 +10,12 @@ def test_repeated_same_sync_import_is_idempotent_or_controlled(admin_client, mak
     prefix = f"IDEMP-{run_id}"
     csv_path = make_csv(prefix, rows=3)
 
-    first = upload_csv(admin_client, csv_path, mode="sync")
+    first = upload_csv(admin_client, csv_path)
     assert first.status_code in (200, 201), first.text
     first_body = first.json()
     assert first_body["failedRows"] == 0
 
-    second = upload_csv(admin_client, csv_path, mode="sync")
+    second = upload_csv(admin_client, csv_path)
     assert second.status_code in (200, 201), second.text
     second_body = second.json()
     assert second_body["failedRows"] == 0

@@ -1,0 +1,127 @@
+{
+  "schemaVersion": "1.0",
+  "profile": {
+    "key": "subject-dashboard",
+    "name": "Subject Dashboard",
+    "description": "Default safe filters for the ZERO2 subject dashboard middleware."
+  },
+  "filters": [
+    {
+      "key": "subject_number",
+      "label": "ZERO ID",
+      "description": "Case-insensitive partial ZERO ID match.",
+      "sourceKind": "BUILTIN",
+      "fieldKey": "subject_number",
+      "stageKey": null,
+      "operator": "CONTAINS",
+      "valueType": "TEXT",
+      "allowedValues": null,
+      "isEnabled": true,
+      "displayOrder": 10
+    },
+    {
+      "key": "site",
+      "label": "Site",
+      "description": "One or more exact site codes.",
+      "sourceKind": "BUILTIN",
+      "fieldKey": "site",
+      "stageKey": null,
+      "operator": "IN",
+      "valueType": "TEXT",
+      "allowedValues": null,
+      "isEnabled": true,
+      "displayOrder": 20
+    },
+    {
+      "key": "overall_status",
+      "label": "Overall Status",
+      "description": "One or more calculated subject statuses.",
+      "sourceKind": "BUILTIN",
+      "fieldKey": "overall_status",
+      "stageKey": null,
+      "operator": "IN",
+      "valueType": "STATUS",
+      "allowedValues": ["COMPLETE", "PENDING", "MISSING", "OVERDUE", "NOT_APPLICABLE"],
+      "isEnabled": true,
+      "displayOrder": 30
+    },
+    {
+      "key": "traffic_light",
+      "label": "Traffic Light",
+      "description": "One or more traffic-light states.",
+      "sourceKind": "BUILTIN",
+      "fieldKey": "traffic_light",
+      "stageKey": null,
+      "operator": "IN",
+      "valueType": "STATUS",
+      "allowedValues": ["GREEN", "AMBER", "RED", "GREY"],
+      "isEnabled": true,
+      "displayOrder": 40
+    },
+    {
+      "key": "registration_date_range",
+      "label": "Registration Date Range",
+      "description": "Inclusive UTC registration date range.",
+      "sourceKind": "BUILTIN",
+      "fieldKey": "registration_date",
+      "stageKey": null,
+      "operator": "BETWEEN",
+      "valueType": "DATE",
+      "allowedValues": null,
+      "isEnabled": true,
+      "displayOrder": 50
+    },
+    {
+      "key": "nsc",
+      "label": "NSC Assignment",
+      "description": "Case-insensitive partial match against the effective Stage 1 NSC value.",
+      "sourceKind": "PROJECTION",
+      "fieldKey": "nsc",
+      "stageKey": "stage1",
+      "operator": "CONTAINS",
+      "valueType": "TEXT",
+      "allowedValues": null,
+      "isEnabled": true,
+      "displayOrder": 60
+    },
+    {
+      "key": "confirmed_cohort",
+      "label": "Confirmed Cohort",
+      "description": "One or more exact effective Stage 1 cohort values.",
+      "sourceKind": "PROJECTION",
+      "fieldKey": "confirmed_cohort",
+      "stageKey": "stage1",
+      "operator": "IN",
+      "valueType": "TEXT",
+      "allowedValues": null,
+      "isEnabled": true,
+      "displayOrder": 70
+    },
+    {
+      "key": "central_review_due_range",
+      "label": "Central Review Due Date Range",
+      "description": "Inclusive range against the effective derived or overridden due date.",
+      "sourceKind": "PROJECTION",
+      "fieldKey": "central_review_due_date",
+      "stageKey": "stage1",
+      "operator": "BETWEEN",
+      "valueType": "DATE",
+      "allowedValues": null,
+      "isEnabled": true,
+      "displayOrder": 80
+    },
+    {
+      "key": "is_hidden",
+      "label": "Hidden Subjects",
+      "description": "Explicitly select hidden or visible subjects.",
+      "sourceKind": "BUILTIN",
+      "fieldKey": "is_hidden",
+      "stageKey": null,
+      "operator": "EQUALS",
+      "valueType": "BOOLEAN",
+      "allowedValues": [true, false],
+      "isEnabled": true,
+      "displayOrder": 90
+    }
+  ]
+}

@@ -17,7 +17,11 @@ import {
   makeJsonSafeRow,
   mapC1MonitoringFields,
 } from './c1-import-mapping';
-import { parseBooleanValue, parseSubjectListQuery } from './subject-query';
+import {
+  ParsedSubjectListQuery,
+  parseBooleanValue,
+  parseSubjectListQuery,
+} from './subject-query';
 import {
   aggregateStage1Rows,
   calculateStage1Status,
@@ -26,6 +30,11 @@ import {
   STAGE1_FIELD_DEFINITIONS,
   stage1FieldSourceType,
 } from './stage1-monitoring';
+import { buildEffectiveFieldProjection } from '../projections/effective-field.projection';
+import {
+  persistStage1Projection,
+  STAGE1_KEY,
+} from '../projections/stage1-projection.persistence';
 
 type DatabaseClient = PrismaService | Prisma.TransactionClient;
 
@@ -140,75 +149,7 @@ export class SubjectsService {
   }
 
   projectEffectiveFields(subject: any) {
-    const fields = new Map<string, any>();
-
-    for (const value of subject.monitoringValues ?? []) {
-      fields.set(value.field.key, {
-        key: value.field.key,
-        label: value.field.label,
-        sourceType: value.field.sourceType,
-        origin: value.field.sourceType,
-        valueType: value.field.valueType,
-        value: serializeValue(readTypedValue(value)),
-        displayOrder: value.field.displayOrder,
-        updatedAt: isoOrNull(value.updatedAt),
-        sourceUpdatedAt: isoOrNull(value.sourceUpdatedAt),
-      });
-    }
-
-    for (const value of subject.manualValues ?? []) {
-      fields.set(value.field.key, {
-        key: value.field.key,
-        label: value.field.label,
-        sourceType: 'MANUAL',
-        origin: 'MANUAL',
-        valueType: value.field.valueType,
-        value: serializeValue(readTypedValue(value)),
-        displayOrder: value.field.displayOrder,
-        updatedAt: isoOrNull(value.updatedAt),
-        sourceUpdatedAt: null,
-      });
-    }
-
-    for (const value of subject.fieldOverrides ?? []) {
-      fields.set(value.field.key, {
-        key: value.field.key,
-        label: value.field.label,
-        sourceType: 'OVERRIDE',
-        declaredSourceType: value.field.sourceType,
-        origin: 'OVERRIDE',
-        valueType: value.field.valueType,
-        value: serializeValue(readTypedValue(value)),
-        displayOrder: value.field.displayOrder,
-        updatedAt: isoOrNull(value.updatedAt),
-        sourceUpdatedAt: null,
-        reason: value.reason,
-      });
-    }
-
-    if (!fields.has('central_review_due_date') && subject.registrationDate) {
-      const registrationDate = new Date(subject.registrationDate);
-      if (!Number.isNaN(registrationDate.getTime())) {
-        const dueDate = new Date(registrationDate.getTime() + 14 * 24 * 60 * 60 * 1000);
-        fields.set('central_review_due_date', {
-          key: 'central_review_due_date',
-          label: 'Central Review Due Date',
-          sourceType: 'DERIVED',
-          origin: 'DERIVED',
-          valueType: 'DATE',
-          value: dueDate.toISOString(),
-          displayOrder: 300,
-          updatedAt: isoOrNull(subject.updatedAt),
-          sourceUpdatedAt: null,
-        });
-      }
-    }
-
-    return [...fields.values()].sort(
-      (left, right) =>
-        (left.displayOrder ?? 0) - (right.displayOrder ?? 0) ||
-        left.key.localeCompare(right.key),
-    );
+    return buildEffectiveFieldProjection(subject);
   }
 
   mapSubject(subject: any, effectiveFields = this.projectEffectiveFields(subject)) {
@@ -294,7 +235,10 @@ export class SubjectsService {
   }
 
   async list(query: any) {
-    const parsed = parseSubjectListQuery(query);
+    return this.listParsed(parseSubjectListQuery(query));
+  }
+
+  async listParsed(parsed: ParsedSubjectListQuery) {
     const [total, rows] = await this.prisma.$transaction([
       this.prisma.subject.count({ where: parsed.where }),
       this.prisma.subject.findMany({
@@ -403,6 +347,36 @@ export class SubjectsService {
     return this.detailWithDb(id, this.prisma);
   }
 
+  async stageProjection(id: string, stageKey = STAGE1_KEY) {
+    if (!/^[a-z][a-z0-9_-]{0,63}$/.test(stageKey)) {
+      throw new BadRequestException('Invalid stage key');
+    }
+    await this.getSubjectOrThrow(id);
+    const [stage, fields] = await Promise.all([
+      this.prisma.subjectStageStatus.findUnique({
+        where: { subjectId_stageKey: { subjectId: id, stageKey } },
+      }),
+      this.prisma.subjectFieldProjection.findMany({
+        where: { subjectId: id, stageKey },
+        orderBy: [{ displayOrder: 'asc' }, { fieldKey: 'asc' }],
+      }),
+    ]);
+    return {
+      stage,
+      fields: fields.map((field) => ({
+        ...field,
+        value: serializeValue(readTypedValue(field)),
+      })),
+    };
+  }
+
+  recalculateStage1Projection(id: string, asOf = new Date()) {
+    return this.prisma.$transaction(
+      (transaction) => this.recalculateSubjectStatus(transaction, id, asOf),
+      { maxWait: 5000, timeout: 30000 },
+    );
+  }
+
   private dateOrNull(value: unknown): Date | null {
     if (value === undefined || value === null || value === '') return null;
     const date = value instanceof Date ? value : new Date(String(value));
@@ -430,31 +404,7 @@ export class SubjectsService {
   ) {
     const subject = await this.getSubjectOrThrow(subjectId, db);
     const fields = this.projectEffectiveFields(subject);
-    const fieldValues = Object.fromEntries(
-      fields.map((field: any) => [field.key, field.value]),
-    );
-    const result = calculateStage1Status({
-      registrationDate: subject.registrationDate,
-      centralReviewDueDate: this.dateOrNull(fieldValues.central_review_due_date),
-      nscAssignment: fieldValues.nsc,
-      fieldValues,
-      asOf,
-    });
-
-    await db.subject.update({
-      where: { id: subjectId },
-      data: {
-        overallStatus: result.overallStatus,
-        trafficLight: result.trafficLight,
-        missingCount: result.missingCount,
-        pendingCount: result.pendingCount,
-        completeCount: result.completeCount,
-        overdueCount: result.overdueCount,
-        statusCalculatedAt: asOf,
-        updatedAt: new Date(),
-      },
-    });
-    return result;
+    return persistStage1Projection(db, subject, fields, asOf);
   }
 
   /**
@@ -814,6 +764,28 @@ export class SubjectsService {
             rawJson,
           },
         });
+
+        if (importBatchId) {
+          const sourceRowNumber = Math.max(
+            1,
+            Number(row.__sourceRowNumber) || 1,
+          );
+          await tx.rawEventObservation.upsert({
+            where: {
+              importBatchId_rawEventId_sourceRowNumber: {
+                importBatchId,
+                rawEventId: rawEvent.id,
+                sourceRowNumber,
+              },
+            },
+            update: {},
+            create: {
+              importBatchId,
+              rawEventId: rawEvent.id,
+              sourceRowNumber,
+            },
+          });
+        }
 
         for (const mappedValue of mappedValues) {
           const field = await this.ensureField(

@@ -14,6 +14,9 @@ It goes beyond the existing smoke/E2E/stress scripts by covering:
 8. **Concurrency and idempotency**
 9. **k6 load testing with thresholds**
 10. **NestJS unit-test examples for future internal tests**
+11. **Stage projection and versioned filter-configuration contracts**
+12. **Stage 2 report empty-state, read-only, rebuild, and authorization contracts**
+13. **Database/upload readiness and persisted worker-runtime health**
 
 ## Folder structure
 
@@ -54,6 +57,18 @@ Start the backend first:
 ```powershell
 cd C:\Users\Lu\Downloads\zero2-mvp
 docker compose up --build
+```
+
+For the batch 6 deployment and smoke checks before pytest, prefer:
+
+```powershell
+.\scripts\verify_docker_stack.ps1
+```
+
+Or run the deployment, smoke path, and this entire pack together:
+
+```powershell
+.\scripts\verify_docker_stack.ps1 -RunExtendedTests
 ```
 
 The recommended helper creates `.venv-zero2-tests`, installs the test
@@ -136,7 +151,7 @@ $env:ZERO2_DURATION="2m"
 
 ## Notes
 
-- These tests create test subjects with prefixes such as `PYTEST-`, `ASYNC-`, `DQ-`, and `CONC-`.
+- These tests create test subjects with prefixes such as `PYTEST-`, `ASYNC-`, `DQ-`, and `CONC-`, plus non-clinical configuration profiles prefixed `pytest-`.
 - The import tests use the retained CSV upload endpoint as a test/backup/EDC-export import path.
 - The Python tests focus on correctness and regression protection.
 - The k6 test focuses on performance thresholds and request latency/error rate.

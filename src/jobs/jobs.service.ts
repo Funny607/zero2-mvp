@@ -1,0 +1,446 @@
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BackgroundJob,
+  BackgroundJobType,
+  JobStatus,
+  Prisma,
+} from '@prisma/client';
+import {
+  getJobMaxAttempts,
+  getJobRetryDelaySeconds,
+  getJobStaleAfterSeconds,
+} from '../common/config/job.config';
+import {
+  statusRecalculationEnabled,
+  statusRecalculationSlot,
+} from '../common/config/status-recalculation.config';
+import { RequestUser } from '../common/types/request-user.type';
+import { PrismaService } from '../prisma.service';
+import { JobListQueryDto } from './job-query.dto';
+
+const TERMINAL_JOB_STATUSES = new Set<JobStatus>([
+  JobStatus.SUCCESS,
+  JobStatus.PARTIAL_SUCCESS,
+  JobStatus.FAILED,
+  JobStatus.CANCELLED,
+]);
+
+@Injectable()
+export class JobQueueService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async list(query: JobListQueryDto) {
+    const where = {
+      ...(query.status ? { status: query.status } : {}),
+      ...(query.type ? { type: query.type } : {}),
+    };
+    const [total, jobs] = await Promise.all([
+      this.prisma.backgroundJob.count({ where }),
+      this.prisma.backgroundJob.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: (query.page - 1) * query.pageSize,
+        take: query.pageSize,
+        include: {
+          importBatch: {
+            select: {
+              id: true,
+              fileName: true,
+              status: true,
+              totalRows: true,
+              insertedRows: true,
+              updatedRows: true,
+              failedRows: true,
+            },
+          },
+        },
+      }),
+    ]);
+    return {
+      data: jobs,
+      pagination: {
+        page: query.page,
+        pageSize: query.pageSize,
+        total,
+        totalPages: Math.ceil(total / query.pageSize),
+      },
+    };
+  }
+
+  async get(id: string) {
+    const job = await this.prisma.backgroundJob.findUnique({
+      where: { id },
+      include: {
+        attempts: { orderBy: { attemptNumber: 'asc' } },
+        importBatch: {
+          include: {
+            storedFile: {
+              select: {
+                id: true,
+                originalName: true,
+                sizeBytes: true,
+                sha256: true,
+                createdAt: true,
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!job) throw new NotFoundException('Background job not found');
+    return job;
+  }
+
+  enqueueStatusRecalculation(options: {
+    requestedBy?: RequestUser | null;
+    asOf: Date;
+    stageKey?: 'stage1';
+    dedupeKey?: string;
+  }) {
+    const stageKey = options.stageKey ?? 'stage1';
+    return this.prisma.$transaction(async (transaction) => {
+      const data = {
+        type: BackgroundJobType.RECALCULATE_STATUS,
+        status: JobStatus.PENDING,
+        maxAttempts: getJobMaxAttempts(),
+        requestedById: options.requestedBy?.id ?? null,
+        dedupeKey: options.dedupeKey ?? null,
+        payloadJson: {
+          stageKey,
+          asOf: options.asOf.toISOString(),
+        } satisfies Prisma.InputJsonObject,
+      };
+      const job = options.dedupeKey
+        ? await transaction.backgroundJob.upsert({
+            where: { dedupeKey: options.dedupeKey },
+            update: {},
+            create: data,
+          })
+        : await transaction.backgroundJob.create({ data });
+
+      if (options.requestedBy) {
+        await transaction.auditLog.create({
+          data: {
+            actorUserId: options.requestedBy.id,
+            action: 'STATUS_RECALCULATION_ENQUEUE',
+            entityType: 'BackgroundJob',
+            entityId: job.id,
+            afterJson: { stageKey, asOf: options.asOf.toISOString() },
+          },
+        });
+      }
+      return job;
+    });
+  }
+
+  enqueueDailyStatusRecalculation(now = new Date()) {
+    if (!statusRecalculationEnabled()) return Promise.resolve(null);
+    const slot = statusRecalculationSlot(now);
+    if (!slot.due) return Promise.resolve(null);
+    return this.enqueueStatusRecalculation({
+      asOf: now,
+      stageKey: 'stage1',
+      dedupeKey: `daily-status:stage1:${slot.dateKey}`,
+    });
+  }
+
+  claimNext(workerId: string): Promise<BackgroundJob | null> {
+    return this.prisma.$transaction(async (transaction) => {
+      const jobs = await transaction.$queryRaw<BackgroundJob[]>`
+        WITH candidate AS (
+          SELECT "id"
+          FROM "BackgroundJob"
+          WHERE "status" IN ('PENDING'::"JobStatus", 'RETRY_WAIT'::"JobStatus")
+            AND "availableAt" <= CURRENT_TIMESTAMP
+          ORDER BY "priority" DESC, "createdAt" ASC
+          FOR UPDATE SKIP LOCKED
+          LIMIT 1
+        )
+        UPDATE "BackgroundJob" AS job
+        SET "status" = 'RUNNING'::"JobStatus",
+            "lockedAt" = CURRENT_TIMESTAMP,
+            "lockedBy" = ${workerId},
+            "heartbeatAt" = CURRENT_TIMESTAMP,
+            "startedAt" = COALESCE(job."startedAt", CURRENT_TIMESTAMP),
+            "attemptCount" = job."attemptCount" + 1,
+            "finishedAt" = NULL
+        FROM candidate
+        WHERE job."id" = candidate."id"
+        RETURNING job.*
+      `;
+      const job = jobs[0];
+      if (!job) return null;
+      await transaction.jobAttempt.create({
+        data: {
+          jobId: job.id,
+          attemptNumber: job.attemptCount,
+          workerId,
+          status: JobStatus.RUNNING,
+        },
+      });
+      await transaction.importBatch.updateMany({
+        where: { jobId: job.id },
+        data: { status: JobStatus.RUNNING, finishedAt: null },
+      });
+      return job;
+    });
+  }
+
+  async updateProgress(
+    jobId: string,
+    workerId: string,
+    processed: number,
+    total: number,
+    failed: number,
+  ) {
+    const now = new Date();
+    const job = await this.prisma.backgroundJob.findUnique({
+      where: { id: jobId },
+      select: { attemptCount: true },
+    });
+    if (!job) throw new NotFoundException('Background job not found');
+    const updated = await this.prisma.backgroundJob.updateMany({
+      where: { id: jobId, status: JobStatus.RUNNING, lockedBy: workerId },
+      data: {
+        progressProcessed: Math.max(0, processed),
+        progressTotal: Math.max(0, total, processed),
+        progressFailed: Math.max(0, failed),
+        heartbeatAt: now,
+      },
+    });
+    if (updated.count === 0) {
+      throw new Error('Job lease was lost while updating progress');
+    }
+    await this.prisma.jobAttempt.updateMany({
+      where: {
+        jobId,
+        attemptNumber: job.attemptCount,
+        status: JobStatus.RUNNING,
+      },
+      data: { heartbeatAt: now },
+    });
+  }
+
+  async complete(
+    jobId: string,
+    workerId: string,
+    status: JobStatus,
+    progress: { total: number; processed: number; failed: number },
+  ) {
+    if (!TERMINAL_JOB_STATUSES.has(status)) {
+      throw new BadRequestException('Job completion requires a terminal status');
+    }
+    const now = new Date();
+    return this.prisma.$transaction(async (transaction) => {
+      const current = await transaction.backgroundJob.findUnique({
+        where: { id: jobId },
+      });
+      if (!current) throw new NotFoundException('Background job not found');
+      if (current.status !== JobStatus.RUNNING || current.lockedBy !== workerId) {
+        throw new Error('Job lease was lost before completion');
+      }
+      const job = await transaction.backgroundJob.update({
+        where: { id: jobId },
+        data: {
+          status,
+          progressTotal: Math.max(progress.total, progress.processed),
+          progressProcessed: progress.processed,
+          progressFailed: progress.failed,
+          heartbeatAt: now,
+          lockedAt: null,
+          lockedBy: null,
+          finishedAt: now,
+          lastError: status === JobStatus.FAILED
+            ? 'Import failed; inspect the import batch error records'
+            : null,
+        },
+      });
+      await transaction.jobAttempt.updateMany({
+        where: {
+          jobId,
+          attemptNumber: current.attemptCount,
+          status: JobStatus.RUNNING,
+        },
+        data: { status, heartbeatAt: now, finishedAt: now },
+      });
+      await transaction.importBatch.updateMany({
+        where: { jobId },
+        data: { status, finishedAt: now },
+      });
+      return job;
+    });
+  }
+
+  async fail(jobId: string, workerId: string, error: unknown) {
+    const errorMessage = this.errorMessage(error);
+    const now = new Date();
+    return this.prisma.$transaction(async (transaction) => {
+      const current = await transaction.backgroundJob.findUnique({
+        where: { id: jobId },
+      });
+      if (!current) throw new NotFoundException('Background job not found');
+      if (current.status !== JobStatus.RUNNING || current.lockedBy !== workerId) {
+        throw new Error('Job lease was lost before failure handling');
+      }
+      const shouldRetry = current.attemptCount < current.maxAttempts;
+      const status = shouldRetry ? JobStatus.RETRY_WAIT : JobStatus.FAILED;
+      const retryDelay = Math.min(
+        3600,
+        getJobRetryDelaySeconds() * 2 ** Math.max(0, current.attemptCount - 1),
+      );
+      const availableAt = shouldRetry
+        ? new Date(now.getTime() + retryDelay * 1000)
+        : now;
+      const job = await transaction.backgroundJob.update({
+        where: { id: jobId },
+        data: {
+          status,
+          availableAt,
+          lockedAt: null,
+          lockedBy: null,
+          heartbeatAt: now,
+          finishedAt: shouldRetry ? null : now,
+          lastError: errorMessage,
+        },
+      });
+      await transaction.jobAttempt.updateMany({
+        where: {
+          jobId,
+          attemptNumber: current.attemptCount,
+          status: JobStatus.RUNNING,
+        },
+        data: {
+          status: JobStatus.FAILED,
+          heartbeatAt: now,
+          finishedAt: now,
+          errorMessage,
+        },
+      });
+      await transaction.importBatch.updateMany({
+        where: { jobId },
+        data: {
+          status: shouldRetry ? JobStatus.PENDING : JobStatus.FAILED,
+          finishedAt: shouldRetry ? null : now,
+        },
+      });
+      return job;
+    });
+  }
+
+  async recoverStaleJobs(): Promise<number> {
+    const cutoff = new Date(
+      Date.now() - getJobStaleAfterSeconds() * 1000,
+    );
+    const staleJobs = await this.prisma.backgroundJob.findMany({
+      where: {
+        status: JobStatus.RUNNING,
+        OR: [
+          { heartbeatAt: { lt: cutoff } },
+          { heartbeatAt: null, lockedAt: { lt: cutoff } },
+        ],
+      },
+    });
+    let recovered = 0;
+    for (const job of staleJobs) {
+      const changed = await this.recoverStaleJob(job, cutoff);
+      if (changed) recovered += 1;
+    }
+    return recovered;
+  }
+
+  async retry(id: string, user: RequestUser) {
+    return this.prisma.$transaction(async (transaction) => {
+      const current = await transaction.backgroundJob.findUnique({ where: { id } });
+      if (!current) throw new NotFoundException('Background job not found');
+      if (
+        current.status !== JobStatus.FAILED &&
+        current.status !== JobStatus.CANCELLED
+      ) {
+        throw new BadRequestException('Only failed or cancelled jobs can be retried');
+      }
+      const job = await transaction.backgroundJob.update({
+        where: { id },
+        data: {
+          status: JobStatus.PENDING,
+          availableAt: new Date(),
+          maxAttempts: Math.max(
+            current.maxAttempts,
+            current.attemptCount + getJobMaxAttempts(),
+          ),
+          lockedAt: null,
+          lockedBy: null,
+          heartbeatAt: null,
+          finishedAt: null,
+          lastError: null,
+        },
+      });
+      await transaction.importBatch.updateMany({
+        where: { jobId: id },
+        data: { status: JobStatus.PENDING, finishedAt: null },
+      });
+      await transaction.auditLog.create({
+        data: {
+          actorUserId: user.id,
+          action: 'BACKGROUND_JOB_RETRY',
+          entityType: 'BackgroundJob',
+          entityId: id,
+          beforeJson: { status: current.status },
+          afterJson: { status: job.status },
+        },
+      });
+      return job;
+    });
+  }
+
+  private recoverStaleJob(job: BackgroundJob, cutoff: Date): Promise<boolean> {
+    const retry = job.attemptCount < job.maxAttempts;
+    const status = retry ? JobStatus.RETRY_WAIT : JobStatus.FAILED;
+    const now = new Date();
+    return this.prisma.$transaction(async (transaction) => {
+      const changed = await transaction.backgroundJob.updateMany({
+        where: {
+          id: job.id,
+          status: JobStatus.RUNNING,
+          OR: [
+            { heartbeatAt: { lt: cutoff } },
+            { heartbeatAt: null, lockedAt: { lt: cutoff } },
+          ],
+        },
+        data: {
+          status,
+          availableAt: now,
+          lockedAt: null,
+          lockedBy: null,
+          finishedAt: retry ? null : now,
+          lastError: 'Worker heartbeat expired; job lease recovered',
+        },
+      });
+      if (changed.count === 0) return false;
+      await transaction.jobAttempt.updateMany({
+        where: {
+          jobId: job.id,
+          attemptNumber: job.attemptCount,
+          status: JobStatus.RUNNING,
+        },
+        data: {
+          status: JobStatus.FAILED,
+          finishedAt: now,
+          errorMessage: 'Worker heartbeat expired',
+        },
+      });
+      await transaction.importBatch.updateMany({
+        where: { jobId: job.id },
+        data: {
+          status: retry ? JobStatus.PENDING : JobStatus.FAILED,
+          finishedAt: retry ? null : now,
+        },
+      });
+      return true;
+    });
+  }
+
+  private errorMessage(error: unknown): string {
+    const message = error instanceof Error ? error.message : String(error);
+    return (message || 'Unknown background job error').slice(0, 4000);
+  }
+}
