@@ -1,6 +1,6 @@
 # ZERO2 Backend API Reference
 
-Release baseline: `2.0.0-sprint2-batch6`
+Release baseline: `2.1.0-sprint2-ui-batch1`
 API base paths: `/api` (legacy) and `/api/v1` (versioned)
 Local Docker URL: `http://localhost:3000/api`
 
@@ -153,14 +153,15 @@ Common status codes:
 | `PATCH` | `/subjects/:id/manual-fields` | Admin/Monitor | Set or clear NSC |
 | `POST` | `/subjects/:id/field-overrides` | Admin/Monitor | Override review due date |
 | `PATCH` | `/subjects/:id/hidden` | Admin/Monitor | Hide or restore subject |
-| `GET` | `/subjects/:id/audit` | Authenticated | Subject audit history |
+| `GET` | `/subjects/:id/audit` | Authenticated | Redacted subject audit history |
 | `GET` | `/subjects/:subjectId/reports` | Authenticated | Stage 2 report list and empty state |
 | `POST` | `/subjects/:subjectId/reports/rebuild` | Admin/Data Manager | Rebuild from stored C1 events |
 | `GET` | `/reports/:reportId` | Authenticated | Read one report instance and fields |
 | `POST` | `/import/baseline` | Admin/Data Manager | Persist and enqueue Clinical One CSV |
 | `GET` | `/import/batches` | Admin/Data Manager | Recent import batches |
 | `GET` | `/import/batches/:id` | Admin/Data Manager | Import batch status and attempts |
-| `GET` | `/import/batches/:id/errors` | Admin/Data Manager | Import errors |
+| `GET` | `/import/batches/:id/errors` | Admin/Data Manager | Redacted import errors |
+| `GET` | `/import/batches/:id/errors/:errorId/sensitive-details` | Admin/Data Manager | Deliberately reveal one source row |
 | `GET` | `/jobs` | Admin/Data Manager | Search background jobs |
 | `GET` | `/jobs/:id` | Admin/Data Manager | Job, attempt, file, and batch detail |
 | `POST` | `/jobs/recalculate-status` | Admin | Queue all-subject Stage 1 recalculation |
@@ -184,7 +185,8 @@ Common status codes:
 | `GET` | `/analytics/by-site` | Authenticated | Site aggregation |
 | `GET` | `/analytics/by-status` | Authenticated | Status aggregation |
 | `GET` | `/export/subjects` | Admin/Data Manager/Monitor | Filtered CSV export |
-| `GET` | `/audit` | Admin/Auditor | Global recent audit history |
+| `GET` | `/audit` | Admin/Auditor | Redacted global audit history |
+| `GET` | `/audit/:id/sensitive-details` | Admin/Auditor | Deliberately reveal audit snapshots |
 | `POST` | `/sync/refresh` | Admin | Mock sync seam only |
 | `GET` | `/sync/jobs` | Admin | Recent mock sync jobs |
 | `GET` | `/sync/logs` | Admin | Recent mock sync logs |
@@ -214,7 +216,20 @@ Response:
     "id": "<uuid>",
     "email": "admin@zero2.local",
     "name": "ZERO2 Admin",
-    "role": "ADMIN"
+    "role": "ADMIN",
+    "permissions": [
+      "subject:read",
+      "subject:write",
+      "import:manage",
+      "export:read",
+      "audit:read",
+      "sync:manage",
+      "status:manage",
+      "config:read",
+      "config:manage",
+      "report:read",
+      "report:manage"
+    ]
   }
 }
 ```
@@ -247,13 +262,29 @@ Response:
   "user": {
     "id": "<uuid>",
     "email": "admin@zero2.local",
-    "role": "ADMIN"
+    "role": "ADMIN",
+    "permissions": [
+      "subject:read",
+      "subject:write",
+      "import:manage",
+      "export:read",
+      "audit:read",
+      "sync:manage",
+      "status:manage",
+      "config:read",
+      "config:manage",
+      "report:read",
+      "report:manage"
+    ]
   }
 }
 ```
 
 The user ID and token version are read from the verified JWT. The active flag,
-name, email, and effective role are loaded from PostgreSQL.
+name, email, and effective role are loaded from PostgreSQL. Both login and
+`/auth/me` return the server-computed effective permission list so the web
+application can hide unavailable navigation and actions without treating a
+role name as an authorization contract. The API remains the enforcement point.
 
 ## 6. Health
 
@@ -546,7 +577,17 @@ hidden reason. The response is the mapped subject object.
 ### `GET /subjects/:id/audit`
 
 Returns the newest 100 audit entries for the subject. A missing subject returns
-`404`.
+`404`. `beforeJson` and `afterJson` are never returned by this list endpoint.
+Each record instead contains:
+
+```json
+"sensitiveDetails": { "available": true, "redacted": true }
+```
+
+Only a user with `audit:read` can deliberately retrieve those snapshots from
+`GET /audit/:id/sensitive-details`.
+
+Audit summary responses use `Cache-Control: no-store`.
 
 ## 8. Stage 2 report tracking
 
@@ -791,8 +832,23 @@ SUCCESS, PARTIAL_SUCCESS, FAILED
 
 ### `GET /import/batches/:id/errors`
 
-Returns up to 500 row errors ordered by source row number. Error records may
-contain raw source-row material and must be restricted as clinical data.
+Returns up to 500 row errors ordered by source row number. This list never
+returns `rawRow`; it returns only row metadata, the error message, and
+`sensitiveDetails: { "available": <boolean>, "redacted": true }`.
+
+### `GET /import/batches/:id/errors/:errorId/sensitive-details`
+
+Permission: `import:manage` (`ADMIN` and `DATA_MANAGER` by default).
+
+This is the only endpoint that returns the selected error's `rawRow`. The
+requested error must belong to the requested batch. Every successful reveal
+writes an `IMPORT_ERROR_SENSITIVE_DETAILS_VIEWED` audit event with the viewer's
+user ID. A client should call it only after an explicit user action and should
+discard the response when the details are collapsed.
+
+Import-error summary and sensitive-detail responses use
+`Cache-Control: no-store`; the reveal response also includes legacy
+`Pragma: no-cache` protection.
 
 ## 10. Background jobs
 
@@ -1090,9 +1146,22 @@ Optional query:
 take=<number>
 ```
 
-The default is 100 and the upper cap is 500. Results are newest first.
-Audit entries may contain before/after snapshots, so access and downstream
-storage must be treated as clinical project data.
+The default is 100 and the upper cap is 500. Results are newest first. The list
+is always redacted: it omits `beforeJson` and `afterJson` and reports only
+whether sensitive details are available.
+
+### `GET /audit/:id/sensitive-details`
+
+Permission: `audit:read` (`ADMIN` and `AUDITOR` by default).
+
+Returns `beforeJson` and `afterJson` for exactly one audit record after a
+deliberate request. Every successful reveal writes an
+`AUDIT_SENSITIVE_DETAILS_VIEWED` audit event with the viewer's user ID. Clients
+must keep snapshots collapsed by default and clear them from UI state when the
+user hides them.
+
+The reveal response also uses `Cache-Control: no-store` and
+`Pragma: no-cache`.
 
 ## 15. Mock sync seam
 
@@ -1133,8 +1202,10 @@ Returns up to 100 mock sync logs, newest first.
   `editable: false`; rebuild authorization does not grant clinical editing.
   Unconfirmed report questions are retained as non-visible projection rows and
   are not returned until a later project-approved rule version exposes them.
-- Import-error and audit payloads can contain source data and are not suitable
-  for public logs.
+- Import-error source rows and audit snapshots are excluded from collection
+  responses. Their dedicated reveal endpoints remain clinical data, are
+  permission-controlled and audited, and are not suitable for browser storage
+  or public logs.
 - Persisted uploads and PostgreSQL are separate durable Docker volumes. Both
   require approved backup, encryption, retention, archival, and deletion rules
   before production use.

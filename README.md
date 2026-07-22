@@ -1,12 +1,12 @@
-# ZERO2 Monitoring Dashboard — Sprint 2 Backend Foundation
+# ZERO2 Monitoring Dashboard — Sprint 2 Full-stack Foundation
 
-Current baseline: `2.0.0-sprint2-batch6`
-Runtime scope: NestJS API + background worker + PostgreSQL; no frontend service
+Current baseline: `2.1.0-sprint2-ui-batch1`
+Runtime scope: React web application + NestJS API + background worker + PostgreSQL
 
-ZERO2 is a clinical monitoring backend that imports a Clinical One Subject
+ZERO2 is a clinical monitoring application that imports a Clinical One Subject
 Data export, reconstructs the current subject state, projects the approved
 Stage 1 Tracker fields, calculates monitoring status, and exposes controlled
-read/write APIs with audit history.
+read/write workflows with audit history.
 
 Sprint 2 batches 1–6 retain the accepted Stage 1 behaviour while adding a
 versioned API contract, database-verified JWT permissions, persisted uploads,
@@ -17,7 +17,10 @@ separate and exposes read-only tracking middleware. A client may consume the
 API on port `3000`. Batch 6 closes the backend integration loop with persisted
 worker-runtime heartbeats, database/storage/worker health checks, non-root
 containers, upgrade-safe upload-volume permissions, and one-command Docker
-verification. No UI is built or served by this package.
+verification. UI batch 1 adds an English React workspace for desktop and tablet,
+same-origin API proxying, role-aware navigation and actions, configuration
+editing, import/job operations, subject and report monitoring, and protected
+on-demand views for sensitive import rows and audit snapshots.
 
 ## Documentation
 
@@ -30,6 +33,7 @@ verification. No UI is built or served by this package.
 - [Sprint 2 batch 4 handoff](docs/SPRINT2_BATCH4.md)
 - [Sprint 2 batch 5 handoff](docs/SPRINT2_BATCH5.md)
 - [Sprint 2 batch 6 handoff and Docker acceptance](docs/SPRINT2_BATCH6.md)
+- [Sprint 2 UI batch 1 handoff](docs/SPRINT2_UI_BATCH1.md)
 
 ## Release status
 
@@ -47,11 +51,13 @@ the supplied Clinical One long-form data:
 - PostgreSQL backup restored into an isolated database with all compared table
   counts matching.
 
-Sprint 2 batch 6 has passed 38 local Jest suites (125 tests), the production
-build, lint, Prisma schema validation, Python syntax checks, and dependency
-audit. Coverage includes report projection, idempotency, read-only API,
+Sprint 2 UI batch 1 has passed 41 backend Jest suites (133 tests), 4 frontend
+Vitest suites (9 tests), both production builds, and Prisma schema validation.
+The inherited batch 6 baseline also passed lint, Python syntax checks, and its
+dependency audit. Coverage includes report projection, idempotency, read-only API,
 permissions, DTOs, worker heartbeat ownership, dependency health, import
-integration, and OpenAPI. The Docker/real-data UAT command is supplied, but
+integration, sensitive-detail redaction/reveal contracts, web API utilities,
+role mapping, and OpenAPI. The Docker/real-data UAT command is supplied, but
 must be run on a Docker-capable host before final acceptance.
 
 ## Included capabilities
@@ -61,6 +67,10 @@ must be run on a Docker-capable host before final acceptance.
 - Committed migrations and non-destructive repeat seed behaviour.
 - JWT authentication with bounded expiry, database revocation, and exact CORS allow-list.
 - Five demonstration roles mapped to explicit permissions.
+- English React 19 web application with session-scoped JWT handling.
+- Desktop and tablet layouts with permission-aware navigation and actions.
+- Redacted, collapsed import-error and audit summaries with explicit,
+  audited, on-demand sensitive-detail retrieval for authorised roles.
 - Legacy `/api` routes plus `/api/v1` and generated OpenAPI documentation.
 - Disk-streamed Clinical One CSV parsing with report-preamble detection.
 - `CREATED` / `UPDATED` / `REMOVED` / `CLEARED` event replay.
@@ -84,7 +94,8 @@ must be run on a Docker-capable host before final acceptance.
 - Dashboard summary, analytics, full filtered CSV export, and audit APIs.
 - Public liveness, database/upload readiness, and full-system worker health.
 - Non-root API/worker images with an upgrade-safe upload-volume initializer.
-- Jest unit/contract tests and an extended pytest regression pack.
+- Non-root Nginx web image with same-origin `/api` reverse proxy and security headers.
+- Jest/Vitest unit and contract tests plus an extended pytest regression pack.
 
 Clinical One values are read-only. The only approved local subject writes are
 NSC Assignment, Central Review Due Date override, and hide/restore.
@@ -93,7 +104,9 @@ NSC Assignment, Central Review Due Date override, and hide/restore.
 
 ```mermaid
 flowchart TD
-  Client[API client] -->|HTTP 3000| API[NestJS API]
+  Browser[Desktop or tablet browser] -->|HTTP 8080| Web[React SPA on Nginx]
+  Web -->|same-origin /api proxy| API[NestJS API]
+  Client[Direct API client] -->|HTTP 3000| API
   CSV[Clinical One CSV] -->|stream to volume| API
   API -->|enqueue| DB[(PostgreSQL 16)]
   Worker[Background worker] -->|claim and heartbeat| DB
@@ -109,6 +122,7 @@ production Clinical One integration.
 
 ```text
 zero2-mvp/
+  web/                       React/Vite UI, tests, and Nginx configuration
   src/
     common/                   security, guards, utilities
     configuration/            version lifecycle and safe filter compiler
@@ -130,6 +144,7 @@ zero2-mvp/
   scripts/                    PowerShell smoke/stress helpers
   zero2_extended_test_pack/   pytest and optional k6 tests
   Dockerfile
+  Dockerfile.web
   docker-compose.yml
   .env.example
   package.json
@@ -145,7 +160,7 @@ Recommended Docker workflow:
 
 - Windows 10/11, macOS, or Linux;
 - Docker Desktop/Engine with Compose v2 or later;
-- at least 2 GiB free memory for the API, worker, and database containers;
+- at least 3 GiB free memory for the web, API, worker, and database containers;
 - PowerShell 7 for the Windows examples.
 
 Optional local-development workflow:
@@ -170,6 +185,7 @@ Principal variables:
 | --- | --- | --- |
 | `NODE_ENV` | Yes | Runtime environment |
 | `PORT` | Yes | API listen port; Docker uses `3000` |
+| `WEB_PORT` | Docker | Host port for the web application; defaults to `8080` |
 | `JWT_SECRET` | Yes | Random non-default value, minimum 32 characters |
 | `JWT_EXPIRES_IN` | Yes | Seconds or duration such as `30m`, `8h`, `7d` |
 | `CORS_ORIGIN` | Yes | Comma-separated exact allowed origins; no `*` |
@@ -226,6 +242,7 @@ storage-init
 migrate
 api
 worker
+web
 ```
 
 ## Quick start with Docker
@@ -240,11 +257,14 @@ docker compose ps --all
 The one-shot `storage-init` service repairs ownership on both new and existing
 upload volumes. The one-shot migration service waits for PostgreSQL, applies
 all committed migrations, and runs the idempotent seed. API and worker start
-as the unprivileged `node` user only after both initializers succeed. Expected
-local endpoints:
+as the unprivileged `node` user only after both initializers succeed. The web
+container starts after the API is healthy and proxies `/api` without exposing a
+token or backend address in the bundle. Expected local endpoints:
 
 | Purpose | URL |
 | --- | --- |
+| Web application | `http://localhost:8080` |
+| Versioned API through web proxy | `http://localhost:8080/api/v1` |
 | API base | `http://localhost:3000/api` |
 | Versioned API | `http://localhost:3000/api/v1` |
 | Liveness | `http://localhost:3000/api/health/live` |
@@ -257,10 +277,12 @@ Check the deployment:
 ```powershell
 docker compose logs --tail 200 api
 docker compose logs --tail 200 worker
+docker compose logs --tail 200 web
 docker compose exec api ./node_modules/.bin/prisma migrate status
 curl.exe -sS -i http://localhost:3000/api/health/live
 curl.exe -sS -i http://localhost:3000/api/health/ready
 curl.exe -sS -i http://localhost:3000/api/health/system
+curl.exe -sS -i http://localhost:8080/web-health
 ```
 
 PostgreSQL is deliberately not published on a host port.
@@ -359,8 +381,9 @@ All imports are asynchronous. The obsolete `?mode=sync` path is rejected so
 API restarts cannot lose in-process work. Poll the batch or `/api/jobs/:jobId`.
 
 Import-history, job, and error endpoints require the `import:manage` permission
-(`ADMIN` and `DATA_MANAGER` in the demonstration map). Errors can contain raw
-source-row data and must be handled as clinical project data.
+(`ADMIN` and `DATA_MANAGER` in the demonstration map). Error lists are always
+redacted. A raw source row is retrieved only from its dedicated endpoint after
+an explicit reveal action, and every successful reveal is audited.
 
 ## Stage 1 mapping behaviour
 
@@ -453,17 +476,20 @@ Create `.env` first because Prisma validation requires `DATABASE_URL`.
 
 ```powershell
 npm ci
+npm --prefix web ci
 npm run lint
-npm run verify
+npm run verify:all
 npm audit --omit=dev
+npm --prefix web audit --omit=dev
 ```
 
-`npm run verify` runs Jest serially, performs the NestJS production build, and
-validates the Prisma schema.
+`npm run verify:all` runs the backend Jest suites, NestJS production build,
+Prisma validation, frontend Vitest suites, TypeScript build, and Vite production
+bundle.
 
 ### Complete Docker integration verification
 
-The recommended batch 6 command builds the stack, waits for container health,
+The recommended UI batch 1 command builds the stack, waits for container health,
 checks one-shot initialization and all migrations, then runs a non-clinical
 async-import smoke path. It preserves named volumes and leaves the stack
 running for inspection:

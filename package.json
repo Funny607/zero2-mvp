@@ -1,7 +1,7 @@
 {
   "name": "zero2-mvp-backend",
-  "version": "2.0.0-sprint2-batch6",
-  "description": "ZERO2 Monitoring Dashboard - Sprint 2 backend and application middleware",
+  "version": "2.1.0-sprint2-ui-batch1",
+  "description": "ZERO2 Monitoring Dashboard - Sprint 2 API, worker, middleware and web application",
   "private": true,
   "license": "UNLICENSED",
   "engines": {
@@ -23,6 +23,10 @@
     "lint": "eslint \"{src,prisma}/**/*.ts\" --fix",
     "test": "jest",
     "verify": "npm run test -- --runInBand && npm run build && npm run db:validate",
+    "web:test": "npm --prefix web run test",
+    "web:build": "npm --prefix web run build",
+    "verify:web": "npm run web:test && npm run web:build",
+    "verify:all": "npm run verify && npm run verify:web",
     "db:validate": "prisma validate",
     "verify:deps": "node -e \"require('prisma/package.json'); require('@prisma/client/package.json'); console.log('Prisma deps found')\""
   },

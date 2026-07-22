@@ -25,6 +25,7 @@
     "dist",
     "zero2_extended_test_pack",
     "scripts",
+    "web",
     "**/*.spec.ts",
     "*.zip"
   ]
