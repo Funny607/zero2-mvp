@@ -4,6 +4,7 @@ import {
   IDENTITY_PROVIDER,
   IdentityProvider,
 } from './auth/identity-provider';
+import { ROLE_PERMISSIONS } from '../common/auth/permission';
 
 @Injectable()
 export class AuthService {
@@ -22,6 +23,7 @@ export class AuthService {
       email: user.email,
       name: user.name,
       role: user.role,
+      permissions: ROLE_PERMISSIONS[user.role] ?? [],
     };
     const accessToken = await this.jwtService.signAsync({
       sub: user.id,

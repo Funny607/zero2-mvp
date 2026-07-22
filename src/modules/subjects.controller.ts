@@ -1,4 +1,15 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  Req,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Permission } from '../common/auth/permission';
 import { API_VERSIONS } from '../common/constants/api-version.constants';
@@ -67,6 +78,7 @@ export class SubjectsController {
   }
 
   @Get(':id/audit')
+  @Header('Cache-Control', 'no-store')
   audit(@Param('id', new ParseUUIDPipe()) id: string) {
     return this.subjectsService.audit(id);
   }

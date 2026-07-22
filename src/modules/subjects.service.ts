@@ -35,6 +35,7 @@ import {
   persistStage1Projection,
   STAGE1_KEY,
 } from '../projections/stage1-projection.persistence';
+import { auditSummary } from '../common/utils/sensitive-record.util';
 
 type DatabaseClient = PrismaService | Prisma.TransactionClient;
 
@@ -677,11 +678,12 @@ export class SubjectsService {
 
   async audit(id: string) {
     await this.getSubjectOrThrow(id);
-    return this.prisma.auditLog.findMany({
+    const entries = await this.prisma.auditLog.findMany({
       where: { subjectId: id },
       orderBy: { createdAt: 'desc' },
       take: 100,
     });
+    return entries.map(auditSummary);
   }
 
   async upsertSubjectFromImport(

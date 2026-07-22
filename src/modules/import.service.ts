@@ -8,6 +8,7 @@ import {
   FileStorageService,
   InspectedUpload,
 } from '../storage/file-storage.service';
+import { importErrorSummary } from '../common/utils/sensitive-record.util';
 
 @Injectable()
 export class ImportService {
@@ -141,11 +142,40 @@ export class ImportService {
 
   async getErrors(id: string) {
     await this.getBatch(id);
-    return this.prisma.importError.findMany({
+    const errors = await this.prisma.importError.findMany({
       where: { importBatchId: id },
       orderBy: { rowNumber: 'asc' },
       take: 500,
     });
+    return errors.map(importErrorSummary);
+  }
+
+  async getErrorSensitiveDetails(
+    importBatchId: string,
+    errorId: string,
+    user: RequestUser,
+  ) {
+    const error = await this.prisma.importError.findFirst({
+      where: { id: errorId, importBatchId },
+    });
+    if (!error) throw new NotFoundException('Import error not found');
+
+    await this.prisma.auditLog.create({
+      data: {
+        actorUserId: user.id,
+        action: 'IMPORT_ERROR_SENSITIVE_DETAILS_VIEWED',
+        entityType: 'ImportError',
+        entityId: error.id,
+        reason: 'Authorised user revealed a redacted import error source row',
+      },
+    });
+
+    return {
+      id: error.id,
+      importBatchId: error.importBatchId,
+      rowNumber: error.rowNumber,
+      rawRow: error.rawRow,
+    };
   }
 
   private fileType(name: string): FileType {

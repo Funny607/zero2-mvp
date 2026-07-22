@@ -1,5 +1,6 @@
 param(
   [string]$BaseUrl = "http://localhost:3000",
+  [string]$WebUrl = "http://localhost:8080",
   [string]$AdminEmail = "admin@zero2.local",
   [string]$AdminPassword = "Password123!",
   [int]$WaitTimeoutSeconds = 240,
@@ -62,7 +63,7 @@ function Wait-DeploymentHealthy {
     }
 
     $servicesHealthy = $true
-    foreach ($service in @("db", "api", "worker")) {
+    foreach ($service in @("db", "api", "worker", "web")) {
       $containerId = Get-ServiceContainerId $service
       $status = (& docker inspect --format `
         "{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}" `
@@ -96,7 +97,7 @@ try {
   Assert-LastExitCode "docker compose config"
   $services = @(& docker compose config --services)
   Assert-LastExitCode "List Compose services"
-  foreach ($required in @("db", "storage-init", "migrate", "api", "worker")) {
+  foreach ($required in @("db", "storage-init", "migrate", "api", "worker", "web")) {
     if ($services -notcontains $required) { throw "Missing Compose service: $required" }
   }
 
@@ -110,24 +111,31 @@ try {
   Write-Host "[3/7] Verifying one-shot initialization and service health"
   Assert-OneShotSucceeded "storage-init"
   Assert-OneShotSucceeded "migrate"
-  foreach ($service in @("db", "api", "worker")) { Assert-Healthy $service }
+  foreach ($service in @("db", "api", "worker", "web")) { Assert-Healthy $service }
   & docker compose ps --all
   Assert-LastExitCode "docker compose ps"
+
+  $webHealth = Invoke-WebRequest -UseBasicParsing -Uri "$($WebUrl.TrimEnd('/'))/web-health"
+  if ($webHealth.StatusCode -ne 200) { throw "Web health endpoint failed" }
+  $webDocument = Invoke-WebRequest -UseBasicParsing -Uri $WebUrl
+  if ($webDocument.Content -notmatch "ZERO2 Monitoring Dashboard") {
+    throw "Web application shell was not served"
+  }
 
   Write-Host "[4/7] Checking all committed Prisma migrations"
   & docker compose exec -T api ./node_modules/.bin/prisma migrate status
   Assert-LastExitCode "Prisma migration status"
 
-  Write-Host "[5/7] Running the batch 6 API/worker smoke path"
+  Write-Host "[5/7] Running the UI batch 1 API/worker smoke path"
   & "$PSScriptRoot\smoke_test.ps1" `
     -BaseUrl $BaseUrl `
     -AdminEmail $AdminEmail `
     -AdminPassword $AdminPassword `
     -TimeoutSeconds $WaitTimeoutSeconds
-  Assert-LastExitCode "Sprint 2 batch 6 smoke test"
+  Assert-LastExitCode "Sprint 2 UI batch 1 smoke test"
 
   Write-Host "[6/7] Confirming services remain healthy after background work"
-  foreach ($service in @("db", "api", "worker")) { Assert-Healthy $service }
+  foreach ($service in @("db", "api", "worker", "web")) { Assert-Healthy $service }
 
   if ($RunExtendedTests) {
     Write-Host "[7/7] Running the extended API regression pack"
@@ -139,10 +147,10 @@ try {
     Write-Host "[7/7] Extended API regression pack skipped (use -RunExtendedTests)"
   }
 
-  Write-Host "ZERO2 Sprint 2 batch 6 Docker verification passed."
+  Write-Host "ZERO2 Sprint 2 UI batch 1 Docker verification passed."
 } catch {
-  Write-Warning "Batch 6 verification failed. Recent service logs follow."
-  & docker compose logs --tail 200 db storage-init migrate api worker
+  Write-Warning "UI batch 1 verification failed. Recent service logs follow."
+  & docker compose logs --tail 200 db storage-init migrate api worker web
   throw
 } finally {
   if ($StopAfter) {

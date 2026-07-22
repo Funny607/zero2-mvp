@@ -36,7 +36,7 @@ function Wait-SystemReady {
   throw "ZERO2 system health did not become operational within $TimeoutSeconds seconds"
 }
 
-Write-Host "[1/8] Checking API, database, storage, and worker health"
+Write-Host "[1/9] Checking API, database, storage, and worker health"
 $live = Invoke-RestMethod -Method Get -Uri "$ApiBase/health/live"
 Assert-True ($live.status -eq "ok") "Liveness contract failed"
 $ready = Invoke-RestMethod -Method Get -Uri "$ApiBase/health/ready"
@@ -47,7 +47,7 @@ $system = Wait-SystemReady
 Assert-True ($system.worker -eq "reachable") "Worker heartbeat is not reachable"
 Assert-True ([int]$system.activeWorkers -ge 1) "No active worker was reported"
 
-Write-Host "[2/8] Authenticating without printing the JWT"
+Write-Host "[2/9] Authenticating without printing the JWT"
 $login = Invoke-RestMethod `
   -Method Post `
   -Uri "$ApiBase/auth/login" `
@@ -58,8 +58,11 @@ $headers = @{ Authorization = "Bearer $($login.accessToken)" }
 $me = Invoke-RestMethod -Method Get -Uri "$ApiBase/auth/me" -Headers $headers
 Assert-True ($me.user.email -eq $AdminEmail) "Authenticated user does not match"
 Assert-True ($me.user.role -eq "ADMIN") "Smoke test requires an ADMIN account"
+Assert-True ($me.user.permissions -contains "subject:read") "Effective subject permission is missing"
+Assert-True ($me.user.permissions -contains "import:manage") "Effective import permission is missing"
+Assert-True ($me.user.permissions -contains "audit:read") "Effective audit permission is missing"
 
-Write-Host "[3/8] Checking dashboard and seeded configuration"
+Write-Host "[3/9] Checking dashboard and seeded configuration"
 $dashboard = Invoke-RestMethod -Method Get -Uri "$ApiBase/dashboard/summary" -Headers $headers
 Assert-True ($null -ne $dashboard.totalSubjects) "Dashboard summary is missing totalSubjects"
 $configuration = Invoke-RestMethod `
@@ -69,7 +72,7 @@ $configuration = Invoke-RestMethod `
 Assert-True ($configuration.profile.key -eq "subject-dashboard") "Default configuration was not seeded"
 Assert-True ($configuration.filters.Count -gt 0) "Default configuration contains no filters"
 
-Write-Host "[4/8] Submitting an asynchronous persisted-file import"
+Write-Host "[4/9] Submitting an asynchronous persisted-file import"
 $upload = Invoke-RestMethod `
   -Method Post `
   -Uri "$ApiBase/import/baseline" `
@@ -80,7 +83,7 @@ Assert-True ($upload.mode -eq "ASYNC") "Import did not use the asynchronous cont
 Assert-True (-not [string]::IsNullOrWhiteSpace($upload.id)) "Import returned no batch ID"
 Assert-True (-not [string]::IsNullOrWhiteSpace($upload.jobId)) "Import returned no job ID"
 
-Write-Host "[5/8] Waiting for the worker to complete the queued import"
+Write-Host "[5/9] Waiting for the worker to complete the queued import"
 $terminal = @("SUCCESS", "PARTIAL_SUCCESS", "FAILED", "CANCELLED")
 $deadline = [DateTimeOffset]::UtcNow.AddSeconds($TimeoutSeconds)
 do {
@@ -94,7 +97,7 @@ Assert-True ($terminal -contains $batch.status) "Import did not finish within $T
 Assert-True ($batch.status -in @("SUCCESS", "PARTIAL_SUCCESS")) "Import failed with status $($batch.status)"
 Assert-True ([int]$batch.failedRows -eq 0) "Smoke-test import contains failed rows"
 
-Write-Host "[6/8] Verifying the durable job and attempt record"
+Write-Host "[6/9] Verifying the durable job and attempt record"
 $job = Invoke-RestMethod `
   -Method Get `
   -Uri "$ApiBase/jobs/$($upload.jobId)" `
@@ -103,7 +106,7 @@ Assert-True ($job.status -eq $batch.status) "Job and import-batch statuses diver
 Assert-True ([int]$job.attemptCount -ge 1) "Worker attempt was not recorded"
 Assert-True ($job.attempts.Count -ge 1) "Job attempt history is empty"
 
-Write-Host "[7/8] Verifying Stage 1 and Stage 2 read models"
+Write-Host "[7/9] Verifying Stage 1 and Stage 2 read models"
 $subjects = Invoke-RestMethod `
   -Method Get `
   -Uri "$ApiBase/subjects?page=1&pageSize=5&search=Z08-SAMPLE-001&showHidden=true" `
@@ -122,10 +125,22 @@ $stage2 = Invoke-RestMethod `
 Assert-True ($stage2.clinicalFieldsReadOnly -eq $true) "Stage 2 clinical fields are not marked read-only"
 Assert-True ($stage2.stage.stageKey -eq "stage2") "Stage 2 projection is unavailable"
 
-Write-Host "[8/8] Rechecking full-system health after background work"
+Write-Host "[8/9] Verifying audit collection redaction"
+$auditEntries = @(Invoke-RestMethod `
+  -Method Get `
+  -Uri "$ApiBase/audit?take=50" `
+  -Headers $headers)
+foreach ($entry in $auditEntries) {
+  $propertyNames = @($entry.PSObject.Properties.Name)
+  Assert-True ($propertyNames -notcontains "beforeJson") "Audit list exposed beforeJson"
+  Assert-True ($propertyNames -notcontains "afterJson") "Audit list exposed afterJson"
+  Assert-True ($entry.sensitiveDetails.redacted -eq $true) "Audit list is missing redaction metadata"
+}
+
+Write-Host "[9/9] Rechecking full-system health after background work"
 $finalSystem = Invoke-RestMethod -Method Get -Uri "$ApiBase/health/system"
 Assert-True ($finalSystem.status -eq "operational") "System health degraded after the import"
 
-Write-Host "ZERO2 Sprint 2 batch 6 smoke test passed."
+Write-Host "ZERO2 Sprint 2 UI batch 1 smoke test passed."
 Write-Host ("Batch={0}; Job={1}; Status={2}; Subject={3}" -f `
   $upload.id, $upload.jobId, $batch.status, $subjectId)

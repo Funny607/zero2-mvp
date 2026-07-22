@@ -1,6 +1,7 @@
 import {
   Controller,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Param,
@@ -55,7 +56,23 @@ export class ImportController {
   }
 
   @Get('batches/:id/errors')
+  @Header('Cache-Control', 'no-store')
   errors(@Param('id', new ParseUUIDPipe()) id: string) {
     return this.importService.getErrors(id);
+  }
+
+  @Get('batches/:id/errors/:errorId/sensitive-details')
+  @Header('Cache-Control', 'no-store')
+  @Header('Pragma', 'no-cache')
+  sensitiveErrorDetails(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Param('errorId', new ParseUUIDPipe()) errorId: string,
+    @Req() request: any,
+  ) {
+    return this.importService.getErrorSensitiveDetails(
+      id,
+      errorId,
+      request.user,
+    );
   }
 }

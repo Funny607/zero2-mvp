@@ -30,9 +30,14 @@ describe('application contract', () => {
     const openApi = await request(app.getHttpServer())
       .get('/api/openapi.json')
       .expect(200);
-    expect(openApi.body.info.version).toBe('2.0.0-sprint2-batch6');
+    expect(openApi.body.info.version).toBe('2.1.0-sprint2-ui-batch1');
     expect(openApi.body.paths['/api/v1/auth/login']).toBeDefined();
     expect(openApi.body.paths['/api/v1/import/baseline']).toBeDefined();
+    expect(
+      openApi.body.paths[
+        '/api/v1/import/batches/{id}/errors/{errorId}/sensitive-details'
+      ],
+    ).toBeDefined();
     expect(openApi.body.paths['/api/v1/jobs']).toBeDefined();
     expect(openApi.body.paths['/api/v1/jobs/{id}/retry']).toBeDefined();
     expect(openApi.body.paths['/api/v1/jobs/recalculate-status']).toBeDefined();
@@ -52,6 +57,7 @@ describe('application contract', () => {
     ).toBeDefined();
     expect(openApi.body.paths['/api/v1/reports/{reportId}']).toBeDefined();
     expect(openApi.body.paths['/api/v1/health/system']).toBeDefined();
+    expect(openApi.body.paths['/api/v1/audit/{id}/sensitive-details']).toBeDefined();
 
     const invalid = await request(app.getHttpServer())
       .post('/api/v1/auth/login')

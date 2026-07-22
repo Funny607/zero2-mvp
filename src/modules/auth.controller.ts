@@ -4,6 +4,7 @@ import { API_VERSIONS } from '../common/constants/api-version.constants';
 import { Public } from '../common/decorators/public.decorator';
 import { LoginDto } from '../common/dto/login.dto';
 import { AuthService } from './auth.service';
+import { ROLE_PERMISSIONS } from '../common/auth/permission';
 
 @ApiTags('authentication')
 @Controller({ path: 'auth', version: API_VERSIONS })
@@ -20,6 +21,14 @@ export class AuthController {
   @ApiBearerAuth()
   me(@Req() req: any) {
     const { id, email, name, role } = req.user;
-    return { user: { id, email, name, role } };
+    return {
+      user: {
+        id,
+        email,
+        name,
+        role,
+        permissions: ROLE_PERMISSIONS[role] ?? [],
+      },
+    };
   }
 }

@@ -17,7 +17,10 @@ describe('AuthService', () => {
 
     await expect(service.login('ADMIN@ZERO2.LOCAL', 'password')).resolves.toEqual({
       accessToken: 'token',
-      user: expect.objectContaining({ role: 'ADMIN' }),
+      user: expect.objectContaining({
+        role: 'ADMIN',
+        permissions: expect.arrayContaining(['subject:read', 'audit:read']),
+      }),
     });
     expect(jwt.signAsync).toHaveBeenCalledWith({ sub: 'user-1', ver: 4 });
   });
