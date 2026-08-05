@@ -1,11 +1,13 @@
 import { Module } from '@nestjs/common';
-import { SubjectsModule } from './subjects.module';
+import { ClinicalOneSyncModule } from '../clinical-one/clinical-one-sync.module';
+import { JobsModule } from '../jobs/jobs.module';
 import { SyncController } from './sync.controller';
 import { SyncService } from './sync.service';
 
 @Module({
-  imports: [SubjectsModule],
+  imports: [JobsModule, ClinicalOneSyncModule],
   controllers: [SyncController],
   providers: [SyncService],
+  exports: [SyncService],
 })
 export class SyncModule {}

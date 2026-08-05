@@ -12,6 +12,7 @@ import { JobsPage } from './pages/JobsPage';
 import { ConfigurationsPage } from './pages/ConfigurationsPage';
 import { AuditPage } from './pages/AuditPage';
 import { SystemPage } from './pages/SystemPage';
+import { SyncPage } from './pages/SyncPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import type { Permission } from './api/types';
 
@@ -58,6 +59,7 @@ export function App() {
         <Route path="subjects/:subjectId" element={<RequirePermission permission="subject:read"><SubjectDetailPage /></RequirePermission>} />
         <Route path="imports" element={<RequirePermission permission="import:manage"><ImportsPage /></RequirePermission>} />
         <Route path="jobs" element={<RequirePermission permission="import:manage"><JobsPage /></RequirePermission>} />
+        <Route path="sync" element={<RequirePermission permission="sync:manage"><SyncPage /></RequirePermission>} />
         <Route path="configurations" element={<RequirePermission permission="config:read"><ConfigurationsPage /></RequirePermission>} />
         <Route path="audit" element={<RequirePermission permission="audit:read"><AuditPage /></RequirePermission>} />
         <Route path="system" element={<SystemPage />} />

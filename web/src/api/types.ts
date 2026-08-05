@@ -214,7 +214,7 @@ export type JobAttempt = {
 
 export type BackgroundJob = {
   id: string;
-  type: 'IMPORT_CSV' | 'RECALCULATE_STATUS';
+  type: 'IMPORT_CSV' | 'RECALCULATE_STATUS' | 'C1_INCREMENTAL_SYNC';
   status: JobStatus;
   progressTotal: number;
   progressProcessed: number;
@@ -228,6 +228,92 @@ export type BackgroundJob = {
   lastError: string | null;
   importBatch?: ImportBatch | null;
   attempts?: JobAttempt[];
+  c1SyncRun?: Omit<ClinicalOneSyncRun, 'job'> | null;
+};
+
+export type ClinicalOneSyncExecution = 'INCREMENTAL' | 'REPROCESS';
+export type ClinicalOneSyncSource = 'FIXTURE' | 'API';
+
+export type ClinicalOneSyncRun = {
+  id: string;
+  jobId: string;
+  studyId: string;
+  mode: string;
+  source: ClinicalOneSyncSource;
+  execution: ClinicalOneSyncExecution;
+  trigger: 'MANUAL' | 'SCHEDULED';
+  mappingVersion: string;
+  status: JobStatus;
+  windowStart: string;
+  windowEnd: string;
+  cursorBefore: string | null;
+  cursorAfter: string | null;
+  discoveredSubjects: number;
+  processedSubjects: number;
+  failedSubjects: number;
+  changedSnapshots: number;
+  unchangedSnapshots: number;
+  lastErrorCode: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  job: Pick<
+    BackgroundJob,
+    | 'id'
+    | 'status'
+    | 'progressTotal'
+    | 'progressProcessed'
+    | 'progressFailed'
+    | 'attemptCount'
+    | 'maxAttempts'
+    | 'createdAt'
+    | 'startedAt'
+    | 'finishedAt'
+    | 'heartbeatAt'
+    | 'lastError'
+  >;
+};
+
+export type ClinicalOneSyncConfiguration = {
+  studyId: string;
+  mode: string;
+  source: ClinicalOneSyncSource;
+  mappingVersion: string;
+  schedule: {
+    enabled: boolean;
+    intervalMinutes: number;
+    overlapSeconds: number;
+    initialLookbackMinutes: number;
+    nextRunAt: string | null;
+    lastScheduledAt: string | null;
+    lastEnqueuedJobId: string | null;
+    lastErrorCode: string | null;
+  };
+  updatedAt: string;
+};
+
+export type ClinicalOneSyncReadiness = {
+  runnable: boolean;
+  apiGateEnabled: boolean;
+  clientConfigurationReady: boolean;
+  mappingStatus: string | null;
+  activationBlockers: string[];
+  reasons: string[];
+};
+
+export type ClinicalOneSyncStatus = {
+  configuration: ClinicalOneSyncConfiguration;
+  readiness: ClinicalOneSyncReadiness;
+  cursor: {
+    lastSuccessfulWindowEnd: string | null;
+    lastSuccessfulRunId: string | null;
+    leaseActive: boolean;
+    leaseExpiresAt: string | null;
+  } | null;
+  activeRun: ClinicalOneSyncRun | null;
+  latestRun: ClinicalOneSyncRun | null;
+  latestSuccessfulRun: ClinicalOneSyncRun | null;
 };
 
 export type ReportField = {

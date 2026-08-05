@@ -108,6 +108,42 @@ describe('WorkerService dispatch', () => {
     );
   });
 
+  it('dispatches a durable Clinical One fixture sync job', async () => {
+    const jobs = {
+      updateProgress: jest.fn(),
+      complete: jest.fn(),
+      fail: jest.fn(),
+    };
+    const clinicalOneHandler = {
+      handle: jest.fn().mockResolvedValue({
+        status: JobStatus.SUCCESS,
+        total: 2,
+        processed: 2,
+        failed: 0,
+      }),
+    };
+    const worker = new WorkerService(
+      jobs as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      clinicalOneHandler as any,
+    );
+
+    await worker.processClaimedJob({
+      ...job,
+      type: BackgroundJobType.C1_INCREMENTAL_SYNC,
+    });
+
+    expect(clinicalOneHandler.handle).toHaveBeenCalledTimes(1);
+    expect(jobs.complete).toHaveBeenCalledWith(
+      'job-1',
+      expect.any(String),
+      JobStatus.SUCCESS,
+      { total: 2, processed: 2, failed: 0 },
+    );
+  });
+
   it('registers an idle heartbeat and marks the instance stopped on shutdown', async () => {
     const jobs = {
       recoverStaleJobs: jest.fn().mockResolvedValue(0),
@@ -139,6 +175,39 @@ describe('WorkerService dispatch', () => {
       null,
     );
     expect(registry.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('checks the durable Clinical One schedule before claiming work', async () => {
+    const jobs = {
+      recoverStaleJobs: jest.fn().mockResolvedValue(0),
+      enqueueDailyStatusRecalculation: jest.fn().mockResolvedValue(null),
+      claimNext: jest.fn(),
+    };
+    const registry = {
+      register: jest.fn().mockResolvedValue(undefined),
+      heartbeat: jest.fn().mockResolvedValue(true),
+      stop: jest.fn().mockResolvedValue(true),
+    };
+    const syncService = {
+      enqueueDueScheduledSync: jest.fn().mockResolvedValue(null),
+    };
+    const worker = new WorkerService(
+      jobs as any,
+      {} as any,
+      {} as any,
+      registry as any,
+      undefined,
+      syncService as any,
+    );
+    jobs.claimNext.mockImplementation(async () => {
+      worker.stop();
+      return null;
+    });
+
+    await worker.run();
+
+    expect(syncService.enqueueDueScheduledSync).toHaveBeenCalledTimes(1);
+    expect(jobs.claimNext).toHaveBeenCalledTimes(1);
   });
 
   it('stops before claiming more work when heartbeat ownership is lost', async () => {

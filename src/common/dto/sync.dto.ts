@@ -1,7 +1,91 @@
-import { IsIn, IsOptional } from 'class-validator';
+import { Type } from 'class-transformer';
+import {
+  IsBoolean,
+  IsEnum,
+  IsIn,
+  IsInt,
+  IsISO8601,
+  IsOptional,
+  Max,
+  Min,
+  ValidateIf,
+} from 'class-validator';
+import {
+  ClinicalOneSyncExecution,
+  ClinicalOneSyncSource,
+  JobStatus,
+} from '@prisma/client';
 
-export class SyncRefreshDto {
+export class TriggerClinicalOneSyncDto {
   @IsOptional()
-  @IsIn(['mock'])
-  mode?: 'mock';
+  @IsEnum(ClinicalOneSyncExecution)
+  execution: ClinicalOneSyncExecution = ClinicalOneSyncExecution.INCREMENTAL;
+
+  @ValidateIf(
+    (value: TriggerClinicalOneSyncDto) =>
+      value.execution === ClinicalOneSyncExecution.REPROCESS,
+  )
+  @IsISO8601({ strict: true })
+  windowStart?: string;
+
+  @ValidateIf(
+    (value: TriggerClinicalOneSyncDto) =>
+      value.execution === ClinicalOneSyncExecution.REPROCESS,
+  )
+  @IsISO8601({ strict: true })
+  windowEnd?: string;
+}
+
+export class UpdateClinicalOneScheduleDto {
+  @IsBoolean()
+  enabled!: boolean;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(1_440)
+  intervalMinutes!: number;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(600)
+  overlapSeconds!: number;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(44_640)
+  initialLookbackMinutes!: number;
+}
+
+export class ClinicalOneSyncRunQueryDto {
+  @IsOptional()
+  @IsEnum(JobStatus)
+  status?: JobStatus;
+
+  @IsOptional()
+  @IsEnum(ClinicalOneSyncExecution)
+  execution?: ClinicalOneSyncExecution;
+
+  @IsOptional()
+  @IsEnum(ClinicalOneSyncSource)
+  source?: ClinicalOneSyncSource;
+
+  @IsOptional()
+  @IsIn(['MANUAL', 'SCHEDULED'])
+  trigger?: 'MANUAL' | 'SCHEDULED';
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page = 1;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  pageSize = 25;
 }

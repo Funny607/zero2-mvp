@@ -1,6 +1,6 @@
-# ZERO2 Monitoring Dashboard — Sprint 2 Full-stack Foundation
+# ZERO2 Monitoring Dashboard — Clinical One Control Plane
 
-Current baseline: `2.1.0-sprint2-ui-batch1`
+Current baseline: `2.2.0-clinical-one-control-plane`
 Runtime scope: React web application + NestJS API + background worker + PostgreSQL
 
 ZERO2 is a clinical monitoring application that imports a Clinical One Subject
@@ -21,6 +21,11 @@ verification. UI batch 1 adds an English React workspace for desktop and tablet,
 same-origin API proxying, role-aware navigation and actions, configuration
 editing, import/job operations, subject and report monitoring, and protected
 on-demand views for sensitive import rows and audit snapshots.
+The Clinical One control-plane release adds permission-controlled manual and
+scheduled synchronization, persistent cursor/schedule visibility, explicit
+reprocess windows, durable run history, a dedicated administrator UI, and an
+isolated fixture-to-dashboard Docker/PostgreSQL acceptance path. The real API
+source remains fail-closed until customer confirmation and mapping publication.
 
 ## Documentation
 
@@ -34,6 +39,13 @@ on-demand views for sensitive import rows and audit snapshots.
 - [Sprint 2 batch 5 handoff](docs/SPRINT2_BATCH5.md)
 - [Sprint 2 batch 6 handoff and Docker acceptance](docs/SPRINT2_BATCH6.md)
 - [Sprint 2 UI batch 1 handoff](docs/SPRINT2_UI_BATCH1.md)
+- [Clinical One API contract](docs/CLINICAL_ONE_API_CONTRACT.md)
+- [Clinical One read-only contract probe](docs/CLINICAL_ONE_CONTRACT_PROBE.md)
+- [Clinical One durable synchronization](docs/CLINICAL_ONE_DURABLE_SYNC_FOUNDATION.md)
+- [Clinical One Stage 1 mapping](docs/CLINICAL_ONE_STAGE1_MAPPING.md)
+- [Clinical One API source adapter](docs/CLINICAL_ONE_API_SOURCE_ADAPTER.md)
+- [Clinical One snapshot to Stage 1 projection](docs/CLINICAL_ONE_STAGE1_SNAPSHOT_PROJECTION.md)
+- [Clinical One synchronization control plane and Docker acceptance](docs/CLINICAL_ONE_SYNC_CONTROL_PLANE.md)
 
 ## Release status
 
@@ -51,14 +63,16 @@ the supplied Clinical One long-form data:
 - PostgreSQL backup restored into an isolated database with all compared table
   counts matching.
 
-Sprint 2 UI batch 1 has passed 41 backend Jest suites (133 tests), 4 frontend
-Vitest suites (9 tests), both production builds, and Prisma schema validation.
-The inherited batch 6 baseline also passed lint, Python syntax checks, and its
-dependency audit. Coverage includes report projection, idempotency, read-only API,
-permissions, DTOs, worker heartbeat ownership, dependency health, import
-integration, sensitive-detail redaction/reveal contracts, web API utilities,
-role mapping, and OpenAPI. The Docker/real-data UAT command is supplied, but
-must be run on a Docker-capable host before final acceptance.
+The current control-plane baseline has passed 59 backend Jest suites (263
+tests), 5 frontend Vitest suites (11 tests), both production builds, ESLint,
+Prisma formatting/client generation/schema validation, OpenAPI checks, and the
+25-source/30-field Clinical One mapping validation. Coverage includes durable
+sync windows, scheduling claims, cursor/lease safety, API/mapping gates,
+snapshot projection, report projection, permissions, DTOs, worker ownership,
+dependency health, import integration, sensitive-detail contracts, web API
+utilities, role mapping, and OpenAPI. The isolated Docker/PostgreSQL acceptance
+command is supplied, but must be run on a Docker-capable host before final
+host-level acceptance.
 
 ## Included capabilities
 
@@ -96,6 +110,8 @@ must be run on a Docker-capable host before final acceptance.
 - Non-root API/worker images with an upgrade-safe upload-volume initializer.
 - Non-root Nginx web image with same-origin `/api` reverse proxy and security headers.
 - Jest/Vitest unit and contract tests plus an extended pytest regression pack.
+- Durable Clinical One manual/reprocess actions, database-coordinated automatic
+  scheduling, safe operational status, and a role-controlled sync UI.
 
 Clinical One values are read-only. The only approved local subject writes are
 NSC Assignment, Central Review Due Date override, and hide/restore.
@@ -110,13 +126,16 @@ flowchart TD
   CSV[Clinical One CSV] -->|stream to volume| API
   API -->|enqueue| DB[(PostgreSQL 16)]
   Worker[Background worker] -->|claim and heartbeat| DB
+  API -->|configure and trigger sync| DB
   Worker -->|read stored CSV| Files[(Upload volume)]
   API --> Files
-  Worker -. future source adapter .-> C1[Clinical One]
+  Worker -. disabled-by-default API adapter .-> C1[Clinical One]
 ```
 
-The current `/api/sync/*` implementation is a mock/test seam. It is not a
-production Clinical One integration.
+The `/api/sync/clinical-one/*` control plane is implemented. Its fixture source
+is non-production only; the real API adapter still requires the independent
+feature gate, published mapping, complete client contract, and approved tenant
+access before it can make a request.
 
 ## Repository layout
 
@@ -135,13 +154,13 @@ zero2-mvp/
     worker.ts                 worker process entry point
     worker-health.ts          worker container health command
   prisma/
-    migrations/               nine committed database migrations
+    migrations/               versioned database migrations
     schema.prisma             relational data model
     seed.ts                   non-destructive demo/catalogue/default config seed
   docs/                       design, repair, and API documentation
-  config/                     trusted default filter-profile JSON
+  config/                     trusted filter profiles and Clinical One mappings
   samples/                    non-clinical sample CSV
-  scripts/                    PowerShell smoke/stress helpers
+  scripts/                    smoke, mapping, stress, and Docker E2E helpers
   zero2_extended_test_pack/   pytest and optional k6 tests
   Dockerfile
   Dockerfile.web
@@ -185,6 +204,7 @@ Principal variables:
 | --- | --- | --- |
 | `NODE_ENV` | Yes | Runtime environment |
 | `PORT` | Yes | API listen port; Docker uses `3000` |
+| `API_PORT` | Docker | Host port mapped to the API container; defaults to `3000` |
 | `WEB_PORT` | Docker | Host port for the web application; defaults to `8080` |
 | `JWT_SECRET` | Yes | Random non-default value, minimum 32 characters |
 | `JWT_EXPIRES_IN` | Yes | Seconds or duration such as `30m`, `8h`, `7d` |
@@ -207,8 +227,19 @@ Principal variables:
 | `STATUS_RECALC_CONCURRENCY` | No | Bounded subject recalculation concurrency |
 | `DEMO_USER_PASSWORD` | Development | Initial password for demonstration users |
 | `ENABLE_API_DOCS` | No | Enables `/api/docs` and `/api/openapi.json` |
-| `CLINICAL_ONE_*` | Future | Reserved for the unimplemented production adapter |
-| `MOCK_C1_SYNC` | Test only | Enables mock sync outside production; defaults off |
+| `CLINICAL_ONE_*` | Disabled API source | Configures the documented client; values are loaded only after all activation guards pass |
+| `C1_API_SYNC_ENABLED` | No | Fail-closed API-source gate; defaults false and is insufficient without a published mapping |
+| `C1_SYNC_SOURCE` | No | Selects the control-plane source (`API` in the production example; `FIXTURE` only for non-production acceptance) |
+| `C1_SYNC_STUDY_ID` / `C1_SYNC_MODE` | No | Non-secret single-study control-plane identity |
+| `C1_SYNC_MAPPING_VERSION` | No | Registered immutable mapping version used for new jobs |
+| `C1_SYNC_SCHEDULE_ENABLED` | No | Initial persistent schedule state; defaults false |
+| `C1_SYNC_INTERVAL_MINUTES` | No | Initial automatic interval, `1..1440`; defaults 60 to match the accepted hourly-plus-manual-refresh operating model |
+| `C1_SYNC_OVERLAP_SECONDS` | No | Cursor overlap, `0..600`; defaults 60 |
+| `C1_SYNC_INITIAL_LOOKBACK_MINUTES` | No | Initial window when no cursor exists; defaults 60 |
+| `C1_SYNC_MAX_WINDOW_MINUTES` | No | Maximum manual reprocess window; defaults 31 days |
+| `C1_SYNC_SCHEDULER_POLL_MS` | No | Worker schedule check interval; defaults 15 seconds |
+| `C1_SYNC_LEASE_SECONDS` | No | Study/mode lease duration for durable Clinical One jobs; default 300 seconds |
+| `C1_SYNC_HEARTBEAT_MS` | No | Renews both job and cursor leases during slow source requests; default 30 seconds |
 
 Generate a strong JWT secret in PowerShell without printing it:
 
@@ -340,6 +371,20 @@ after any report preamble and retains source row numbers.
 Study Design metadata such as `tgt_visit_form_question.csv` is used for mapping
 QA and must not be uploaded as Subject Data.
 
+The draft API mapping is versioned at
+`config/clinical-one/zero2-test-stage1-1.0.0.37-v1.json`. It contains 25 stable
+visit/form/item sources and produces 30 sanitized Stage 1 observations. It is
+metadata-validated but intentionally blocked from production activation until
+the Clinical One value, verification, repeat, and study-version contracts are
+confirmed. See
+[`docs/CLINICAL_ONE_STAGE1_MAPPING.md`](docs/CLINICAL_ONE_STAGE1_MAPPING.md) and
+[`docs/CLINICAL_ONE_API_SOURCE_ADAPTER.md`](docs/CLINICAL_ONE_API_SOURCE_ADAPTER.md).
+Each durable snapshot is also projected into the existing Subject,
+MonitoringValue, Stage 1 field, and status models; see
+[`docs/CLINICAL_ONE_STAGE1_SNAPSHOT_PROJECTION.md`](docs/CLINICAL_ONE_STAGE1_SNAPSHOT_PROJECTION.md).
+Manual, scheduled, and reprocess operations are described in
+[`docs/CLINICAL_ONE_SYNC_CONTROL_PLANE.md`](docs/CLINICAL_ONE_SYNC_CONTROL_PLANE.md).
+
 Submit a real file asynchronously:
 
 ```powershell
@@ -441,9 +486,10 @@ subject does not become overdue at the start of its due date.
 
 The current result is stored in `SubjectStageStatus`; its typed effective
 fields are stored in `SubjectFieldProjection`. Both record rule version
-`stage1-v1`. Import, NSC changes, and due-date overrides refresh the projection
-transactionally. The worker also enqueues one idempotent recalculation per
-configured local day, and an admin may enqueue one explicitly.
+`stage1-v1`. Import, durable Clinical One snapshots, NSC changes, and due-date
+overrides refresh the projection transactionally. The worker also enqueues one
+idempotent recalculation per configured local day, and an admin may enqueue one
+explicitly.
 
 ## Main API groups
 
@@ -501,6 +547,16 @@ running for inspection:
 Add `-RunExtendedTests` for the complete pytest regression pack, or
 `-StopAfter` to remove containers and the network after success while still
 preserving named volumes.
+
+Run the isolated synthetic Clinical One pipeline against real PostgreSQL with:
+
+```powershell
+pwsh -NoProfile -File scripts/verify_clinical_one_docker.ps1
+```
+
+This uses a separate Compose project and fixture-only override, verifies manual,
+reprocess, scheduled, cursor, lease, projection, and health behaviour, then
+removes only its isolated containers and volumes unless `-KeepStack` is used.
 
 ### API smoke test only
 
@@ -601,8 +657,11 @@ credentialed CORS.
 
 ## Known limitations
 
-- No frontend is included.
-- Production Clinical One OAuth/API sync is not implemented.
+- The Clinical One API source is implemented but cannot be activated until the
+  test-tenant contract probe resolves the technical blockers, the remaining
+  business mapping is approved, and a mapping is published. The supplied API
+  access email already defines the test connection; full-sync acceptance still
+  uses synthetic fixtures until the probe is run with securely injected credentials.
 - JWT refresh tokens and a user-management UI are not implemented.
 - Stage 2 remains `stage2-draft-v1` until the project confirms its 18 source
   fields, 8 logical rules, required fields, and due/overdue semantics.

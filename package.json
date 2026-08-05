@@ -1,6 +1,6 @@
 {
   "name": "zero2-mvp-backend",
-  "version": "2.1.0-sprint2-ui-batch1",
+  "version": "2.2.0-clinical-one-control-plane",
   "description": "ZERO2 Monitoring Dashboard - Sprint 2 API, worker, middleware and web application",
   "private": true,
   "license": "UNLICENSED",
@@ -20,6 +20,9 @@
     "db:migrate:deploy": "prisma migrate deploy",
     "db:seed": "tsx prisma/seed.ts",
     "db:seed:prod": "node dist/prisma/seed.js",
+    "c1:mapping:validate": "node --import tsx scripts/validate-clinical-one-mapping.ts",
+    "c1:probe": "node --env-file-if-exists=.env --import tsx scripts/probe-clinical-one-contract.ts",
+    "c1:e2e": "node scripts/verify-clinical-one-e2e.mjs",
     "lint": "eslint \"{src,prisma}/**/*.ts\" --fix",
     "test": "jest",
     "verify": "npm run test -- --runInBand && npm run build && npm run db:validate",

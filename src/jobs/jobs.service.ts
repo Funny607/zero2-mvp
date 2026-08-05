@@ -1,21 +1,36 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import {
   BackgroundJob,
   BackgroundJobType,
+  ClinicalOneSyncExecution,
+  ClinicalOneSyncSource,
   JobStatus,
   Prisma,
 } from '@prisma/client';
+import { Permission, ROLE_PERMISSIONS } from '../common/auth/permission';
 import {
   getJobMaxAttempts,
   getJobRetryDelaySeconds,
   getJobStaleAfterSeconds,
 } from '../common/config/job.config';
+import { isClinicalOneApiSyncEnabled } from '../common/config/clinical-one-api-source.config';
 import {
   statusRecalculationEnabled,
   statusRecalculationSlot,
 } from '../common/config/status-recalculation.config';
 import { RequestUser } from '../common/types/request-user.type';
 import { PrismaService } from '../prisma.service';
+import {
+  clinicalOneSyncPayloadJson,
+  ClinicalOneSyncTrigger,
+  parseClinicalOneSyncJobPayload,
+} from '../clinical-one/clinical-one-sync.types';
+import { ClinicalOneMode } from '../clinical-one/clinical-one.types';
 import { JobListQueryDto } from './job-query.dto';
 
 const TERMINAL_JOB_STATUSES = new Set<JobStatus>([
@@ -53,6 +68,7 @@ export class JobQueueService {
               failedRows: true,
             },
           },
+          c1SyncRun: true,
         },
       }),
     ]);
@@ -85,6 +101,7 @@ export class JobQueueService {
             },
           },
         },
+        c1SyncRun: true,
       },
     });
     if (!job) throw new NotFoundException('Background job not found');
@@ -126,6 +143,97 @@ export class JobQueueService {
             entityType: 'BackgroundJob',
             entityId: job.id,
             afterJson: { stageKey, asOf: options.asOf.toISOString() },
+          },
+        });
+      }
+      return job;
+    });
+  }
+
+  enqueueClinicalOneSync(options: {
+    requestedBy?: RequestUser | null;
+    studyId: string;
+    mode: ClinicalOneMode;
+    windowStart: Date;
+    windowEnd: Date;
+    mappingVersion?: string;
+    execution?: ClinicalOneSyncExecution;
+    trigger?: ClinicalOneSyncTrigger;
+    source?: ClinicalOneSyncSource;
+  }) {
+    const source = options.source ?? ClinicalOneSyncSource.FIXTURE;
+    if (
+      source === ClinicalOneSyncSource.API &&
+      !isClinicalOneApiSyncEnabled()
+    ) {
+      throw new BadRequestException(
+        'Clinical One API sync source is not enabled',
+      );
+    }
+    if (
+      source === ClinicalOneSyncSource.FIXTURE &&
+      process.env.NODE_ENV === 'production'
+    ) {
+      throw new BadRequestException('Clinical One fixture sync is disabled in production');
+    }
+    const payload = parseClinicalOneSyncJobPayload({
+      studyId: options.studyId,
+      mode: options.mode,
+      source,
+      execution: options.execution ?? ClinicalOneSyncExecution.INCREMENTAL,
+      trigger: options.trigger ?? 'MANUAL',
+      mappingVersion: options.mappingVersion ?? 'fixture-v1',
+      windowStart: options.windowStart.toISOString(),
+      windowEnd: options.windowEnd.toISOString(),
+    });
+    const dedupeKey = `c1:${payload.execution}:${payload.source}:${payload.studyId}:${payload.mode}:${payload.windowStart}:${payload.windowEnd}:${payload.mappingVersion}`;
+
+    return this.prisma.$transaction(async (transaction) => {
+      const job = await transaction.backgroundJob.upsert({
+        where: { dedupeKey },
+        update: {},
+        create: {
+          type: BackgroundJobType.C1_INCREMENTAL_SYNC,
+          status: JobStatus.PENDING,
+          maxAttempts: getJobMaxAttempts(),
+          requestedById: options.requestedBy?.id ?? null,
+          dedupeKey,
+          payloadJson: clinicalOneSyncPayloadJson(payload),
+        },
+      });
+      await transaction.clinicalOneSyncRun.upsert({
+        where: { jobId: job.id },
+        update: {},
+        create: {
+          jobId: job.id,
+          studyId: payload.studyId,
+          mode: payload.mode,
+          source: payload.source,
+          execution: payload.execution,
+          trigger: payload.trigger,
+          mappingVersion: payload.mappingVersion,
+          status: job.status,
+          windowStart: new Date(payload.windowStart),
+          windowEnd: new Date(payload.windowEnd),
+        },
+      });
+      if (options.requestedBy) {
+        await transaction.auditLog.create({
+          data: {
+            actorUserId: options.requestedBy.id,
+            action: 'C1_SYNC_ENQUEUE',
+            entityType: 'BackgroundJob',
+            entityId: job.id,
+            afterJson: {
+              source: payload.source,
+              execution: payload.execution,
+              studyId: payload.studyId,
+              mode: payload.mode,
+              trigger: payload.trigger,
+              mappingVersion: payload.mappingVersion,
+              windowStart: payload.windowStart,
+              windowEnd: payload.windowEnd,
+            },
           },
         });
       }
@@ -267,6 +375,14 @@ export class JobQueueService {
         where: { jobId },
         data: { status, finishedAt: now },
       });
+      await transaction.clinicalOneSyncRun.updateMany({
+        where: { jobId },
+        data: {
+          status,
+          finishedAt: now,
+          lastErrorCode: status === JobStatus.FAILED ? 'JOB_COMPLETION_FAILED' : null,
+        },
+      });
       return job;
     });
   }
@@ -323,6 +439,24 @@ export class JobQueueService {
           finishedAt: shouldRetry ? null : now,
         },
       });
+      const c1Run = await transaction.clinicalOneSyncRun.findUnique({
+        where: { jobId },
+        select: { id: true, lastErrorCode: true },
+      });
+      if (c1Run) {
+        await transaction.clinicalOneSyncRun.update({
+          where: { id: c1Run.id },
+          data: {
+            status: JobStatus.FAILED,
+            finishedAt: now,
+            lastErrorCode: c1Run.lastErrorCode ?? 'WORKER_ATTEMPT_FAILED',
+          },
+        });
+      }
+      await transaction.clinicalOneSyncCursor.updateMany({
+        where: { leaseJobId: jobId },
+        data: { leaseJobId: null, leaseExpiresAt: null },
+      });
       return job;
     });
   }
@@ -352,6 +486,7 @@ export class JobQueueService {
     return this.prisma.$transaction(async (transaction) => {
       const current = await transaction.backgroundJob.findUnique({ where: { id } });
       if (!current) throw new NotFoundException('Background job not found');
+      this.assertRetryPermission(current.type, user);
       if (
         current.status !== JobStatus.FAILED &&
         current.status !== JobStatus.CANCELLED
@@ -377,6 +512,18 @@ export class JobQueueService {
       await transaction.importBatch.updateMany({
         where: { jobId: id },
         data: { status: JobStatus.PENDING, finishedAt: null },
+      });
+      await transaction.clinicalOneSyncRun.updateMany({
+        where: { jobId: id },
+        data: {
+          status: JobStatus.PENDING,
+          finishedAt: null,
+          lastErrorCode: null,
+        },
+      });
+      await transaction.clinicalOneSyncCursor.updateMany({
+        where: { leaseJobId: id },
+        data: { leaseJobId: null, leaseExpiresAt: null },
       });
       await transaction.auditLog.create({
         data: {
@@ -435,6 +582,18 @@ export class JobQueueService {
           finishedAt: retry ? null : now,
         },
       });
+      await transaction.clinicalOneSyncRun.updateMany({
+        where: { jobId: job.id },
+        data: {
+          status: JobStatus.FAILED,
+          finishedAt: now,
+          lastErrorCode: 'WORKER_LEASE_EXPIRED',
+        },
+      });
+      await transaction.clinicalOneSyncCursor.updateMany({
+        where: { leaseJobId: job.id },
+        data: { leaseJobId: null, leaseExpiresAt: null },
+      });
       return true;
     });
   }
@@ -442,5 +601,18 @@ export class JobQueueService {
   private errorMessage(error: unknown): string {
     const message = error instanceof Error ? error.message : String(error);
     return (message || 'Unknown background job error').slice(0, 4000);
+  }
+
+  private assertRetryPermission(type: BackgroundJobType, user: RequestUser): void {
+    const requiredPermission =
+      type === BackgroundJobType.C1_INCREMENTAL_SYNC
+        ? Permission.SYNC_MANAGE
+        : type === BackgroundJobType.RECALCULATE_STATUS
+          ? Permission.STATUS_MANAGE
+          : Permission.IMPORT_MANAGE;
+    const granted = ROLE_PERMISSIONS[user.role] ?? [];
+    if (!granted.includes(requiredPermission)) {
+      throw new ForbiddenException('Insufficient permission to retry this job type');
+    }
   }
 }

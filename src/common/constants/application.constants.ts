@@ -1,1 +1,1 @@
-export const APPLICATION_VERSION = '2.1.0-sprint2-ui-batch1';
+export const APPLICATION_VERSION = '2.2.0-clinical-one-control-plane';

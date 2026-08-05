@@ -1,48 +1,539 @@
-import { Injectable, NotImplementedException } from '@nestjs/common';
-import { JobStatus } from '@prisma/client';
-import { PrismaService } from '../prisma.service';
-import { SubjectsService } from './subjects.service';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import {
+  BackgroundJobType,
+  ClinicalOneSyncConfiguration,
+  ClinicalOneSyncExecution,
+  ClinicalOneSyncSource,
+  JobStatus,
+  Prisma,
+} from '@prisma/client';
+import { isClinicalOneApiSyncEnabled } from '../common/config/clinical-one-api-source.config';
+import { getClinicalOneControlPlaneDefaults } from '../common/config/clinical-one-sync.config';
+import {
+  ClinicalOneSyncRunQueryDto,
+  TriggerClinicalOneSyncDto,
+  UpdateClinicalOneScheduleDto,
+} from '../common/dto/sync.dto';
 import { RequestUser } from '../common/types/request-user.type';
+import { ClinicalOneMappingProvider } from '../clinical-one/clinical-one-mapping.provider';
+import { loadClinicalOneConfig } from '../clinical-one/clinical-one.config';
+import { ClinicalOneMode } from '../clinical-one/clinical-one.types';
+import { JobQueueService } from '../jobs/jobs.service';
+import { PrismaService } from '../prisma.service';
+
+const ACTIVE_JOB_STATUSES: JobStatus[] = [
+  JobStatus.PENDING,
+  JobStatus.RUNNING,
+  JobStatus.RETRY_WAIT,
+];
+
+export interface ClinicalOneSyncReadiness {
+  runnable: boolean;
+  apiGateEnabled: boolean;
+  clientConfigurationReady: boolean;
+  mappingStatus: string | null;
+  activationBlockers: string[];
+  reasons: string[];
+}
 
 @Injectable()
 export class SyncService {
-  constructor(private readonly prisma: PrismaService, private readonly subjectsService: SubjectsService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly jobs: JobQueueService,
+    private readonly mappingProvider: ClinicalOneMappingProvider,
+  ) {}
 
-  async refresh(user: RequestUser, body: any) {
-    const mockEnabled =
-      process.env.NODE_ENV !== 'production' &&
-      process.env.MOCK_C1_SYNC?.trim().toLowerCase() === 'true';
-    if (!mockEnabled) {
-      throw new NotImplementedException(
-        'Clinical One automatic sync is not enabled. Use the approved CSV import path.',
+  async status(now = new Date()) {
+    const configuration = await this.ensureConfiguration(now);
+    const [readiness, cursor, activeRun, latestRun, latestSuccessfulRun] =
+      await Promise.all([
+        this.readiness(configuration),
+        this.prisma.clinicalOneSyncCursor.findUnique({
+          where: {
+            studyId_mode: {
+              studyId: configuration.studyId,
+              mode: configuration.mode,
+            },
+          },
+        }),
+        this.prisma.clinicalOneSyncRun.findFirst({
+          where: {
+            studyId: configuration.studyId,
+            mode: configuration.mode,
+            job: { status: { in: ACTIVE_JOB_STATUSES } },
+          },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          include: { job: { select: this.jobSummarySelect() } },
+        }),
+        this.prisma.clinicalOneSyncRun.findFirst({
+          where: {
+            studyId: configuration.studyId,
+            mode: configuration.mode,
+          },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          include: { job: { select: this.jobSummarySelect() } },
+        }),
+        this.prisma.clinicalOneSyncRun.findFirst({
+          where: {
+            studyId: configuration.studyId,
+            mode: configuration.mode,
+            status: JobStatus.SUCCESS,
+          },
+          orderBy: [{ finishedAt: 'desc' }, { id: 'desc' }],
+          include: { job: { select: this.jobSummarySelect() } },
+        }),
+      ]);
+
+    return {
+      configuration: this.configurationResponse(configuration),
+      readiness,
+      cursor: cursor
+        ? {
+            lastSuccessfulWindowEnd: cursor.lastSuccessfulWindowEnd,
+            lastSuccessfulRunId: cursor.lastSuccessfulRunId,
+            leaseActive:
+              cursor.leaseExpiresAt !== null && cursor.leaseExpiresAt > now,
+            leaseExpiresAt: cursor.leaseExpiresAt,
+          }
+        : null,
+      activeRun,
+      latestRun,
+      latestSuccessfulRun,
+    };
+  }
+
+  async runs(query: ClinicalOneSyncRunQueryDto) {
+    const configuration = await this.ensureConfiguration();
+    const where: Prisma.ClinicalOneSyncRunWhereInput = {
+      studyId: configuration.studyId,
+      mode: configuration.mode,
+      ...(query.status ? { job: { status: query.status } } : {}),
+      ...(query.execution ? { execution: query.execution } : {}),
+      ...(query.source ? { source: query.source } : {}),
+      ...(query.trigger ? { trigger: query.trigger } : {}),
+    };
+    const [total, data] = await Promise.all([
+      this.prisma.clinicalOneSyncRun.count({ where }),
+      this.prisma.clinicalOneSyncRun.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: (query.page - 1) * query.pageSize,
+        take: query.pageSize,
+        include: { job: { select: this.jobSummarySelect() } },
+      }),
+    ]);
+    return {
+      data,
+      pagination: {
+        page: query.page,
+        pageSize: query.pageSize,
+        total,
+        totalPages: Math.ceil(total / query.pageSize),
+      },
+    };
+  }
+
+  async trigger(
+    user: RequestUser,
+    body: TriggerClinicalOneSyncDto,
+    now = new Date(),
+  ) {
+    const configuration = await this.ensureConfiguration(now);
+    const readiness = await this.readiness(configuration);
+    this.assertRunnable(readiness);
+    const job = await this.enqueue(
+      configuration,
+      body,
+      'MANUAL',
+      user,
+      now,
+      true,
+    );
+    return {
+      job,
+      run: await this.prisma.clinicalOneSyncRun.findUnique({
+        where: { jobId: job.id },
+      }),
+    };
+  }
+
+  async updateSchedule(
+    user: RequestUser,
+    body: UpdateClinicalOneScheduleDto,
+    now = new Date(),
+  ) {
+    const configuration = await this.ensureConfiguration(now);
+    if (body.enabled) {
+      this.assertRunnable(await this.readiness(configuration));
+    }
+    const updated = await this.prisma.$transaction(async (transaction) => {
+      const result = await transaction.clinicalOneSyncConfiguration.update({
+        where: { id: configuration.id },
+        data: {
+          scheduleEnabled: body.enabled,
+          intervalMinutes: body.intervalMinutes,
+          overlapSeconds: body.overlapSeconds,
+          initialLookbackMinutes: body.initialLookbackMinutes,
+          nextRunAt: body.enabled ? now : null,
+          lastScheduleErrorCode: null,
+          updatedById: user.id,
+        },
+      });
+      await transaction.auditLog.create({
+        data: {
+          actorUserId: user.id,
+          action: 'C1_SYNC_SCHEDULE_UPDATED',
+          entityType: 'ClinicalOneSyncConfiguration',
+          entityId: configuration.id,
+          beforeJson: this.scheduleAuditJson(configuration),
+          afterJson: this.scheduleAuditJson(result),
+        },
+      });
+      return result;
+    });
+    return {
+      configuration: this.configurationResponse(updated),
+      readiness: await this.readiness(updated),
+    };
+  }
+
+  async enqueueDueScheduledSync(now = new Date()) {
+    const configuration = await this.ensureConfiguration(now);
+    if (
+      !configuration.scheduleEnabled ||
+      !configuration.nextRunAt ||
+      configuration.nextRunAt > now
+    ) {
+      return null;
+    }
+
+    const nextRunAt = new Date(
+      now.getTime() + configuration.intervalMinutes * 60_000,
+    );
+    const claimed = await this.prisma.clinicalOneSyncConfiguration.updateMany({
+      where: {
+        id: configuration.id,
+        scheduleEnabled: true,
+        nextRunAt: { lte: now },
+      },
+      data: {
+        lastScheduledAt: now,
+        nextRunAt,
+        lastScheduleErrorCode: null,
+      },
+    });
+    if (claimed.count !== 1) return null;
+
+    try {
+      const readiness = await this.readiness(configuration);
+      if (!readiness.runnable) {
+        await this.recordScheduleResult(
+          configuration.id,
+          null,
+          readiness.reasons[0] ?? 'SYNC_NOT_READY',
+        );
+        return null;
+      }
+      const job = await this.enqueue(
+        configuration,
+        { execution: ClinicalOneSyncExecution.INCREMENTAL },
+        'SCHEDULED',
+        null,
+        now,
+        false,
+      );
+      await this.recordScheduleResult(configuration.id, job.id, null);
+      return job;
+    } catch {
+      await this.recordScheduleResult(
+        configuration.id,
+        null,
+        'SCHEDULE_ENQUEUE_FAILED',
+      );
+      return null;
+    }
+  }
+
+  private async enqueue(
+    configuration: ClinicalOneSyncConfiguration,
+    body: Pick<TriggerClinicalOneSyncDto, 'execution' | 'windowStart' | 'windowEnd'>,
+    trigger: 'MANUAL' | 'SCHEDULED',
+    requestedBy: RequestUser | null,
+    now: Date,
+    rejectWhenActive: boolean,
+  ) {
+    const activeJob = await this.prisma.backgroundJob.findFirst({
+      where: {
+        type: BackgroundJobType.C1_INCREMENTAL_SYNC,
+        status: { in: ACTIVE_JOB_STATUSES },
+        c1SyncRun: {
+          is: {
+            studyId: configuration.studyId,
+            mode: configuration.mode,
+          },
+        },
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    });
+    if (activeJob) {
+      if (rejectWhenActive) {
+        throw new ConflictException(
+          'A Clinical One sync is already queued or running',
+        );
+      }
+      return activeJob;
+    }
+
+    const execution =
+      body.execution ?? ClinicalOneSyncExecution.INCREMENTAL;
+    let windowStart: Date;
+    let windowEnd: Date;
+    if (execution === ClinicalOneSyncExecution.REPROCESS) {
+      if (!body.windowStart || !body.windowEnd) {
+        throw new BadRequestException(
+          'Reprocess execution requires windowStart and windowEnd',
+        );
+      }
+      windowStart = new Date(body.windowStart);
+      windowEnd = new Date(body.windowEnd);
+      this.assertWindow(windowStart, windowEnd);
+    } else {
+      if (body.windowStart || body.windowEnd) {
+        throw new BadRequestException(
+          'Incremental execution uses the server cursor and does not accept a window',
+        );
+      }
+      windowEnd = new Date(Math.floor(now.getTime() / 1_000) * 1_000);
+      const cursor = await this.prisma.clinicalOneSyncCursor.findUnique({
+        where: {
+          studyId_mode: {
+            studyId: configuration.studyId,
+            mode: configuration.mode,
+          },
+        },
+        select: { lastSuccessfulWindowEnd: true },
+      });
+      const cursorStart = cursor?.lastSuccessfulWindowEnd;
+      windowStart =
+        cursorStart && cursorStart <= windowEnd
+          ? new Date(
+              cursorStart.getTime() - configuration.overlapSeconds * 1_000,
+            )
+          : new Date(
+              windowEnd.getTime() -
+                configuration.initialLookbackMinutes * 60_000,
+            );
+    }
+    this.assertMaximumWindow(windowStart, windowEnd);
+
+    return this.jobs.enqueueClinicalOneSync({
+      requestedBy,
+      studyId: configuration.studyId,
+      mode: configuration.mode as ClinicalOneMode,
+      source: configuration.source,
+      mappingVersion: configuration.mappingVersion,
+      execution,
+      trigger,
+      windowStart,
+      windowEnd,
+    });
+  }
+
+  private async ensureConfiguration(
+    now = new Date(),
+  ): Promise<ClinicalOneSyncConfiguration> {
+    const defaults = getClinicalOneControlPlaneDefaults();
+    return this.prisma.clinicalOneSyncConfiguration.upsert({
+      where: {
+        studyId_mode: { studyId: defaults.studyId, mode: defaults.mode },
+      },
+      update: {
+        source: defaults.source,
+        mappingVersion: defaults.mappingVersion,
+      },
+      create: {
+        studyId: defaults.studyId,
+        mode: defaults.mode,
+        source: defaults.source,
+        mappingVersion: defaults.mappingVersion,
+        scheduleEnabled: defaults.scheduleEnabled,
+        intervalMinutes: defaults.intervalMinutes,
+        overlapSeconds: defaults.overlapSeconds,
+        initialLookbackMinutes: defaults.initialLookbackMinutes,
+        nextRunAt: defaults.scheduleEnabled ? now : null,
+      },
+    });
+  }
+
+  private async readiness(
+    configuration: ClinicalOneSyncConfiguration,
+  ): Promise<ClinicalOneSyncReadiness> {
+    const reasons: string[] = [];
+    let apiGateEnabled = false;
+    let clientConfigurationReady = false;
+    let mappingStatus: string | null = null;
+    let activationBlockers: string[] = [];
+
+    if (configuration.source === ClinicalOneSyncSource.FIXTURE) {
+      if (process.env.NODE_ENV === 'production') {
+        reasons.push('FIXTURE_SOURCE_DISABLED');
+      } else {
+        clientConfigurationReady = true;
+        mappingStatus = 'FIXTURE';
+      }
+    } else {
+      try {
+        apiGateEnabled = isClinicalOneApiSyncEnabled();
+      } catch {
+        reasons.push('API_GATE_CONFIGURATION_INVALID');
+      }
+      if (!apiGateEnabled) reasons.push('API_SOURCE_NOT_ENABLED');
+      try {
+        const { mapping } = await this.mappingProvider.get(
+          configuration.mappingVersion,
+        );
+        mappingStatus = mapping.status;
+        activationBlockers = [...mapping.activationBlockers];
+        if (mapping.status !== 'PUBLISHED') {
+          reasons.push('MAPPING_NOT_PUBLISHED');
+        }
+        if (mapping.activationBlockers.length > 0) {
+          reasons.push('MAPPING_ACTIVATION_BLOCKED');
+        }
+        if (mapping.studyId !== configuration.studyId) {
+          reasons.push('MAPPING_STUDY_MISMATCH');
+        }
+        if (mapping.mode !== configuration.mode) {
+          reasons.push('MAPPING_MODE_MISMATCH');
+        }
+      } catch {
+        reasons.push('MAPPING_NOT_REGISTERED');
+      }
+
+      if (apiGateEnabled && reasons.length === 0) {
+        try {
+          const client = loadClinicalOneConfig();
+          if (
+            client.studyId !== configuration.studyId ||
+            client.mode !== configuration.mode
+          ) {
+            reasons.push('CLIENT_CONTEXT_MISMATCH');
+          } else {
+            clientConfigurationReady = true;
+          }
+        } catch {
+          reasons.push('CLIENT_CONFIGURATION_INVALID');
+        }
+      }
+    }
+
+    return {
+      runnable: reasons.length === 0,
+      apiGateEnabled,
+      clientConfigurationReady,
+      mappingStatus,
+      activationBlockers,
+      reasons: [...new Set(reasons)],
+    };
+  }
+
+  private assertRunnable(readiness: ClinicalOneSyncReadiness) {
+    if (!readiness.runnable) {
+      throw new ServiceUnavailableException(
+        `Clinical One sync is not ready (${readiness.reasons.join(', ')})`,
       );
     }
-    const job = await this.prisma.syncJob.create({
-      data: { mode: body?.mode ?? 'mock', status: JobStatus.RUNNING, triggeredById: user.id, message: 'Mock C1 sync started' },
-    });
+  }
 
-    const mockRows = [
-      { subjectNumber: 'Z08-0001', site: "Z08 - Women and Children's Hospital Adelaide Site", registrationDate: '2026-03-20', 'NCC Comments': 'Mock C1 sync comment 1' },
-      { subjectNumber: 'Z08-0002', site: "Z08 - Women and Children's Hospital Adelaide Site", registrationDate: '2026-03-21', 'NCC Comments': 'Mock C1 sync comment 2' },
-      { subjectNumber: 'Z08-0003', site: "Z08 - Women and Children's Hospital Adelaide Site", registrationDate: '2026-03-22', 'NCC Comments': 'Mock C1 sync comment 3' },
-    ];
-
-    for (const row of mockRows) {
-      await this.subjectsService.upsertSubjectFromImport(row, user.id, undefined);
+  private assertWindow(windowStart: Date, windowEnd: Date) {
+    if (
+      Number.isNaN(windowStart.getTime()) ||
+      Number.isNaN(windowEnd.getTime()) ||
+      windowStart >= windowEnd
+    ) {
+      throw new BadRequestException(
+        'windowStart must be earlier than windowEnd',
+      );
     }
+  }
 
-    await this.prisma.syncLog.create({ data: { syncJobId: job.id, level: 'INFO', message: 'Mock sync imported 3 subjects' } });
-    return this.prisma.syncJob.update({
-      where: { id: job.id },
-      data: { status: JobStatus.SUCCESS, totalEvents: mockRows.length, finishedAt: new Date(), message: 'Mock C1 sync complete' },
+  private assertMaximumWindow(windowStart: Date, windowEnd: Date) {
+    this.assertWindow(windowStart, windowEnd);
+    const maximumMinutes =
+      getClinicalOneControlPlaneDefaults().maximumWindowMinutes;
+    if (windowEnd.getTime() - windowStart.getTime() > maximumMinutes * 60_000) {
+      throw new BadRequestException(
+        `Clinical One sync window cannot exceed ${maximumMinutes} minutes`,
+      );
+    }
+  }
+
+  private recordScheduleResult(
+    configurationId: string,
+    jobId: string | null,
+    errorCode: string | null,
+  ) {
+    return this.prisma.clinicalOneSyncConfiguration.update({
+      where: { id: configurationId },
+      data: {
+        lastEnqueuedJobId: jobId,
+        lastScheduleErrorCode: errorCode,
+      },
     });
   }
 
-  jobs() {
-    return this.prisma.syncJob.findMany({ orderBy: { startedAt: 'desc' }, take: 50 });
+  private configurationResponse(configuration: ClinicalOneSyncConfiguration) {
+    return {
+      studyId: configuration.studyId,
+      mode: configuration.mode,
+      source: configuration.source,
+      mappingVersion: configuration.mappingVersion,
+      schedule: {
+        enabled: configuration.scheduleEnabled,
+        intervalMinutes: configuration.intervalMinutes,
+        overlapSeconds: configuration.overlapSeconds,
+        initialLookbackMinutes: configuration.initialLookbackMinutes,
+        nextRunAt: configuration.nextRunAt,
+        lastScheduledAt: configuration.lastScheduledAt,
+        lastEnqueuedJobId: configuration.lastEnqueuedJobId,
+        lastErrorCode: configuration.lastScheduleErrorCode,
+      },
+      updatedAt: configuration.updatedAt,
+    };
   }
 
-  logs() {
-    return this.prisma.syncLog.findMany({ orderBy: { createdAt: 'desc' }, take: 100 });
+  private scheduleAuditJson(
+    configuration: ClinicalOneSyncConfiguration,
+  ): Prisma.InputJsonObject {
+    return {
+      enabled: configuration.scheduleEnabled,
+      intervalMinutes: configuration.intervalMinutes,
+      overlapSeconds: configuration.overlapSeconds,
+      initialLookbackMinutes: configuration.initialLookbackMinutes,
+      nextRunAt: configuration.nextRunAt?.toISOString() ?? null,
+    };
+  }
+
+  private jobSummarySelect() {
+    return {
+      id: true,
+      status: true,
+      progressTotal: true,
+      progressProcessed: true,
+      progressFailed: true,
+      attemptCount: true,
+      maxAttempts: true,
+      createdAt: true,
+      startedAt: true,
+      finishedAt: true,
+      heartbeatAt: true,
+      lastError: true,
+    } satisfies Prisma.BackgroundJobSelect;
   }
 }
