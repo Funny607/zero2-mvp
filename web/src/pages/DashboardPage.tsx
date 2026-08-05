@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, RefreshCw } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { apiRequest } from '../api/client';
 import type { AnalyticsSummary, DashboardSummary } from '../api/types';
 import {

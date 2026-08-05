@@ -8,8 +8,12 @@ import {
   IsIn,
   IsOptional,
   IsString,
+  Matches,
+  Max,
   MaxLength,
+  Min,
   ValidateNested,
+  IsInt,
 } from 'class-validator';
 
 export class SubjectListQueryDto {
@@ -25,6 +29,12 @@ export class SubjectListQueryDto {
   @IsOptional() overallStatus?: unknown;
   @IsOptional() status?: unknown;
   @IsOptional() trafficLight?: unknown;
+  @IsOptional() assignmentState?: unknown;
+  @IsOptional() centralReviewStatus?: unknown;
+  @IsOptional() registrationDateFrom?: unknown;
+  @IsOptional() registrationDateTo?: unknown;
+  @IsOptional() dueDateFrom?: unknown;
+  @IsOptional() dueDateTo?: unknown;
   @IsOptional() sort?: unknown;
   @IsOptional() sortBy?: unknown;
   @IsOptional() sortOrder?: unknown;
@@ -57,12 +67,62 @@ export class CreateFieldOverrideDto {
   fieldKey!: 'central_review_due_date';
 
   @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'value must be a calendar date in YYYY-MM-DD format',
+  })
   @MaxLength(100)
   value!: string;
 
   @IsString()
   @MaxLength(2000)
   reason!: string;
+}
+
+export class DeactivateFieldOverrideDto {
+  @IsString()
+  @MaxLength(2000)
+  reason!: string;
+}
+
+export class FieldOverrideHistoryQueryDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100_000)
+  page = 1;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  pageSize = 25;
+
+  @IsOptional()
+  @IsIn(['all', 'active', 'inactive'])
+  status: 'all' | 'active' | 'inactive' = 'all';
+}
+
+export class SubjectHistoryQueryDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100_000)
+  page = 1;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  pageSize = 25;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^[A-Z][A-Z0-9_]{0,99}$/)
+  action?: string;
 }
 
 export class SetSubjectHiddenDto {

@@ -68,6 +68,14 @@ if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
 if (-not (Test-Path -LiteralPath $EnvPath -PathType Leaf)) {
   throw "Missing .env. Copy .env.example to .env and replace JWT_SECRET first."
 }
+$envContent = Get-Content -LiteralPath $EnvPath -Raw
+if ($envContent -match `
+    "JWT_SECRET=replace-this-with-a-random-secret-of-at-least-32-characters") {
+  throw "The rejected example JWT_SECRET is still present in .env"
+}
+if ($envContent -match "POSTGRES_PASSWORD=replace-with-a-random-database-password") {
+  throw "The example PostgreSQL password is still present in .env"
+}
 
 Push-Location $ProjectRoot
 $oldBaseUrl = $env:ZERO2_E2E_BASE_URL
@@ -89,6 +97,8 @@ try {
   & docker @Compose @up
   Assert-ExitCode "docker compose up"
   Wait-Healthy
+  & docker @Compose exec -T api npm run db:verify
+  Assert-ExitCode "Database migration and seed verification"
 
   Write-Host "[3/4] Running fixture-to-dashboard acceptance checks"
   $env:ZERO2_E2E_BASE_URL = $EffectiveBaseUrl

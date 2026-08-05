@@ -2,6 +2,8 @@ node_modules
 dist
 .git
 .gitignore
+.github
+docs
 .env
 .env.*
 !.env.example
@@ -17,9 +19,13 @@ stress-output
 data
 .pytest_cache
 zero2_extended_test_pack/.pytest_cache
+zero2_extended_test_pack
+scripts/*
+!scripts/verify-database.mjs
 Subject Data*.csv
 Subject Data*.xlsx
-tgt_visit_form_question.csv
+studydesign*.json
+tgt_visit_form_question*.csv
 clinical-one-export*
 c1-export*
 real-data

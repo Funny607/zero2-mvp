@@ -25,6 +25,9 @@ export class ExportController {
 
   @Get('subjects')
   @Header('Content-Type', 'text/csv; charset=utf-8')
+  @Header('Content-Disposition', 'attachment; filename="zero2-subjects.csv"')
+  @Header('Cache-Control', 'no-store')
+  @Header('Pragma', 'no-cache')
   async subjects(@Query() query: SubjectListQueryDto) {
     const rows = await this.subjectsService.listForExport(query);
     const headers = [

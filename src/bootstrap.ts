@@ -9,6 +9,7 @@ import { getCorsOrigins } from './common/config/security.config';
 import { APPLICATION_VERSION } from './common/constants/application.constants';
 import { HttpProblemDetailsFilter } from './common/filters/http-problem-details.filter';
 import { requestIdMiddleware } from './common/middleware/request-id.middleware';
+import { securityResponseMiddleware } from './common/middleware/security-response.middleware';
 
 export type ApplicationOptions = {
   enableApiDocs?: boolean;
@@ -25,6 +26,7 @@ export function configureApplication(
   options: ApplicationOptions = {},
 ) {
   app.use(requestIdMiddleware);
+  app.use(securityResponseMiddleware);
   app.setGlobalPrefix('api');
   app.enableVersioning({
     type: VersioningType.URI,

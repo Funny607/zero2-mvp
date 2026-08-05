@@ -27,6 +27,7 @@ COPY --chown=node:node --from=builder /app/node_modules ./node_modules
 COPY --chown=node:node --from=builder /app/dist ./dist
 COPY --chown=node:node --from=builder /app/prisma ./prisma
 COPY --chown=node:node --from=builder /app/config ./config
+COPY --chown=node:node --from=builder /app/scripts/verify-database.mjs ./scripts/verify-database.mjs
 COPY --chown=node:node --from=builder /app/package.json ./
 COPY --chown=node:node --from=builder /app/package-lock.json ./
 COPY --chown=node:node --from=builder /app/.npmrc ./

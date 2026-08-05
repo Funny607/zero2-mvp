@@ -25,8 +25,9 @@ export class JwtAuthGuard implements CanActivate {
       throw new UnauthorizedException('Missing bearer token');
     }
 
-    const [scheme, token] = authHeader.trim().split(/\s+/);
-    if (scheme?.toLowerCase() !== 'bearer' || !token) {
+    const parts = authHeader.trim().split(/\s+/);
+    const [scheme, token] = parts;
+    if (parts.length !== 2 || scheme?.toLowerCase() !== 'bearer' || !token) {
       throw new UnauthorizedException('Invalid authorization header');
     }
 

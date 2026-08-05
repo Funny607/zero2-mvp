@@ -2,6 +2,7 @@ import { OverallStatus, TrafficLight } from '@prisma/client';
 import {
   aggregateStage1Rows,
   calculateStage1Status,
+  deriveStage1DueDate,
   reduceToActiveC1Rows,
   STAGE1_FIELD_DEFINITIONS,
 } from './stage1-monitoring';
@@ -206,6 +207,12 @@ describe('Stage 1 C1 aggregation', () => {
 });
 
 describe('Stage 1 status calculation', () => {
+  it('derives the due date by UTC calendar days, including leap-day boundaries', () => {
+    expect(
+      deriveStage1DueDate(new Date('2028-02-20T00:00:00.000Z'))?.toISOString(),
+    ).toBe('2028-03-05T00:00:00.000Z');
+  });
+
   it('uses missing and pending states before the due date', () => {
     const result = calculateStage1Status({
       registrationDate: new Date('2026-03-20T00:00:00.000Z'),

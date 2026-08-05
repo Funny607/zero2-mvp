@@ -37,4 +37,54 @@ describe('subject list query parsing', () => {
       BadRequestException,
     );
   });
+
+  it('rejects malformed or out-of-range pagination instead of silently clamping it', () => {
+    expect(() => parseSubjectListQuery({ page: 'abc' })).toThrow(BadRequestException);
+    expect(() => parseSubjectListQuery({ page: 0 })).toThrow(BadRequestException);
+    expect(() => parseSubjectListQuery({ pageSize: 101 })).toThrow(BadRequestException);
+    expect(() => parseSubjectListQuery({ pageSize: 1.5 })).toThrow(BadRequestException);
+  });
+
+  it('builds the Central Review work-queue filters and due-date sort', () => {
+    const parsed = parseSubjectListQuery({
+      assignmentState: 'unassigned',
+      centralReviewStatus: ['Pending', 'Sent'],
+      registrationDateFrom: '2026-07-01',
+      registrationDateTo: '2026-07-31',
+      dueDateFrom: '2026-07-15',
+      dueDateTo: '2026-08-15',
+      sort: 'centralReviewDueDate:asc',
+    });
+
+    expect(parsed.where.registrationDate).toEqual({
+      gte: new Date('2026-07-01T00:00:00.000Z'),
+      lt: new Date('2026-08-01T00:00:00.000Z'),
+    });
+    expect(parsed.where.stage1DueDate).toEqual({
+      gte: new Date('2026-07-15T00:00:00.000Z'),
+      lt: new Date('2026-08-16T00:00:00.000Z'),
+    });
+    expect(parsed.where.AND).toEqual(
+      expect.arrayContaining([
+        { manualValues: { none: { field: { key: 'nsc' } } } },
+        expect.objectContaining({ monitoringValues: expect.any(Object) }),
+      ]),
+    );
+    expect(parsed.orderBy).toEqual([
+      { stage1DueDate: 'asc' },
+      { subjectNumber: 'asc' },
+    ]);
+  });
+
+  it('rejects invalid work-queue states and reversed calendar ranges', () => {
+    expect(() =>
+      parseSubjectListQuery({ assignmentState: 'somebody' }),
+    ).toThrow(BadRequestException);
+    expect(() =>
+      parseSubjectListQuery({ dueDateFrom: '2026-08-16', dueDateTo: '2026-08-15' }),
+    ).toThrow(BadRequestException);
+    expect(() =>
+      parseSubjectListQuery({ registrationDateFrom: '15/08/2026' }),
+    ).toThrow(BadRequestException);
+  });
 });

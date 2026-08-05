@@ -1,6 +1,6 @@
 # Clinical One synchronization control plane
 
-Release: `2.2.0-clinical-one-control-plane`
+Release: `2.5.0-stage1-backend`
 
 Status: implemented with a synthetic fixture acceptance path. The real API
 source remains disabled and the checked-in ZERO2 Stage 1 mapping remains
@@ -10,8 +10,8 @@ source remains disabled and the checked-in ZERO2 Stage 1 mapping remains
 
 The worker path is now operable end to end:
 
-1. an authorised administrator queues an incremental run, supplies an explicit
-   reprocess window, or enables the persistent automatic schedule;
+1. an authorised administrator or NCC monitor queues an incremental/reprocess
+   run; only an administrator can change the persistent automatic schedule;
 2. the request creates a durable `C1_INCREMENTAL_SYNC` background job and
    `ClinicalOneSyncRun`;
 3. the existing worker lease and retry system claims the job;
@@ -29,8 +29,10 @@ snapshot and projection rules remain those documented in
 
 ## API
 
-All routes require `sync:manage` and are available under both `/api` and
-`/api/v1`:
+Read routes require `sync:read`, manual runs require `sync:trigger`, and
+schedule changes require `sync:manage`. Administrators have all three;
+NCC monitors have read and trigger permissions. Routes are available under
+both `/api` and `/api/v1`:
 
 | Method | Route | Purpose |
 | --- | --- | --- |

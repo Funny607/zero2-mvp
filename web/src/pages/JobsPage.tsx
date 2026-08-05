@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarClock, RefreshCw, RotateCcw } from 'lucide-react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router';
 import { apiRequest, queryString } from '../api/client';
 import type { BackgroundJob, JobStatus, Pagination } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';

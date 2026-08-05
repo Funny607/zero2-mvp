@@ -22,6 +22,28 @@ function Assert-True {
   if (-not $Condition) { throw $Message }
 }
 
+function Test-HeaderContains {
+  param(
+    $Response,
+    [string]$Name,
+    [string]$ExpectedValue
+  )
+
+  # PowerShell 7.6 exposes HTTP response-header values as Object[] even when
+  # the server sent one value. Normalize both scalar and multi-value headers
+  # into comma-delimited tokens before comparing them.
+  $headerValues = $Response.Headers[$Name]
+  if ($null -eq $headerValues) { return $false }
+  foreach ($value in $headerValues) {
+    foreach ($token in ([string]$value).Split(',')) {
+      if ($token.Trim().Equals($ExpectedValue, [StringComparison]::OrdinalIgnoreCase)) {
+        return $true
+      }
+    }
+  }
+  return $false
+}
+
 function Wait-SystemReady {
   $deadline = [DateTimeOffset]::UtcNow.AddSeconds($TimeoutSeconds)
   do {
@@ -36,7 +58,7 @@ function Wait-SystemReady {
   throw "ZERO2 system health did not become operational within $TimeoutSeconds seconds"
 }
 
-Write-Host "[1/9] Checking API, database, storage, and worker health"
+Write-Host "[1/11] Checking API, database, storage, and worker health"
 $live = Invoke-RestMethod -Method Get -Uri "$ApiBase/health/live"
 Assert-True ($live.status -eq "ok") "Liveness contract failed"
 $ready = Invoke-RestMethod -Method Get -Uri "$ApiBase/health/ready"
@@ -47,7 +69,7 @@ $system = Wait-SystemReady
 Assert-True ($system.worker -eq "reachable") "Worker heartbeat is not reachable"
 Assert-True ([int]$system.activeWorkers -ge 1) "No active worker was reported"
 
-Write-Host "[2/9] Authenticating without printing the JWT"
+Write-Host "[2/11] Authenticating without printing the JWT"
 $login = Invoke-RestMethod `
   -Method Post `
   -Uri "$ApiBase/auth/login" `
@@ -61,8 +83,9 @@ Assert-True ($me.user.role -eq "ADMIN") "Smoke test requires an ADMIN account"
 Assert-True ($me.user.permissions -contains "subject:read") "Effective subject permission is missing"
 Assert-True ($me.user.permissions -contains "import:manage") "Effective import permission is missing"
 Assert-True ($me.user.permissions -contains "audit:read") "Effective audit permission is missing"
+Assert-True ($me.user.permissions -contains "subject:history:read") "Subject-history permission is missing"
 
-Write-Host "[3/9] Checking dashboard and seeded configuration"
+Write-Host "[3/11] Checking dashboard and seeded configuration"
 $dashboard = Invoke-RestMethod -Method Get -Uri "$ApiBase/dashboard/summary" -Headers $headers
 Assert-True ($null -ne $dashboard.totalSubjects) "Dashboard summary is missing totalSubjects"
 $configuration = Invoke-RestMethod `
@@ -72,7 +95,7 @@ $configuration = Invoke-RestMethod `
 Assert-True ($configuration.profile.key -eq "subject-dashboard") "Default configuration was not seeded"
 Assert-True ($configuration.filters.Count -gt 0) "Default configuration contains no filters"
 
-Write-Host "[4/9] Submitting an asynchronous persisted-file import"
+Write-Host "[4/11] Submitting an asynchronous persisted-file import"
 $upload = Invoke-RestMethod `
   -Method Post `
   -Uri "$ApiBase/import/baseline" `
@@ -83,7 +106,7 @@ Assert-True ($upload.mode -eq "ASYNC") "Import did not use the asynchronous cont
 Assert-True (-not [string]::IsNullOrWhiteSpace($upload.id)) "Import returned no batch ID"
 Assert-True (-not [string]::IsNullOrWhiteSpace($upload.jobId)) "Import returned no job ID"
 
-Write-Host "[5/9] Waiting for the worker to complete the queued import"
+Write-Host "[5/11] Waiting for the worker to complete the queued import"
 $terminal = @("SUCCESS", "PARTIAL_SUCCESS", "FAILED", "CANCELLED")
 $deadline = [DateTimeOffset]::UtcNow.AddSeconds($TimeoutSeconds)
 do {
@@ -97,7 +120,7 @@ Assert-True ($terminal -contains $batch.status) "Import did not finish within $T
 Assert-True ($batch.status -in @("SUCCESS", "PARTIAL_SUCCESS")) "Import failed with status $($batch.status)"
 Assert-True ([int]$batch.failedRows -eq 0) "Smoke-test import contains failed rows"
 
-Write-Host "[6/9] Verifying the durable job and attempt record"
+Write-Host "[6/11] Verifying the durable job and attempt record"
 $job = Invoke-RestMethod `
   -Method Get `
   -Uri "$ApiBase/jobs/$($upload.jobId)" `
@@ -106,7 +129,7 @@ Assert-True ($job.status -eq $batch.status) "Job and import-batch statuses diver
 Assert-True ([int]$job.attemptCount -ge 1) "Worker attempt was not recorded"
 Assert-True ($job.attempts.Count -ge 1) "Job attempt history is empty"
 
-Write-Host "[7/9] Verifying Stage 1 and Stage 2 read models"
+Write-Host "[7/11] Verifying Stage 1 and Stage 2 read models"
 $subjects = Invoke-RestMethod `
   -Method Get `
   -Uri "$ApiBase/subjects?page=1&pageSize=5&search=Z08-SAMPLE-001&showHidden=true" `
@@ -118,6 +141,15 @@ $stage1 = Invoke-RestMethod `
   -Uri "$ApiBase/subjects/$subjectId/stages/stage1" `
   -Headers $headers
 Assert-True ($stage1.stage.stageKey -eq "stage1") "Stage 1 projection is unavailable"
+$stage1Definition = Invoke-RestMethod `
+  -Method Get `
+  -Uri "$ApiBase/subjects/stage-definitions/stage1" `
+  -Headers $headers
+Assert-True ($stage1Definition.ruleVersion -eq "stage1-v1") "Stage 1 rule version is unavailable"
+Assert-True ($stage1Definition.approvalStatus -eq "PROVISIONAL") "Stage 1 approval boundary is missing"
+Assert-True ([int]$stage1Definition.dueDateRule.offsetCalendarDays -eq 14) "Stage 1 due-date rule changed"
+$priority = @($stage1Definition.statusPriority) -join ","
+Assert-True ($priority -eq "OVERDUE,MISSING,PENDING,COMPLETE,NOT_APPLICABLE") "Stage 1 status priority changed"
 $stage2 = Invoke-RestMethod `
   -Method Get `
   -Uri "$ApiBase/subjects/$subjectId/reports" `
@@ -125,19 +157,86 @@ $stage2 = Invoke-RestMethod `
 Assert-True ($stage2.clinicalFieldsReadOnly -eq $true) "Stage 2 clinical fields are not marked read-only"
 Assert-True ($stage2.stage.stageKey -eq "stage2") "Stage 2 projection is unavailable"
 
-Write-Host "[8/9] Verifying audit collection redaction"
-$auditEntries = @(Invoke-RestMethod `
+Write-Host "[8/11] Exercising assignment, override lifecycle, and work-queue queries"
+$assignmentBody = @{
+  fields = @(@{ key = "nsc"; value = "SMOKE-MONITOR" })
+  reason = "Automated Stage 1 smoke verification"
+} | ConvertTo-Json -Depth 5
+$null = Invoke-RestMethod `
+  -Method Patch `
+  -Uri "$ApiBase/subjects/$subjectId/manual-fields" `
+  -Headers $headers `
+  -ContentType "application/json" `
+  -Body $assignmentBody
+
+$overrideBody = @{
+  fieldKey = "central_review_due_date"
+  value = "2099-12-31"
+  reason = "Automated override lifecycle verification"
+} | ConvertTo-Json
+$null = Invoke-RestMethod `
+  -Method Post `
+  -Uri "$ApiBase/subjects/$subjectId/field-overrides" `
+  -Headers $headers `
+  -ContentType "application/json" `
+  -Body $overrideBody
+$overrideHistory = Invoke-RestMethod `
+  -Method Get `
+  -Uri "$ApiBase/subjects/$subjectId/field-overrides?status=active&page=1&pageSize=10" `
+  -Headers $headers
+Assert-True ($overrideHistory.data.Count -eq 1) "Exactly one active override was not enforced"
+$overrideId = $overrideHistory.data[0].id
+$deactivateBody = @{ reason = "Automated override deactivation verification" } | ConvertTo-Json
+$null = Invoke-RestMethod `
+  -Method Patch `
+  -Uri "$ApiBase/subjects/$subjectId/field-overrides/$overrideId/deactivate" `
+  -Headers $headers `
+  -ContentType "application/json" `
+  -Body $deactivateBody
+$activeAfterDeactivate = Invoke-RestMethod `
+  -Method Get `
+  -Uri "$ApiBase/subjects/$subjectId/field-overrides?status=active&page=1&pageSize=10" `
+  -Headers $headers
+Assert-True ([int]$activeAfterDeactivate.pagination.total -eq 0) "Deactivated override remained active"
+
+$assignmentHistory = Invoke-RestMethod `
+  -Method Get `
+  -Uri "$ApiBase/subjects/$subjectId/assignment-history?page=1&pageSize=10" `
+  -Headers $headers
+Assert-True ([int]$assignmentHistory.pagination.total -ge 1) "Assignment history is empty"
+$subjectHistory = Invoke-RestMethod `
+  -Method Get `
+  -Uri "$ApiBase/subjects/$subjectId/history?page=1&pageSize=10" `
+  -Headers $headers
+Assert-True ([int]$subjectHistory.pagination.total -ge 1) "Subject history is empty"
+$workQueue = Invoke-RestMethod `
+  -Method Get `
+  -Uri "$ApiBase/subjects?page=1&pageSize=10&search=Z08-SAMPLE-001&assignmentState=assigned&registrationDateFrom=2000-01-01&dueDateTo=2100-01-01&sort=centralReviewDueDate:asc" `
+  -Headers $headers
+Assert-True ($workQueue.data.Count -ge 1) "Central Review work-queue filters excluded the assigned subject"
+
+Write-Host "[9/11] Verifying audit collection redaction"
+# PowerShell 7 returns a top-level JSON array from Invoke-RestMethod as one
+# Object[] value. Wrapping the command itself in @() creates a nested array,
+# so foreach sees the collection instead of each audit record.
+$auditEntries = Invoke-RestMethod `
   -Method Get `
   -Uri "$ApiBase/audit?take=50" `
-  -Headers $headers)
+  -Headers $headers
+Assert-True ($null -ne $auditEntries) "Audit list returned no entries"
 foreach ($entry in $auditEntries) {
   $propertyNames = @($entry.PSObject.Properties.Name)
   Assert-True ($propertyNames -notcontains "beforeJson") "Audit list exposed beforeJson"
   Assert-True ($propertyNames -notcontains "afterJson") "Audit list exposed afterJson"
-  Assert-True ($entry.sensitiveDetails.redacted -eq $true) "Audit list is missing redaction metadata"
+  Assert-True ([bool]($entry.sensitiveDetails.redacted -eq $true)) "Audit list is missing redaction metadata"
 }
 
-Write-Host "[9/9] Rechecking full-system health after background work"
+Write-Host "[10/11] Verifying sensitive-response cache headers"
+$healthResponse = Invoke-WebRequest -UseBasicParsing -Uri "$ApiBase/health/live"
+Assert-True (Test-HeaderContains $healthResponse "Cache-Control" "no-store") "Cache-Control no-store is missing"
+Assert-True (Test-HeaderContains $healthResponse "X-Content-Type-Options" "nosniff") "nosniff is missing"
+
+Write-Host "[11/11] Rechecking full-system health after background work"
 $finalSystem = Invoke-RestMethod -Method Get -Uri "$ApiBase/health/system"
 Assert-True ($finalSystem.status -eq "operational") "System health degraded after the import"
 

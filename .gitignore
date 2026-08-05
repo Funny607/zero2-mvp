@@ -46,7 +46,8 @@ data/
 # Sensitive Clinical One / EDC exports
 Subject Data*.csv
 Subject Data*.xlsx
-tgt_visit_form_question.csv
+studydesign*.json
+tgt_visit_form_question*.csv
 clinical-one-export*
 c1-export*
 real-data/

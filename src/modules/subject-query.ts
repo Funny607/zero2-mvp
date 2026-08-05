@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { OverallStatus, Prisma, TrafficLight } from '@prisma/client';
+import { parseDateOnlyValue } from '../common/utils/value.util';
 
 export type ParsedSubjectListQuery = {
   page: number;
@@ -8,10 +9,26 @@ export type ParsedSubjectListQuery = {
   orderBy: Prisma.SubjectOrderByWithRelationInput[];
 };
 
-function integerQuery(value: unknown, fallback: number, min: number, max: number): number {
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed)) return fallback;
-  return Math.min(max, Math.max(min, Math.trunc(parsed)));
+function integerQuery(
+  value: unknown,
+  fallback: number,
+  min: number,
+  max: number,
+  name: string,
+): number {
+  if (value === undefined || value === null || value === '') return fallback;
+  if (Array.isArray(value) || typeof value === 'object') {
+    throw new BadRequestException(`${name} must be a single integer`);
+  }
+  const text = String(value).trim();
+  if (!/^\d+$/.test(text)) {
+    throw new BadRequestException(`${name} must be an integer`);
+  }
+  const parsed = Number(text);
+  if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max) {
+    throw new BadRequestException(`${name} must be between ${min} and ${max}`);
+  }
+  return parsed;
 }
 
 function scalarText(value: unknown, name: string, maxLength: number): string | undefined {
@@ -59,6 +76,27 @@ function enumList<T extends string>(
   });
 }
 
+function dateRange(
+  query: any,
+  fromKey: string,
+  toKey: string,
+): { gte?: Date; lt?: Date } | undefined {
+  const fromText = scalarText(query?.[fromKey], fromKey, 10);
+  const toText = scalarText(query?.[toKey], toKey, 10);
+  const from = fromText ? parseDateOnlyValue(fromText) : undefined;
+  const to = toText ? parseDateOnlyValue(toText) : undefined;
+  if (from && to && from.getTime() > to.getTime()) {
+    throw new BadRequestException(`${fromKey} must not be after ${toKey}`);
+  }
+  if (!from && !to) return undefined;
+  const exclusiveEnd = to
+    ? new Date(
+        Date.UTC(to.getUTCFullYear(), to.getUTCMonth(), to.getUTCDate() + 1),
+      )
+    : undefined;
+  return { ...(from ? { gte: from } : {}), ...(exclusiveEnd ? { lt: exclusiveEnd } : {}) };
+}
+
 export function parseBooleanValue(
   value: unknown,
   name: string,
@@ -96,6 +134,8 @@ function parseOrderBy(query: any): Prisma.SubjectOrderByWithRelationInput[] {
   const aliases: Record<string, string> = {
     zeroId: 'subjectNumber',
     currentSite: 'site',
+    centralReviewDueDate: 'stage1DueDate',
+    dueDate: 'stage1DueDate',
   };
   const requestedField = sortBy ?? 'subjectNumber';
   const field = aliases[requestedField] ?? requestedField;
@@ -110,6 +150,7 @@ function parseOrderBy(query: any): Prisma.SubjectOrderByWithRelationInput[] {
     'createdAt',
     'updatedAt',
     'lastSyncedAt',
+    'stage1DueDate',
   ]);
   if (!allowed.has(field)) {
     throw new BadRequestException(`Unsupported sort field: ${requestedField}`);
@@ -124,8 +165,8 @@ function parseOrderBy(query: any): Prisma.SubjectOrderByWithRelationInput[] {
 }
 
 export function parseSubjectListQuery(query: any = {}): ParsedSubjectListQuery {
-  const page = integerQuery(query.page, 1, 1, 100_000);
-  const pageSize = integerQuery(query.pageSize, 25, 1, 100);
+  const page = integerQuery(query.page, 1, 1, 100_000, 'page');
+  const pageSize = integerQuery(query.pageSize, 25, 1, 100, 'pageSize');
   const search = scalarText(query.search, 'search', 200);
   const nsc = scalarText(query.nsc ?? query.nscAssignment, 'nsc', 200);
   const showHidden = parseBooleanValue(query.showHidden, 'showHidden', false) ?? false;
@@ -141,6 +182,24 @@ export function parseSubjectListQuery(query: any = {}): ParsedSubjectListQuery {
     'trafficLight',
     Object.values(TrafficLight),
   );
+  const assignmentState = scalarText(
+    query.assignmentState,
+    'assignmentState',
+    20,
+  )?.toLowerCase();
+  if (assignmentState && !['assigned', 'unassigned'].includes(assignmentState)) {
+    throw new BadRequestException('assignmentState must be assigned or unassigned');
+  }
+  const centralReviewStatuses = listText(
+    query.centralReviewStatus,
+    'centralReviewStatus',
+  );
+  const registrationDate = dateRange(
+    query,
+    'registrationDateFrom',
+    'registrationDateTo',
+  );
+  const stage1DueDate = dateRange(query, 'dueDateFrom', 'dueDateTo');
 
   const where: Prisma.SubjectWhereInput = {};
   if (hidden !== undefined) where.isHidden = hidden;
@@ -181,6 +240,8 @@ export function parseSubjectListQuery(query: any = {}): ParsedSubjectListQuery {
   }
   if (statuses.length) where.overallStatus = { in: statuses };
   if (trafficLights.length) where.trafficLight = { in: trafficLights };
+  if (registrationDate) where.registrationDate = registrationDate;
+  if (stage1DueDate) where.stage1DueDate = stage1DueDate;
   if (nsc) {
     where.manualValues = {
       some: {
@@ -189,6 +250,29 @@ export function parseSubjectListQuery(query: any = {}): ParsedSubjectListQuery {
       },
     };
   }
+  const and: Prisma.SubjectWhereInput[] = [];
+  if (assignmentState === 'assigned') {
+    and.push({
+      manualValues: { some: { field: { key: 'nsc' } } },
+    });
+  } else if (assignmentState === 'unassigned') {
+    and.push({
+      manualValues: { none: { field: { key: 'nsc' } } },
+    });
+  }
+  if (centralReviewStatuses.length) {
+    and.push({
+      monitoringValues: {
+        some: {
+          field: { key: 'sample_submission_status', isDashboardVisible: true },
+          OR: centralReviewStatuses.map((status) => ({
+            valueText: { equals: status, mode: 'insensitive' },
+          })),
+        },
+      },
+    });
+  }
+  if (and.length) where.AND = and;
 
   return { page, pageSize, where, orderBy: parseOrderBy(query) };
 }

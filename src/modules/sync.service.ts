@@ -20,6 +20,7 @@ import {
   UpdateClinicalOneScheduleDto,
 } from '../common/dto/sync.dto';
 import { RequestUser } from '../common/types/request-user.type';
+import { parseTimestampValue } from '../common/utils/value.util';
 import { ClinicalOneMappingProvider } from '../clinical-one/clinical-one-mapping.provider';
 import { loadClinicalOneConfig } from '../clinical-one/clinical-one.config';
 import { ClinicalOneMode } from '../clinical-one/clinical-one.types';
@@ -300,8 +301,8 @@ export class SyncService {
           'Reprocess execution requires windowStart and windowEnd',
         );
       }
-      windowStart = new Date(body.windowStart);
-      windowEnd = new Date(body.windowEnd);
+      windowStart = parseTimestampValue(body.windowStart);
+      windowEnd = parseTimestampValue(body.windowEnd);
       this.assertWindow(windowStart, windowEnd);
     } else {
       if (body.windowStart || body.windowEnd) {

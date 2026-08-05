@@ -1,6 +1,6 @@
 # ZERO2 Monitoring Dashboard — Clinical One Control Plane
 
-Current baseline: `2.2.0-clinical-one-control-plane`
+Current baseline: `2.5.0-stage1-backend`
 Runtime scope: React web application + NestJS API + background worker + PostgreSQL
 
 ZERO2 is a clinical monitoring application that imports a Clinical One Subject
@@ -31,6 +31,9 @@ source remains fail-closed until customer confirmation and mapping publication.
 
 - [Sprint 1 implementation, corrected problems, and improvement roadmap](docs/SPRINT1_IMPLEMENTATION_FIXES_AND_ROADMAP.md)
 - [Backend API reference](docs/API_REFERENCE.md)
+- [Code-audit handoff, preserved behaviour, and remaining approvals](docs/CODE_AUDIT_HANDOFF.md)
+- [Phase 1 backend foundation, database bootstrap, and CI](docs/PHASE1_BACKEND_FOUNDATION.md)
+- [Phase 2 Stage 1 backend completion](docs/PHASE2_STAGE1_BACKEND.md)
 - [Sprint 2 batch 1 handoff](docs/SPRINT2_BATCH1.md)
 - [Sprint 2 batch 2 handoff](docs/SPRINT2_BATCH2.md)
 - [Sprint 2 batch 2 test-pack correction R1](docs/SPRINT2_BATCH2_TEST_PACK_R1.md)
@@ -63,11 +66,12 @@ the supplied Clinical One long-form data:
 - PostgreSQL backup restored into an isolated database with all compared table
   counts matching.
 
-The current control-plane baseline has passed 59 backend Jest suites (263
-tests), 5 frontend Vitest suites (11 tests), both production builds, ESLint,
-Prisma formatting/client generation/schema validation, OpenAPI checks, and the
-25-source/30-field Clinical One mapping validation. Coverage includes durable
-sync windows, scheduling claims, cursor/lease safety, API/mapping gates,
+The current Stage 1 backend baseline has passed 63 backend Jest suites (294
+tests), 13 foundation-script tests, 5 frontend Vitest suites (11 tests), both
+production builds, ESLint, Prisma client generation/schema validation, OpenAPI
+checks, and checked-in 25-source/30-field Clinical One mapping contract tests.
+Production and complete npm dependency audits report zero known vulnerabilities.
+Coverage includes durable sync windows, scheduling claims, cursor/lease safety, API/mapping gates,
 snapshot projection, report projection, permissions, DTOs, worker ownership,
 dependency health, import integration, sensitive-detail contracts, web API
 utilities, role mapping, and OpenAPI. The isolated Docker/PostgreSQL acceptance
@@ -103,7 +107,14 @@ host-level acceptance.
   replacement-process protection.
 - Import-to-raw-event observation lineage across repeat imports.
 - Subject search, filtering, sorting, pagination, and detail.
-- Manual NSC, approved due-date override, and subject hide/restore.
+- Versioned read-only Stage 1 field/rule contract for API and future UI clients.
+- Central Review work-queue filters for assignment, status, registration date,
+  due date, and due-date sorting.
+- Manual NSC with safe assignment history, approved due-date override lifecycle,
+  and subject hide/restore.
+- Non-destructive override deactivation with actor/reason metadata and one-active
+  database enforcement.
+- Subject-scoped serialized writes and paginated redacted history.
 - Transactional status recalculation and audit creation.
 - Dashboard summary, analytics, full filtered CSV export, and audit APIs.
 - Public liveness, database/upload readiness, and full-system worker health.
@@ -115,6 +126,10 @@ host-level acceptance.
 
 Clinical One values are read-only. The only approved local subject writes are
 NSC Assignment, Central Review Due Date override, and hide/restore.
+
+The checked-in React application remains an integration/reference client. The
+formal UI will be rebuilt in the final UI phase from the separately approved
+design; it is not used as the Stage 1 business-rule source of truth.
 
 ## Architecture
 
@@ -141,6 +156,7 @@ access before it can make a request.
 
 ```text
 zero2-mvp/
+  .github/workflows/ci.yml        Automated code and clean-stack verification
   web/                       React/Vite UI, tests, and Nginx configuration
   src/
     common/                   security, guards, utilities
@@ -160,7 +176,7 @@ zero2-mvp/
   docs/                       design, repair, and API documentation
   config/                     trusted filter profiles and Clinical One mappings
   samples/                    non-clinical sample CSV
-  scripts/                    smoke, mapping, stress, and Docker E2E helpers
+  scripts/                    environment, database, smoke, mapping, and E2E helpers
   zero2_extended_test_pack/   pytest and optional k6 tests
   Dockerfile
   Dockerfile.web
@@ -180,11 +196,11 @@ Recommended Docker workflow:
 - Windows 10/11, macOS, or Linux;
 - Docker Desktop/Engine with Compose v2 or later;
 - at least 3 GiB free memory for the web, API, worker, and database containers;
-- PowerShell 7 for the Windows examples.
+- PowerShell 7 only for the optional Windows-specific acceptance scripts.
 
 Optional local-development workflow:
 
-- Node.js `>=22.12.0`;
+- Node.js `>=22.22.0`;
 - npm `>=10.9.0`;
 - a reachable PostgreSQL database;
 - Python 3 for the extended pytest pack;
@@ -192,11 +208,18 @@ Optional local-development workflow:
 
 ## Configuration
 
-Copy the example before starting:
+For manual or production-oriented configuration, copy the example before
+starting. The one-command development helper documented below creates a safe
+local `.env` automatically when it is absent.
 
 ```powershell
 Copy-Item .env.example .env
 ```
+
+Before starting, replace the JWT placeholder, replace the PostgreSQL password
+in both `POSTGRES_PASSWORD` and `DATABASE_URL`, and set
+`DEMO_USER_PASSWORD` only when local demo accounts are intentionally required.
+The production example leaves demo accounts and API documentation disabled.
 
 Principal variables:
 
@@ -206,6 +229,7 @@ Principal variables:
 | `PORT` | Yes | API listen port; Docker uses `3000` |
 | `API_PORT` | Docker | Host port mapped to the API container; defaults to `3000` |
 | `WEB_PORT` | Docker | Host port for the web application; defaults to `8080` |
+| `BIND_ADDRESS` | Docker | Host bind address; defaults to loopback-only `127.0.0.1` |
 | `JWT_SECRET` | Yes | Random non-default value, minimum 32 characters |
 | `JWT_EXPIRES_IN` | Yes | Seconds or duration such as `30m`, `8h`, `7d` |
 | `CORS_ORIGIN` | Yes | Comma-separated exact allowed origins; no `*` |
@@ -276,7 +300,35 @@ worker
 web
 ```
 
-## Quick start with Docker
+## One-command development start
+
+With Node.js and Docker Compose available, run:
+
+```powershell
+npm run dev:up
+```
+
+On first use, this command creates a git-ignored `.env` with random local JWT
+and PostgreSQL secrets, enables development API documentation, starts the full
+stack, waits for every health check, verifies all committed migrations and
+seeded catalogue/configuration records, and prints the local URLs. It never
+deletes an existing environment file or Docker volume. The generated demo
+password is `Password123!` and is only for the loopback-bound local stack.
+
+Useful lifecycle commands:
+
+```powershell
+npm run dev:verify
+npm run dev:status
+npm run dev:logs
+npm run dev:down
+```
+
+`dev:down` removes containers and the project network while preserving the
+database and upload volumes. Run `npm run dev:setup` separately to generate and
+validate `.env` without starting Docker.
+
+## Manual Docker start
 
 Build and start:
 
@@ -287,8 +339,9 @@ docker compose ps --all
 
 The one-shot `storage-init` service repairs ownership on both new and existing
 upload volumes. The one-shot migration service waits for PostgreSQL, applies
-all committed migrations, and runs the idempotent seed. API and worker start
-as the unprivileged `node` user only after both initializers succeed. The web
+all committed migrations, runs the idempotent seed, and verifies the exact
+migration/seed contract. API and worker start as the unprivileged `node` user
+only after both initializers succeed. The web
 container starts after the API is healthy and proxies `/api` without exposing a
 token or backend address in the bundle. Expected local endpoints:
 
@@ -320,7 +373,7 @@ PostgreSQL is deliberately not published on a host port.
 
 ## Local demonstration accounts
 
-| Role | Email | Initial password |
+| Role | Email | Example local password |
 | --- | --- | --- |
 | `ADMIN` | `admin@zero2.local` | `Password123!` |
 | `DATA_MANAGER` | `data.manager@zero2.local` | `Password123!` |
@@ -328,8 +381,9 @@ PostgreSQL is deliberately not published on a host port.
 | `AUDITOR` | `auditor@zero2.local` | `Password123!` |
 | `READ_ONLY` | `viewer@zero2.local` | `Password123!` |
 
-These accounts are local test fixtures. Set `DEMO_USER_PASSWORD` to create
-them. The seed does not reset passwords or reactivate disabled accounts. When
+These accounts are local test fixtures. Set `DEMO_USER_PASSWORD=Password123!`
+only for the documented local example, or use another approved test password.
+The seed does not reset passwords or reactivate disabled accounts. When
 `NODE_ENV=production` and no demo password is supplied, it creates no demo
 users.
 
@@ -506,7 +560,8 @@ explicitly.
 - `/api/export` — complete filtered CSV export.
 - `/api/audit` — recent global audit events.
 - `/api/health` — process liveness, API readiness, and full-system health.
-- `/api/sync` — mock test seam, not production C1 sync.
+- `/api/sync/clinical-one` — guarded durable Clinical One status, runs, manual
+  trigger, and administrator-only schedule control.
 
 Every group is also exposed beneath `/api/v1`. OpenAPI is available when
 `ENABLE_API_DOCS=true`.
@@ -518,7 +573,9 @@ in the [API reference](docs/API_REFERENCE.md).
 
 ### Unit and build verification
 
-Create `.env` first because Prisma validation requires `DATABASE_URL`.
+Static verification does not require `.env`; the Prisma validation helper uses a
+non-connecting placeholder URL when no runtime database URL is present. Docker and
+runtime commands still require a valid local `.env`.
 
 ```powershell
 npm ci
@@ -529,9 +586,24 @@ npm audit --omit=dev
 npm --prefix web audit --omit=dev
 ```
 
-`npm run verify:all` runs the backend Jest suites, NestJS production build,
-Prisma validation, frontend Vitest suites, TypeScript build, and Vite production
-bundle.
+`npm run verify:all` runs the backend Jest suites, the environment-helper tests,
+the NestJS production build, Prisma validation, frontend Vitest suites,
+TypeScript build, and the Vite production bundle. CI uses `npm run lint:check`
+so validation never rewrites source files.
+
+### GitHub CI
+
+`.github/workflows/ci.yml` runs two independent jobs for pushes to `main` and
+pull requests:
+
+1. dependency installation, lint, backend/web tests, production builds, Prisma
+   validation, and complete dependency audits;
+2. a clean Docker/PostgreSQL deployment, exact migration and seed verification,
+   a second migration/seed run to prove repeat safety, API/worker/web restart,
+   and final service-health verification.
+
+The second job always removes its isolated CI volumes after completion. It does
+not target or delete a developer's named volumes.
 
 ### Complete Docker integration verification
 
@@ -594,6 +666,7 @@ state with:
 
 ```powershell
 docker compose exec api ./node_modules/.bin/prisma migrate status
+docker compose exec api npm run db:verify
 ```
 
 Before upgrading or deleting containers, create a PostgreSQL backup. A safe
@@ -665,11 +738,13 @@ credentialed CORS.
 - JWT refresh tokens and a user-management UI are not implemented.
 - Stage 2 remains `stage2-draft-v1` until the project confirms its 18 source
   fields, 8 logical rules, required fields, and due/overdue semantics.
-- CI/CD, central monitoring, and scheduled backups are not included yet.
+- Deployment automation beyond the included CI checks, central monitoring, and
+  scheduled encrypted backups are not included yet.
 - `insertedRows` and `updatedRows` are source-event counters, not distinct
   subject counters.
 
 These items and their priority are detailed in the
+[code-audit handoff](docs/CODE_AUDIT_HANDOFF.md) and the
 [implementation and improvement roadmap](docs/SPRINT1_IMPLEMENTATION_FIXES_AND_ROADMAP.md).
 
 ## Troubleshooting

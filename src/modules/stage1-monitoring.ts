@@ -37,6 +37,23 @@ export type Stage1StatusResult = {
   fieldStatuses: Record<string, Stage1FieldStatus>;
 };
 
+export const STAGE1_BUSINESS_TIME_ZONE = 'Australia/Sydney';
+export const STAGE1_DUE_DATE_OFFSET_DAYS = 14;
+export const STAGE1_STATUS_PRIORITY = [
+  OverallStatus.OVERDUE,
+  OverallStatus.MISSING,
+  OverallStatus.PENDING,
+  OverallStatus.COMPLETE,
+  OverallStatus.NOT_APPLICABLE,
+] as const;
+export const STAGE1_TRAFFIC_LIGHT_BY_STATUS: Record<OverallStatus, TrafficLight> = {
+  [OverallStatus.OVERDUE]: TrafficLight.RED,
+  [OverallStatus.MISSING]: TrafficLight.AMBER,
+  [OverallStatus.PENDING]: TrafficLight.AMBER,
+  [OverallStatus.COMPLETE]: TrafficLight.GREEN,
+  [OverallStatus.NOT_APPLICABLE]: TrafficLight.GREY,
+};
+
 export const STAGE1_FIELD_DEFINITIONS: Stage1FieldDefinition[] = [
   { key: 'registration_monitoring_status', label: 'Registration Visit Monitoring Status', valueType: ValueType.STATUS, displayOrder: 20, required: true, classification: 'STATUS' },
   { key: 'main_consent_type', label: 'Main Consent Type', valueType: ValueType.TEXT, displayOrder: 30, required: true, classification: 'INFORMATIONAL' },
@@ -488,7 +505,7 @@ function statusToken(value: unknown): string {
 
 function sydneyDateKey(value: Date): string {
   const parts = new Intl.DateTimeFormat('en-AU', {
-    timeZone: 'Australia/Sydney',
+    timeZone: STAGE1_BUSINESS_TIME_ZONE,
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -496,6 +513,17 @@ function sydneyDateKey(value: Date): string {
   const part = (type: Intl.DateTimeFormatPartTypes) =>
     parts.find((item) => item.type === type)?.value ?? '';
   return `${part('year')}-${part('month')}-${part('day')}`;
+}
+
+export function deriveStage1DueDate(registrationDate?: Date | null): Date | null {
+  if (!registrationDate || Number.isNaN(registrationDate.getTime())) return null;
+  return new Date(
+    Date.UTC(
+      registrationDate.getUTCFullYear(),
+      registrationDate.getUTCMonth(),
+      registrationDate.getUTCDate() + STAGE1_DUE_DATE_OFFSET_DAYS,
+    ),
+  );
 }
 
 function classifyValue(
@@ -542,11 +570,7 @@ export function calculateStage1Status(input: {
 }): Stage1StatusResult {
   const asOf = input.asOf ?? new Date();
   const registrationDate = input.registrationDate ?? null;
-  const dueDate = input.centralReviewDueDate ?? (
-    registrationDate
-      ? new Date(registrationDate.getTime() + 14 * 24 * 60 * 60 * 1000)
-      : null
-  );
+  const dueDate = input.centralReviewDueDate ?? deriveStage1DueDate(registrationDate);
   // Due dates are date-only clinical values. Work remains due throughout the
   // nominated day and becomes overdue on the next Sydney calendar day.
   const dueDateKey = dueDate?.toISOString().slice(0, 10) ?? null;
@@ -588,24 +612,17 @@ export function calculateStage1Status(input: {
     (status) => status === 'NOT_APPLICABLE',
   ).length;
 
-  let overallStatus: OverallStatus;
-  let trafficLight: TrafficLight;
-  if (overdueCount > 0) {
-    overallStatus = OverallStatus.OVERDUE;
-    trafficLight = TrafficLight.RED;
-  } else if (missingCount > 0) {
-    overallStatus = OverallStatus.MISSING;
-    trafficLight = TrafficLight.AMBER;
-  } else if (pendingCount > 0) {
-    overallStatus = OverallStatus.PENDING;
-    trafficLight = TrafficLight.AMBER;
-  } else if (completeCount > 0) {
-    overallStatus = OverallStatus.COMPLETE;
-    trafficLight = TrafficLight.GREEN;
-  } else {
-    overallStatus = OverallStatus.NOT_APPLICABLE;
-    trafficLight = TrafficLight.GREY;
-  }
+  const statusCounts: Record<OverallStatus, number> = {
+    [OverallStatus.OVERDUE]: overdueCount,
+    [OverallStatus.MISSING]: missingCount,
+    [OverallStatus.PENDING]: pendingCount,
+    [OverallStatus.COMPLETE]: completeCount,
+    [OverallStatus.NOT_APPLICABLE]: notApplicableCount,
+  };
+  const overallStatus = STAGE1_STATUS_PRIORITY.find(
+    (candidate) => statusCounts[candidate] > 0,
+  ) ?? OverallStatus.NOT_APPLICABLE;
+  const trafficLight = STAGE1_TRAFFIC_LIGHT_BY_STATUS[overallStatus];
 
   return {
     overallStatus,

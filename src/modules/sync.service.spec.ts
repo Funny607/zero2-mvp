@@ -146,6 +146,25 @@ describe('SyncService control plane', () => {
     expect(jobs.enqueueClinicalOneSync).not.toHaveBeenCalled();
   });
 
+  it.each([
+    '2026-08-04',
+    '2026-08-04T00:00:00',
+  ])('rejects a direct reprocess timestamp without a timezone: %s', async (windowStart) => {
+    const { service, prisma } = serviceWith();
+    prisma.backgroundJob.findFirst.mockResolvedValue(null);
+
+    await expect(
+      service.trigger(
+        { id: 'user-1' } as any,
+        {
+          execution: ClinicalOneSyncExecution.REPROCESS,
+          windowStart,
+          windowEnd: '2026-08-04T01:00:00.000Z',
+        },
+      ),
+    ).rejects.toThrow('explicit timezone');
+  });
+
   it('persists and audits schedule changes without credentials', async () => {
     const { service, prisma } = serviceWith();
     const updated = {

@@ -85,9 +85,13 @@ if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
 if (-not (Test-Path -LiteralPath $EnvPath -PathType Leaf)) {
   throw "Missing .env. Copy .env.example to .env and replace JWT_SECRET first."
 }
-if ((Get-Content -LiteralPath $EnvPath -Raw) -match `
+$envContent = Get-Content -LiteralPath $EnvPath -Raw
+if ($envContent -match `
     "JWT_SECRET=replace-this-with-a-random-secret-of-at-least-32-characters") {
   throw "The rejected example JWT_SECRET is still present in .env"
+}
+if ($envContent -match "POSTGRES_PASSWORD=replace-with-a-random-database-password") {
+  throw "The example PostgreSQL password is still present in .env"
 }
 
 Push-Location $ProjectRoot
@@ -125,6 +129,8 @@ try {
   Write-Host "[4/7] Checking all committed Prisma migrations"
   & docker compose exec -T api ./node_modules/.bin/prisma migrate status
   Assert-LastExitCode "Prisma migration status"
+  & docker compose exec -T api npm run db:verify
+  Assert-LastExitCode "Database migration and seed verification"
 
   Write-Host "[5/7] Running the UI batch 1 API/worker smoke path"
   & "$PSScriptRoot\smoke_test.ps1" `

@@ -1,9 +1,18 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { Prisma, SourceType, ValueType } from '@prisma/client';
+import {
+  FieldOverrideHistoryQueryDto,
+  SubjectHistoryQueryDto,
+} from '../common/dto/subject.dto';
 import { PrismaService } from '../prisma.service';
 import {
   makeTypedValue,
-  parseDateValue,
+  parseDateOnlyValue,
   parseImportDateValue,
   readTypedValue,
 } from '../common/utils/value.util';
@@ -113,6 +122,21 @@ function nullableText(value: unknown): string | null {
   return String(value);
 }
 
+function assignmentFromAuditSnapshot(snapshot: unknown): string | null {
+  if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) return null;
+  const root = snapshot as Record<string, any>;
+  const candidates = [
+    root.subject?.nscAssignment,
+    root.subject?.nsc,
+    root.subject?.fieldValues?.nsc,
+    root.fieldValues?.nsc,
+  ];
+  const value = candidates.find(
+    (candidate) => candidate !== undefined && candidate !== null && candidate !== '',
+  );
+  return value === undefined ? null : String(value);
+}
+
 @Injectable()
 export class SubjectsService {
   constructor(private readonly prisma: PrismaService) {}
@@ -183,6 +207,8 @@ export class SubjectsService {
       nccComments: fieldValues.ncc_comments ?? null,
       sampleSubmissionStatus: fieldValues.sample_submission_status ?? null,
       centralReviewDueDate: fieldValues.central_review_due_date ?? null,
+      stage1DueDate:
+        fieldValues.central_review_due_date ?? isoOrNull(subject.stage1DueDate),
       registrationMonitoringStatus: fieldValues.registration_monitoring_status ?? null,
       mainConsentType: fieldValues.main_consent_type ?? null,
       mainConsentMonitoringStatus: fieldValues.main_consent_monitoring_status ?? null,
@@ -279,6 +305,13 @@ export class SubjectsService {
     });
     if (!subject) throw new NotFoundException('Subject not found');
     return subject;
+  }
+
+  private async lockSubjectForControlledWrite(db: DatabaseClient, id: string) {
+    const rows = await db.$queryRaw<Array<{ id: string }>>(
+      Prisma.sql`SELECT "id" FROM "Subject" WHERE "id" = ${id} FOR UPDATE`,
+    );
+    if (!rows.length) throw new NotFoundException('Subject not found');
   }
 
   private detailFromSubject(subject: any) {
@@ -547,7 +580,9 @@ export class SubjectsService {
     const reason = normalizeReason(body.reason);
 
     return this.prisma.$transaction(async (tx) => {
+      await this.lockSubjectForControlledWrite(tx, id);
       const before = await this.detailWithDb(id, tx);
+      if (normalizeManualText(before.fieldValues?.nsc) === value) return before;
       const field = await this.ensureField(
         tx,
         'nsc',
@@ -588,7 +623,7 @@ export class SubjectsService {
         },
       });
       return after;
-    });
+    }, { maxWait: 5000, timeout: 30000 });
   }
 
   async createOverride(id: string, body: any, user: RequestUser) {
@@ -597,40 +632,160 @@ export class SubjectsService {
         'This field cannot be overridden in the dashboard. C1-EDC fields must be corrected in C1-EDC.',
       );
     }
-    const dueDate = parseDateValue(body.value);
+    const dueDate = parseDateOnlyValue(body.value);
     const reason = normalizeReason(body.reason, true) as string;
 
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        await this.lockSubjectForControlledWrite(tx, id);
+        const before = await this.detailWithDb(id, tx);
+        const field = await this.ensureField(
+          tx,
+          'central_review_due_date',
+          'Central Review Due Date',
+          SourceType.DERIVED,
+          ValueType.DATE,
+          false,
+          300,
+        );
+        const now = new Date();
+        await tx.fieldOverride.updateMany({
+          where: { subjectId: id, fieldId: field.id, isActive: true },
+          data: {
+            isActive: false,
+            deactivatedAt: now,
+            deactivatedById: user.id,
+            deactivationReason: 'Superseded by a new approved due-date override',
+            updatedAt: now,
+          },
+        });
+        const override = await tx.fieldOverride.create({
+          data: {
+            subjectId: id,
+            fieldId: field.id,
+            valueDate: dueDate,
+            reason,
+            updatedById: user.id,
+          },
+        });
+        await this.recalculateSubjectStatus(tx, id);
+        const after = await this.detailWithDb(id, tx);
+        await tx.auditLog.create({
+          data: {
+            actorUserId: user.id,
+            subjectId: id,
+            action: 'FIELD_OVERRIDE_CREATE',
+            entityType: 'FieldOverride',
+            entityId: override.id,
+            beforeJson: makeJsonSafeRow(before),
+            afterJson: makeJsonSafeRow(after),
+            reason,
+          },
+        });
+        return after;
+      }, { maxWait: 5000, timeout: 30000 });
+    } catch (error) {
+      if ((error as any)?.code === 'P2002') {
+        throw new ConflictException(
+          'The active due-date override changed concurrently; reload the subject and retry',
+        );
+      }
+      throw error;
+    }
+  }
+
+  async listOverrideHistory(id: string, query: FieldOverrideHistoryQueryDto) {
+    await this.getSubjectOrThrow(id);
+    const where: Prisma.FieldOverrideWhereInput = {
+      subjectId: id,
+      field: { key: 'central_review_due_date' },
+      ...(query.status === 'active' ? { isActive: true } : {}),
+      ...(query.status === 'inactive' ? { isActive: false } : {}),
+    };
+    const [total, rows] = await this.prisma.$transaction([
+      this.prisma.fieldOverride.count({ where }),
+      this.prisma.fieldOverride.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: (query.page - 1) * query.pageSize,
+        take: query.pageSize,
+        include: {
+          field: { select: { key: true, label: true, valueType: true } },
+          updatedBy: { select: { id: true, name: true } },
+          deactivatedBy: { select: { id: true, name: true } },
+        },
+      }),
+    ]);
+    return {
+      data: rows.map((override) => ({
+        id: override.id,
+        fieldKey: override.field.key,
+        fieldLabel: override.field.label,
+        valueType: override.field.valueType,
+        value: serializeValue(readTypedValue(override)),
+        reason: override.reason,
+        isActive: override.isActive,
+        createdBy: override.updatedBy,
+        createdAt: isoOrNull(override.createdAt),
+        deactivatedAt: isoOrNull(override.deactivatedAt),
+        deactivatedBy: override.deactivatedBy,
+        deactivationReason: override.deactivationReason ?? null,
+      })),
+      pagination: {
+        page: query.page,
+        pageSize: query.pageSize,
+        total,
+        totalPages: Math.ceil(total / query.pageSize),
+      },
+    };
+  }
+
+  async deactivateOverride(
+    id: string,
+    overrideId: string,
+    body: any,
+    user: RequestUser,
+  ) {
+    const reason = normalizeReason(body?.reason, true) as string;
     return this.prisma.$transaction(async (tx) => {
+      await this.lockSubjectForControlledWrite(tx, id);
       const before = await this.detailWithDb(id, tx);
-      const field = await this.ensureField(
-        tx,
-        'central_review_due_date',
-        'Central Review Due Date',
-        SourceType.DERIVED,
-        ValueType.DATE,
-        false,
-        300,
-      );
-      await tx.fieldOverride.updateMany({
-        where: { subjectId: id, fieldId: field.id, isActive: true },
-        data: { isActive: false },
-      });
-      const override = await tx.fieldOverride.create({
-        data: {
+      const override = await tx.fieldOverride.findFirst({
+        where: {
+          id: overrideId,
           subjectId: id,
-          fieldId: field.id,
-          valueDate: dueDate,
-          reason,
-          updatedById: user.id,
+          field: { key: 'central_review_due_date' },
         },
       });
+      if (!override) throw new NotFoundException('Due-date override not found');
+      if (!override.isActive) {
+        throw new ConflictException('Due-date override is already inactive');
+      }
+
+      const now = new Date();
+      const updated = await tx.fieldOverride.updateMany({
+        where: { id: override.id, subjectId: id, isActive: true },
+        data: {
+          isActive: false,
+          deactivatedAt: now,
+          deactivatedById: user.id,
+          deactivationReason: reason,
+          updatedAt: now,
+        },
+      });
+      if (updated.count !== 1) {
+        throw new ConflictException(
+          'Due-date override changed concurrently; reload the subject and retry',
+        );
+      }
+
       await this.recalculateSubjectStatus(tx, id);
       const after = await this.detailWithDb(id, tx);
       await tx.auditLog.create({
         data: {
           actorUserId: user.id,
           subjectId: id,
-          action: 'FIELD_OVERRIDE_CREATE',
+          action: 'FIELD_OVERRIDE_DEACTIVATE',
           entityType: 'FieldOverride',
           entityId: override.id,
           beforeJson: makeJsonSafeRow(before),
@@ -639,16 +794,22 @@ export class SubjectsService {
         },
       });
       return after;
-    });
+    }, { maxWait: 5000, timeout: 30000 });
   }
 
   async setHidden(id: string, body: any, user: RequestUser) {
     const parsedHidden = parseBooleanValue(body?.isHidden, 'isHidden');
     if (parsedHidden === undefined) throw new BadRequestException('isHidden is required');
-    const reason = normalizeReason(body?.reason);
+    const suppliedReason = normalizeReason(body?.reason);
 
     return this.prisma.$transaction(async (tx) => {
+      await this.lockSubjectForControlledWrite(tx, id);
       const beforeSubject = await this.getSubjectOrThrow(id, tx);
+      if (beforeSubject.isHidden === parsedHidden) {
+        return this.mapSubject(beforeSubject);
+      }
+      if (!suppliedReason) throw new BadRequestException('reason is required');
+      const reason = suppliedReason;
       const updated = await tx.subject.update({
         where: { id },
         data: {
@@ -673,7 +834,7 @@ export class SubjectsService {
         },
       });
       return after;
-    });
+    }, { maxWait: 5000, timeout: 30000 });
   }
 
   async audit(id: string) {
@@ -684,6 +845,76 @@ export class SubjectsService {
       take: 100,
     });
     return entries.map(auditSummary);
+  }
+
+  async history(id: string, query: SubjectHistoryQueryDto) {
+    await this.getSubjectOrThrow(id);
+    const where: Prisma.AuditLogWhereInput = {
+      subjectId: id,
+      ...(query.action ? { action: query.action } : {}),
+    };
+    const [total, entries] = await this.prisma.$transaction([
+      this.prisma.auditLog.count({ where }),
+      this.prisma.auditLog.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: (query.page - 1) * query.pageSize,
+        take: query.pageSize,
+        include: {
+          actorUser: { select: { id: true, name: true } },
+        },
+      }),
+    ]);
+    return {
+      data: entries.map((entry) => ({
+        ...auditSummary(entry),
+        actor: entry.actorUser ?? null,
+      })),
+      pagination: {
+        page: query.page,
+        pageSize: query.pageSize,
+        total,
+        totalPages: Math.ceil(total / query.pageSize),
+      },
+    };
+  }
+
+  async assignmentHistory(id: string, query: SubjectHistoryQueryDto) {
+    await this.getSubjectOrThrow(id);
+    const where: Prisma.AuditLogWhereInput = {
+      subjectId: id,
+      action: 'MANUAL_FIELD_UPDATE',
+    };
+    const [total, entries] = await this.prisma.$transaction([
+      this.prisma.auditLog.count({ where }),
+      this.prisma.auditLog.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: (query.page - 1) * query.pageSize,
+        take: query.pageSize,
+        include: {
+          actorUser: { select: { id: true, name: true } },
+        },
+      }),
+    ]);
+    return {
+      data: entries.map((entry) => ({
+        id: entry.id,
+        subjectId: entry.subjectId,
+        fieldKey: 'nsc',
+        previousValue: assignmentFromAuditSnapshot(entry.beforeJson),
+        value: assignmentFromAuditSnapshot(entry.afterJson),
+        reason: entry.reason ?? null,
+        actor: entry.actorUser ?? null,
+        createdAt: isoOrNull(entry.createdAt),
+      })),
+      pagination: {
+        page: query.page,
+        pageSize: query.pageSize,
+        total,
+        totalPages: Math.ceil(total / query.pageSize),
+      },
+    };
   }
 
   async upsertSubjectFromImport(

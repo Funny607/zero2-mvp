@@ -3,6 +3,12 @@ import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../../prisma.service';
 import { AuthenticatedIdentity, IdentityProvider } from './identity-provider';
 
+// A missing account still performs one normal-cost bcrypt comparison. This
+// reduces the response-time difference between an unknown email and a wrong
+// password without exposing or creating a real account.
+const DUMMY_PASSWORD_HASH =
+  '$2a$10$nfyqzjtOBtNkof.qP/DrNui1ZPYT0QhBrj2sc9IpF.B64ZIZQW9xW';
+
 @Injectable()
 export class LocalPasswordIdentityProvider implements IdentityProvider {
   constructor(private readonly prisma: PrismaService) {}
@@ -15,8 +21,11 @@ export class LocalPasswordIdentityProvider implements IdentityProvider {
     const user = await this.prisma.user.findUnique({
       where: { email: normalizedEmail },
     });
-    if (!user?.isActive) return null;
-    if (!(await bcrypt.compare(password, user.passwordHash))) return null;
+    const passwordMatches = await bcrypt.compare(
+      password,
+      user?.passwordHash ?? DUMMY_PASSWORD_HASH,
+    );
+    if (!user?.isActive || !passwordMatches) return null;
     return {
       id: user.id,
       email: user.email,

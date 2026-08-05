@@ -1,0 +1,114 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
+import test from 'node:test';
+import {
+  databaseCredentialMismatchMessage,
+  isDatabaseCredentialMismatch,
+} from './dev-stack-diagnostics.mjs';
+
+const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const scriptPath = join(projectRoot, 'scripts', 'dev-stack.mjs');
+
+function run(args) {
+  return spawnSync(process.execPath, [scriptPath, ...args], {
+    cwd: projectRoot,
+    encoding: 'utf8',
+  });
+}
+
+function value(source, key) {
+  const match = source.match(new RegExp(`^${key}=(.*)$`, 'm'));
+  return match?.[1] ?? '';
+}
+
+test('setup generates a valid private development environment without overwriting it', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'zero2-dev-stack-'));
+  const target = join(directory, '.env');
+  try {
+    const first = run(['setup', '--stack-env-file', target]);
+    assert.equal(first.status, 0, first.stderr);
+    const source = await readFile(target, 'utf8');
+    assert.equal(value(source, 'NODE_ENV'), 'development');
+    assert.equal(value(source, 'BIND_ADDRESS'), '127.0.0.1');
+    assert.equal(value(source, 'ENABLE_API_DOCS'), 'true');
+    assert.equal(value(source, 'DEMO_USER_PASSWORD'), 'Password123!');
+    assert.ok(value(source, 'JWT_SECRET').length >= 32);
+    assert.doesNotMatch(source, /replace-this|replace-with-a-random/);
+
+    const databaseUrl = new URL(value(source, 'DATABASE_URL'));
+    assert.equal(databaseUrl.hostname, 'db');
+    assert.equal(databaseUrl.username, value(source, 'POSTGRES_USER'));
+    assert.equal(databaseUrl.password, value(source, 'POSTGRES_PASSWORD'));
+    assert.equal(databaseUrl.pathname.slice(1), value(source, 'POSTGRES_DB'));
+
+    if (process.platform !== 'win32') {
+      assert.equal((await stat(target)).mode & 0o777, 0o600);
+    }
+
+    const second = run(['setup', '--stack-env-file', target]);
+    assert.equal(second.status, 0, second.stderr);
+    assert.match(second.stdout, /was not overwritten/);
+    assert.equal(await readFile(target, 'utf8'), source);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('validate rejects the committed placeholder environment', () => {
+  const result = run([
+    'validate',
+    '--stack-env-file',
+    join(projectRoot, '.env.example'),
+  ]);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /JWT_SECRET must be a non-placeholder value/);
+});
+
+test('validate rejects the documented password on a non-loopback bind address', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'zero2-dev-stack-bind-'));
+  const target = join(directory, '.env');
+  try {
+    const setup = run(['setup', '--stack-env-file', target]);
+    assert.equal(setup.status, 0, setup.stderr);
+    const source = await readFile(target, 'utf8');
+    await writeFile(
+      target,
+      source.replace('BIND_ADDRESS=127.0.0.1', 'BIND_ADDRESS=0.0.0.0'),
+      'utf8',
+    );
+    const result = run(['validate', '--stack-env-file', target]);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /demo password can only be used with a loopback/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('help documents volume-preserving lifecycle commands', () => {
+  const result = run(['help']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /dev:up/);
+  assert.match(result.stdout, /dev:down/);
+  assert.match(result.stdout, /never deletes Docker volumes/);
+});
+
+test('database credential mismatch detection recognizes PostgreSQL and Prisma failures', () => {
+  assert.equal(isDatabaseCredentialMismatch('Error: P1000: Authentication failed'), true);
+  assert.equal(
+    isDatabaseCredentialMismatch('FATAL: password authentication failed for user "zero2"'),
+    true,
+  );
+  assert.equal(isDatabaseCredentialMismatch('ECONNREFUSED db:5432'), false);
+});
+
+test('database mismatch guidance names the exact volume and requires a manual destructive step', () => {
+  const message = databaseCredentialMismatchMessage('zero2-mvp_zero2_pgdata');
+  assert.match(message, /restore the previous \.env/);
+  assert.match(message, /docker volume rm "zero2-mvp_zero2_pgdata"/);
+  assert.match(message, /permanently deletes its local database/);
+  assert.match(message, /never\s+removes Docker volumes automatically/);
+});

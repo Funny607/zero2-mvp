@@ -1,6 +1,58 @@
 import { BadRequestException } from '@nestjs/common';
 import { ValueType } from '@prisma/client';
 
+export const ISO_TIMESTAMP_WITH_TIMEZONE_PATTERN =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+const ISO_TIMESTAMP_COMPONENTS_PATTERN =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(?:Z|[+-](\d{2}):(\d{2}))$/;
+
+function daysInMonth(year: number, month: number): number {
+  if (month === 2) {
+    const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+    return leapYear ? 29 : 28;
+  }
+  return [4, 6, 9, 11].includes(month) ? 30 : 31;
+}
+
+export function parseTimestampValue(value: unknown): Date {
+  const text = typeof value === 'string' ? value.trim() : '';
+  if (!ISO_TIMESTAMP_WITH_TIMEZONE_PATTERN.test(text)) {
+    throw new BadRequestException(
+      'Timestamp must be an ISO date-time with an explicit timezone',
+    );
+  }
+  const components = ISO_TIMESTAMP_COMPONENTS_PATTERN.exec(text);
+  const year = Number(components?.[1]);
+  const month = Number(components?.[2]);
+  const day = Number(components?.[3]);
+  const hour = Number(components?.[4]);
+  const minute = Number(components?.[5]);
+  const second = Number(components?.[6] ?? 0);
+  const offsetHour = Number(components?.[7] ?? 0);
+  const offsetMinute = Number(components?.[8] ?? 0);
+  if (
+    !components ||
+    year < 1 ||
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > daysInMonth(year, month) ||
+    hour > 23 ||
+    minute > 59 ||
+    second > 59 ||
+    offsetHour > 23 ||
+    offsetMinute > 59
+  ) {
+    throw new BadRequestException(`Invalid timestamp value: ${text}`);
+  }
+  const date = new Date(text);
+  if (Number.isNaN(date.getTime())) {
+    throw new BadRequestException(`Invalid timestamp value: ${text}`);
+  }
+  return date;
+}
+
 export function parseDateValue(value: unknown): Date {
   if (value === undefined || value === null || value === '') {
     throw new BadRequestException('Date value is required');
@@ -31,12 +83,22 @@ export function parseDateValue(value: unknown): Date {
 
   // API values with a time must include a timezone so deployment timezone
   // cannot silently change the stored calendar date.
-  const isoWithTimezone = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
-  if (isoWithTimezone.test(text)) {
-    const date = new Date(text);
-    if (!Number.isNaN(date.getTime())) return date;
+  if (ISO_TIMESTAMP_WITH_TIMEZONE_PATTERN.test(text)) {
+    return parseTimestampValue(text);
   }
   throw new BadRequestException(`Invalid date value: ${text}`);
+}
+
+/**
+ * Parses a clinical calendar date without accepting a timestamp. Due dates
+ * are day-level values; accepting an instant with an offset can silently move
+ * the effective calendar day when it is later serialized in UTC.
+ */
+export function parseDateOnlyValue(value: unknown): Date {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value.trim())) {
+    throw new BadRequestException('Date must use YYYY-MM-DD format');
+  }
+  return parseDateValue(value.trim());
 }
 
 /**

@@ -11,7 +11,8 @@ import { LocalPasswordIdentityProvider } from './auth/local-password-identity.pr
   imports: [
     JwtModule.register({
       secret: getJwtSecret(),
-      signOptions: { expiresIn: getJwtExpiresIn() },
+      signOptions: { algorithm: 'HS256', expiresIn: getJwtExpiresIn() },
+      verifyOptions: { algorithms: ['HS256'] },
     }),
   ],
   controllers: [AuthController],

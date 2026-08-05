@@ -1,4 +1,5 @@
 import { readTypedValue } from '../common/utils/value.util';
+import { deriveStage1DueDate } from '../modules/stage1-monitoring';
 
 export type EffectiveFieldProjection = {
   key: string;
@@ -91,10 +92,8 @@ export function buildEffectiveFieldProjection(
 
   if (!fields.has('central_review_due_date') && subject.registrationDate) {
     const registrationDate = new Date(subject.registrationDate);
-    if (!Number.isNaN(registrationDate.getTime())) {
-      const dueDate = new Date(
-        registrationDate.getTime() + 14 * 24 * 60 * 60 * 1000,
-      );
+    const dueDate = deriveStage1DueDate(registrationDate);
+    if (dueDate) {
       fields.set('central_review_due_date', {
         key: 'central_review_due_date',
         label: 'Central Review Due Date',

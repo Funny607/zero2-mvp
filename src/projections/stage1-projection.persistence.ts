@@ -186,6 +186,7 @@ export async function persistStage1Projection(
       pendingCount: status.pendingCount,
       completeCount: status.completeCount,
       overdueCount: status.overdueCount,
+      stage1DueDate: status.dueDate,
       statusCalculatedAt: asOf,
       updatedAt: new Date(),
     },

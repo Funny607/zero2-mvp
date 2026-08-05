@@ -39,6 +39,23 @@ describe('Clinical One sync DTO contracts', () => {
     ).resolves.toMatchObject({ execution: 'REPROCESS' });
   });
 
+  it.each([
+    '2026-08-04',
+    '2026-08-04T00:00:00',
+    '2026-02-31T00:00:00Z',
+  ])('rejects an unsafe reprocess timestamp: %s', async (windowStart) => {
+    await expect(
+      pipe.transform(
+        {
+          execution: 'REPROCESS',
+          windowStart,
+          windowEnd: '2026-08-04T01:00:00.000Z',
+        },
+        { type: 'body', metatype: TriggerClinicalOneSyncDto },
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
   it('rejects unsafe schedule values and unknown properties', async () => {
     for (const value of [
       {

@@ -86,6 +86,7 @@ describe('Stage 1 persisted projection', () => {
         data: expect.objectContaining({
           overallStatus: OverallStatus.MISSING,
           trafficLight: TrafficLight.AMBER,
+          stage1DueDate: new Date('2026-07-15T00:00:00.000Z'),
         }),
       }),
     );

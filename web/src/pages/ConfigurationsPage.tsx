@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, CopyPlus, Download, FileJson, ListFilter, Pencil, Plus, Trash2 } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { apiDownload, apiRequest } from '../api/client';
 import type {
   ConfigurationFilter,

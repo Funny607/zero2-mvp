@@ -6,6 +6,7 @@ import {
   IsInt,
   IsISO8601,
   IsOptional,
+  Matches,
   Max,
   Min,
   ValidateIf,
@@ -15,6 +16,7 @@ import {
   ClinicalOneSyncSource,
   JobStatus,
 } from '@prisma/client';
+import { ISO_TIMESTAMP_WITH_TIMEZONE_PATTERN } from '../utils/value.util';
 
 export class TriggerClinicalOneSyncDto {
   @IsOptional()
@@ -26,6 +28,9 @@ export class TriggerClinicalOneSyncDto {
       value.execution === ClinicalOneSyncExecution.REPROCESS,
   )
   @IsISO8601({ strict: true })
+  @Matches(ISO_TIMESTAMP_WITH_TIMEZONE_PATTERN, {
+    message: 'windowStart must include an explicit timezone',
+  })
   windowStart?: string;
 
   @ValidateIf(
@@ -33,6 +38,9 @@ export class TriggerClinicalOneSyncDto {
       value.execution === ClinicalOneSyncExecution.REPROCESS,
   )
   @IsISO8601({ strict: true })
+  @Matches(ISO_TIMESTAMP_WITH_TIMEZONE_PATTERN, {
+    message: 'windowEnd must include an explicit timezone',
+  })
   windowEnd?: string;
 }
 

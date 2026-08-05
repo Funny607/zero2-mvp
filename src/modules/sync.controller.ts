@@ -23,12 +23,12 @@ import { SyncService } from './sync.service';
 
 @ApiTags('clinical-one-sync')
 @ApiBearerAuth()
-@RequirePermissions(Permission.SYNC_MANAGE)
 @Controller({ path: 'sync/clinical-one', version: API_VERSIONS })
 export class SyncController {
   constructor(private readonly syncService: SyncService) {}
 
   @Get('status')
+  @RequirePermissions(Permission.SYNC_READ)
   @Header('Cache-Control', 'no-store')
   @ApiOperation({ summary: 'Read the sanitized Clinical One sync state' })
   status() {
@@ -36,6 +36,7 @@ export class SyncController {
   }
 
   @Get('runs')
+  @RequirePermissions(Permission.SYNC_READ)
   @Header('Cache-Control', 'no-store')
   @ApiOperation({ summary: 'List durable Clinical One sync runs' })
   runs(@Query() query: ClinicalOneSyncRunQueryDto) {
@@ -43,6 +44,7 @@ export class SyncController {
   }
 
   @Post('runs')
+  @RequirePermissions(Permission.SYNC_TRIGGER)
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({ summary: 'Queue an incremental or reprocess sync run' })
   trigger(@Req() request: any, @Body() body: TriggerClinicalOneSyncDto) {
@@ -50,6 +52,7 @@ export class SyncController {
   }
 
   @Patch('schedule')
+  @RequirePermissions(Permission.SYNC_MANAGE)
   @ApiOperation({ summary: 'Configure the durable automatic sync schedule' })
   updateSchedule(
     @Req() request: any,

@@ -24,13 +24,17 @@ describe('application contract', () => {
     expect(legacy.body).toEqual({ status: 'ok' });
     expect(versioned.body).toEqual({ status: 'ok' });
     expect(versioned.headers['x-request-id']).toBeTruthy();
+    expect(versioned.headers['cache-control']).toBe('no-store');
+    expect(versioned.headers.pragma).toBe('no-cache');
+    expect(versioned.headers['referrer-policy']).toBe('no-referrer');
+    expect(versioned.headers['x-content-type-options']).toBe('nosniff');
   });
 
   it('publishes OpenAPI and rejects unknown DTO properties as problem details', async () => {
     const openApi = await request(app.getHttpServer())
       .get('/api/openapi.json')
       .expect(200);
-    expect(openApi.body.info.version).toBe('2.2.0-clinical-one-control-plane');
+    expect(openApi.body.info.version).toBe('2.5.0-stage1-backend');
     expect(openApi.body.paths['/api/v1/auth/login']).toBeDefined();
     expect(openApi.body.paths['/api/v1/import/baseline']).toBeDefined();
     expect(
@@ -46,6 +50,19 @@ describe('application contract', () => {
     expect(openApi.body.paths['/api/v1/sync/clinical-one/schedule']).toBeDefined();
     expect(openApi.body.paths['/api/v1/sync/refresh']).toBeUndefined();
     expect(openApi.body.paths['/api/v1/subjects/{id}/stages/{stageKey}']).toBeDefined();
+    expect(
+      openApi.body.paths['/api/v1/subjects/stage-definitions/stage1'],
+    ).toBeDefined();
+    expect(openApi.body.paths['/api/v1/subjects/{id}/field-overrides']).toBeDefined();
+    expect(
+      openApi.body.paths[
+        '/api/v1/subjects/{id}/field-overrides/{overrideId}/deactivate'
+      ],
+    ).toBeDefined();
+    expect(openApi.body.paths['/api/v1/subjects/{id}/history']).toBeDefined();
+    expect(
+      openApi.body.paths['/api/v1/subjects/{id}/assignment-history'],
+    ).toBeDefined();
     expect(openApi.body.paths['/api/v1/configurations/import']).toBeDefined();
     expect(
       openApi.body.paths[

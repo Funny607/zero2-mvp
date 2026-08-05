@@ -1,0 +1,94 @@
+name: ZERO2 CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zero2-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  code-quality:
+    name: Tests, builds, lint, and dependency audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      DATABASE_URL: postgresql://zero2:validation-only@127.0.0.1:5432/zero2_dashboard?schema=public
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Use Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.0
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            web/package-lock.json
+
+      - name: Install backend dependencies
+        run: npm ci
+
+      - name: Install web dependencies
+        run: npm --prefix web ci
+
+      - name: Generate Prisma client
+        run: npm run db:generate
+
+      - name: Check lint without modifying source
+        run: npm run lint:check
+
+      - name: Run backend and web verification
+        run: npm run verify:all
+
+      - name: Audit backend dependency tree
+        run: npm audit --audit-level=high
+
+      - name: Audit web dependency tree
+        run: npm --prefix web audit --audit-level=high
+
+  docker-postgres:
+    name: Clean PostgreSQL migration, seed, restart, and health
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Use Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.0
+
+      - name: Generate an isolated development environment
+        run: node scripts/dev-stack.mjs setup
+
+      - name: Validate Compose configuration
+        run: docker compose config --quiet
+
+      - name: Build and verify a clean stack
+        run: node scripts/dev-stack.mjs up --timeout-seconds 600
+
+      - name: Re-run migration and seed to prove repeat safety
+        run: docker compose run --rm migrate
+
+      - name: Restart long-running services
+        run: docker compose restart api worker web
+
+      - name: Re-verify database and service health
+        run: node scripts/dev-stack.mjs verify --timeout-seconds 180
+
+      - name: Show diagnostics after failure
+        if: failure()
+        run: docker compose logs --tail 300 db storage-init migrate api worker web || true
+
+      - name: Remove the isolated CI stack
+        if: always()
+        run: docker compose down --volumes --remove-orphans || true

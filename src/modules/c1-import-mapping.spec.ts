@@ -1,5 +1,9 @@
 import { FileType } from '@prisma/client';
-import { parseDateValue, parseImportDateValue } from '../common/utils/value.util';
+import {
+  parseDateOnlyValue,
+  parseDateValue,
+  parseImportDateValue,
+} from '../common/utils/value.util';
 import {
   computeSourceRowHash,
   extractNscAssignment,
@@ -145,6 +149,15 @@ describe('import file parsing', () => {
     expect(() => parseImportDateValue('31-Feb-2026 03:28')).toThrow('Invalid import date');
     expect(parseDateValue('2026-07-30').toISOString()).toBe('2026-07-30T00:00:00.000Z');
     expect(() => parseDateValue('2026-02-31')).toThrow('Invalid date');
+    expect(() => parseDateValue('2026-02-31T00:00:00Z')).toThrow(
+      'Invalid timestamp',
+    );
     expect(() => parseDateValue('01/02/2026')).toThrow('Invalid date');
+    expect(parseDateOnlyValue('2026-08-15').toISOString()).toBe(
+      '2026-08-15T00:00:00.000Z',
+    );
+    expect(() => parseDateOnlyValue('2026-08-15T00:00:00Z')).toThrow(
+      'Date must use YYYY-MM-DD format',
+    );
   });
 });

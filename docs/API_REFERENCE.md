@@ -1,6 +1,6 @@
 # ZERO2 Backend API Reference
 
-Release baseline: `2.2.0-clinical-one-control-plane`
+Release baseline: `2.5.0-stage1-backend`
 API base paths: `/api` (legacy) and `/api/v1` (versioned)
 Local Docker URL: `http://localhost:3000/api`
 
@@ -33,13 +33,13 @@ used for authorization.
 
 ## 2. Roles
 
-| Role | Subjects | Approved subject writes | Stage 2 reports | Import/jobs | Configuration | Export | Audit | Mock sync |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `ADMIN` | Read | Yes | Read/rebuild | Manage | Manage | Yes | Yes | Manage |
-| `DATA_MANAGER` | Read | No | Read/rebuild | Manage | Read/query | Yes | No | No |
-| `NCC_MONITOR` | Read | Yes | Read | No | Read/query | Yes | No | No |
-| `AUDITOR` | Read | No | Read | No | Read/query | No | Yes | No |
-| `READ_ONLY` | Read | No | Read | No | Read/query | No | No | No |
+| Role | Subjects | Approved subject writes | Subject history | Stage 2 reports | Import/jobs | Configuration | Export | Global audit | Clinical One sync |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `ADMIN` | Read | Yes | Yes | Read/rebuild | Manage | Manage | Yes | Yes | Manage |
+| `DATA_MANAGER` | Read | No | No | Read/rebuild | Manage | Read/query | Yes | No | No |
+| `NCC_MONITOR` | Read | Yes | Yes | Read | No | Read/query | Yes | No | Read/trigger |
+| `AUDITOR` | Read | No | Yes | Read | No | Read/query | No | Yes | No |
+| `READ_ONLY` | Read | No | No | Read | No | Read/query | No | No | No |
 
 Authorization is permission-based. The role names are demonstration defaults;
 the permission map is centralized in `src/common/auth/permission.ts` so future
@@ -57,6 +57,12 @@ Response timestamps use ISO 8601 UTC strings, for example:
 
 An API date-only input may use `YYYY-MM-DD`. A timestamp input must include
 `Z` or an explicit offset. Invalid calendar dates are rejected.
+Central Review Due Date overrides are specifically calendar-date values and
+accept only `YYYY-MM-DD`; timestamps are rejected even when they include a
+timezone.
+
+All API responses include `Cache-Control: no-store`, `Pragma: no-cache`,
+`Referrer-Policy: no-referrer`, and `X-Content-Type-Options: nosniff`.
 
 ### 3.2 Enumerations
 
@@ -93,7 +99,7 @@ C1, MANUAL, OVERRIDE, DERIVED
 Background job type:
 
 ```text
-IMPORT_CSV, RECALCULATE_STATUS
+IMPORT_CSV, RECALCULATE_STATUS, C1_INCREMENTAL_SYNC
 ```
 
 Configuration lifecycle:
@@ -135,7 +141,7 @@ Common status codes:
 | `401` | Missing, invalid, expired token, or bad credentials |
 | `403` | Authenticated user lacks the required permission |
 | `404` | Subject, report instance, import batch, or background job not found |
-| `409` | Configuration lifecycle conflict or report rebuild blocked by an active import |
+| `409` | Configuration/report conflict, inactive Override, or concurrent controlled write |
 | `503` | API dependencies are unavailable or no fresh worker heartbeat exists |
 
 ## 4. Endpoint index
@@ -148,12 +154,17 @@ Common status codes:
 | `GET` | `/health/ready` | Public | Database and upload-storage readiness |
 | `GET` | `/health/system` | Public | Database, storage, and worker health |
 | `GET` | `/subjects` | Authenticated | Search/filter subject list |
+| `GET` | `/subjects/stage-definitions/stage1` | Authenticated | Read provisional Stage 1 field/rule metadata |
 | `GET` | `/subjects/:id` | Authenticated | Subject detail |
 | `GET` | `/subjects/:id/stages/:stageKey` | Authenticated | Typed stage projection and status |
 | `PATCH` | `/subjects/:id/manual-fields` | Admin/Monitor | Set or clear NSC |
 | `POST` | `/subjects/:id/field-overrides` | Admin/Monitor | Override review due date |
+| `GET` | `/subjects/:id/field-overrides` | Admin/Monitor/Auditor | Paginated override lifecycle history |
+| `PATCH` | `/subjects/:id/field-overrides/:overrideId/deactivate` | Admin/Monitor | Revoke active override without deletion |
 | `PATCH` | `/subjects/:id/hidden` | Admin/Monitor | Hide or restore subject |
-| `GET` | `/subjects/:id/audit` | Authenticated | Redacted subject audit history |
+| `GET` | `/subjects/:id/assignment-history` | Admin/Monitor/Auditor | Paginated safe NSC history |
+| `GET` | `/subjects/:id/history` | Admin/Monitor/Auditor | Paginated redacted subject history |
+| `GET` | `/subjects/:id/audit` | Admin/Monitor/Auditor | Legacy newest-100 redacted history |
 | `GET` | `/subjects/:subjectId/reports` | Authenticated | Stage 2 report list and empty state |
 | `POST` | `/subjects/:subjectId/reports/rebuild` | Admin/Data Manager | Rebuild from stored C1 events |
 | `GET` | `/reports/:reportId` | Authenticated | Read one report instance and fields |
@@ -187,9 +198,9 @@ Common status codes:
 | `GET` | `/export/subjects` | Admin/Data Manager/Monitor | Filtered CSV export |
 | `GET` | `/audit` | Admin/Auditor | Redacted global audit history |
 | `GET` | `/audit/:id/sensitive-details` | Admin/Auditor | Deliberately reveal audit snapshots |
-| `GET` | `/sync/clinical-one/status` | Admin | Sanitized source, mapping, schedule, cursor, and run state |
-| `GET` | `/sync/clinical-one/runs` | Admin | Durable Clinical One run history |
-| `POST` | `/sync/clinical-one/runs` | Admin | Queue incremental or explicit reprocess run |
+| `GET` | `/sync/clinical-one/status` | Admin/Monitor | Sanitized source, mapping, schedule, cursor, and run state |
+| `GET` | `/sync/clinical-one/runs` | Admin/Monitor | Durable Clinical One run history |
+| `POST` | `/sync/clinical-one/runs` | Admin/Monitor | Queue incremental or explicit reprocess run |
 | `PATCH` | `/sync/clinical-one/schedule` | Admin | Configure persistent automatic synchronization |
 
 Paths in the remaining sections are relative to `/api`. The same controllers
@@ -224,6 +235,8 @@ Response:
       "import:manage",
       "export:read",
       "audit:read",
+      "sync:read",
+      "sync:trigger",
       "sync:manage",
       "status:manage",
       "config:read",
@@ -270,6 +283,8 @@ Response:
       "import:manage",
       "export:read",
       "audit:read",
+      "sync:read",
+      "sync:trigger",
       "sync:manage",
       "status:manage",
       "config:read",
@@ -350,13 +365,17 @@ Query parameters:
 
 | Parameter | Type/default | Behaviour |
 | --- | --- | --- |
-| `page` | integer, default `1` | Clamped to `1..100000` |
-| `pageSize` | integer, default `25` | Clamped to `1..100` |
+| `page` | integer, default `1` | Must be within `1..100000`; invalid values return `400` |
+| `pageSize` | integer, default `25` | Must be within `1..100`; invalid values return `400` |
 | `search` | text | Searches ZERO ID, C1 ID, screening number, site, NSC, and visible text values |
 | `site` / `siteCode` | text/list | Case-insensitive site code; comma-separated or repeated values |
 | `status` / `overallStatus` | enum/list | Overall-status filter |
 | `trafficLight` | enum/list | Traffic-light filter |
 | `nsc` / `nscAssignment` | text | Case-insensitive partial NSC match |
+| `assignmentState` | `assigned` / `unassigned` | Select subjects with or without an NSC Assignment |
+| `centralReviewStatus` | text/list | Exact case-insensitive Central Review status; comma-separated or repeated values |
+| `registrationDateFrom` / `registrationDateTo` | `YYYY-MM-DD` | Inclusive Registration Date range |
+| `dueDateFrom` / `dueDateTo` | `YYYY-MM-DD` | Inclusive effective Stage 1 Due Date range |
 | `showHidden` | boolean, default `false` | Include visible and hidden subjects |
 | `isHidden` | boolean | Select hidden or visible subjects explicitly |
 | `sort` | `field:direction` | Combined sort syntax, for example `subjectNumber:asc` |
@@ -367,14 +386,20 @@ Supported sort fields:
 
 ```text
 subjectNumber, zeroId, c1SubjectId, screeningNumber, site, currentSite,
-registrationDate, overallStatus, trafficLight, createdAt, updatedAt,
-lastSyncedAt
+registrationDate, centralReviewDueDate, dueDate, overallStatus, trafficLight,
+createdAt, updatedAt, lastSyncedAt
 ```
 
 Example:
 
 ```http
 GET /api/subjects?site=Z08&status=OVERDUE&trafficLight=RED&page=1&pageSize=25&sort=subjectNumber:asc
+```
+
+Central Review work-queue example:
+
+```http
+GET /api/subjects?assignmentState=unassigned&centralReviewStatus=Pending&dueDateTo=2026-08-31&sort=centralReviewDueDate:asc
 ```
 
 Response shape:
@@ -419,6 +444,23 @@ Response shape:
 The response also contains the projected Stage 1 fields described in the
 implementation document. Sensitive oncologist, email, state, and postcode
 values are represented only by boolean `...Recorded` fields.
+
+### `GET /subjects/stage-definitions/stage1`
+
+Returns the backend-owned Stage 1 contract used by future UI/API clients:
+
+- `ruleVersion` and explicit `PROVISIONAL` approval status;
+- all 32 current fields in display order, with types and required flags;
+- the sole editable field (`nsc`) and sole overrideable field
+  (`central_review_due_date`);
+- the conditional applicability rule for `central_review_cohort`;
+- the Registration Date plus 14 calendar-day due-date rule;
+- the `Australia/Sydney` overdue boundary;
+- effective-value precedence; and
+- status priority `OVERDUE > MISSING > PENDING > COMPLETE > NOT_APPLICABLE`.
+
+Clients must display/consume this metadata but must not treat the
+`PROVISIONAL` marker as customer approval.
 
 ### `GET /subjects/:id`
 
@@ -542,12 +584,37 @@ Only Central Review Due Date can be overridden:
 ```
 
 `reason` is required. A new override deactivates the previous active override,
-recalculates subject status, and writes audit history in one transaction.
+records who superseded it and why, recalculates subject status, and writes
+audit history in one transaction. Subject-level locking serializes concurrent
+approved writes, and a database partial unique index independently enforces at
+most one active override for a subject/field.
 
-Accepted values are `YYYY-MM-DD` or ISO timestamps with a timezone. Invalid
-dates return `400`.
+Only `YYYY-MM-DD` is accepted. Invalid dates and timestamps return `400`.
 
 The response is the full subject-detail shape.
+
+### `GET /subjects/:id/field-overrides`
+
+Permission: `subject:history:read` (`ADMIN`, `NCC_MONITOR`, and `AUDITOR`).
+
+Query parameters are `page`, `pageSize`, and `status=all|active|inactive`.
+The response contains the date, approval reason, active state, creator,
+creation time, deactivation actor/time, and deactivation reason. It never
+returns deleted rows because this API has no override-delete operation.
+
+### `PATCH /subjects/:id/field-overrides/:overrideId/deactivate`
+
+Roles: `ADMIN`, `NCC_MONITOR`.
+
+```json
+{
+  "reason": "Extension no longer applies"
+}
+```
+
+The operation marks the active row inactive, records lifecycle metadata,
+restores the derived due date, recalculates status, and writes audit history in
+one transaction. An already inactive override returns `409`.
 
 ### `PATCH /subjects/:id/hidden`
 
@@ -572,12 +639,29 @@ Restore:
 ```
 
 The exact boolean values `true`, `false`, `1`, `0`, `"true"`, and `"false"`
-are accepted. Other values return `400`. Restoring a subject clears its stored
-hidden reason. The response is the mapped subject object.
+are accepted. Other values return `400`. A non-empty reason is required for an
+actual state change. Repeating the current state is an idempotent no-op.
+Restoring a subject clears its stored hidden reason, while the earlier reason
+remains in audit history. The response is the mapped subject object.
+
+### `GET /subjects/:id/assignment-history`
+
+Permission: `subject:history:read`. Supports `page` and `pageSize`. It returns
+only the previous/current NSC values, reason, actor, and timestamp extracted
+from retained audit records. It never returns full audit snapshots or other
+subject fields.
+
+### `GET /subjects/:id/history`
+
+Permission: `subject:history:read`. Supports `page`, `pageSize`, and optional
+exact `action` such as `SUBJECT_HIDE`. Results include safe actor metadata and
+redacted snapshot-availability flags. Raw `beforeJson`/`afterJson` remain
+available only through the separately authorised global audit reveal endpoint.
 
 ### `GET /subjects/:id/audit`
 
-Returns the newest 100 audit entries for the subject. A missing subject returns
+Legacy compatibility route. Returns the newest 100 audit entries for the
+subject. Permission is `subject:history:read`. A missing subject returns
 `404`. `beforeJson` and `afterJson` are never returned by this list endpoint.
 Each record instead contains:
 
@@ -1138,6 +1222,9 @@ Response content type:
 text/csv; charset=utf-8
 ```
 
+The response uses `Content-Disposition: attachment; filename="zero2-subjects.csv"`
+and cannot be cached.
+
 The CSV contains a UTF-8 BOM for Excel compatibility. Cells beginning with a
 spreadsheet formula trigger (`=`, `+`, `-`, or `@`) are prefixed so Excel
 treats them as literal text. Internal `fieldValues` JSON is not exported.
@@ -1179,8 +1266,10 @@ The reveal response also uses `Cache-Control: no-store` and
 
 ## 15. Clinical One synchronization control plane
 
-Every endpoint in this section requires `sync:manage` (`ADMIN` by default) and
-returns no credentials, tokens, or raw Oracle response values.
+Read endpoints require `sync:read`; manual trigger requires `sync:trigger`.
+Both are assigned to `ADMIN` and `NCC_MONITOR`. Schedule mutation requires
+`sync:manage`, assigned only to `ADMIN`. No endpoint returns credentials,
+tokens, or raw Oracle response values.
 
 ### `GET /sync/clinical-one/status`
 
@@ -1221,7 +1310,9 @@ An explicit reprocess request is:
 Start must precede end and the default maximum is 31 days. Reprocessing never
 advances or regresses the incremental cursor. Identical execution/source/study/
 mode/window/mapping requests reuse one durable job identity. A second distinct
-manual run is rejected while another sync is queued or running.
+manual run is rejected while another sync is queued or running. Both window
+timestamps must include `Z` or an explicit UTC offset; date-only and
+timezone-less values return `400`.
 
 ### `PATCH /sync/clinical-one/schedule`
 

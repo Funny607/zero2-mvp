@@ -127,7 +127,8 @@ model User {
   storedFiles           StoredFile[]
   backgroundJobs        BackgroundJob[]
   manualValues          ManualValue[]
-  fieldOverrides        FieldOverride[]
+  fieldOverrides        FieldOverride[]                @relation("FieldOverrideUpdatedBy")
+  deactivatedOverrides  FieldOverride[]                @relation("FieldOverrideDeactivatedBy")
   configurationProfiles ConfigurationProfile[]         @relation("ConfigurationProfileCreator")
   configurationVersions ConfigurationVersion[]         @relation("ConfigurationVersionCreator")
   c1SyncConfigurations  ClinicalOneSyncConfiguration[]
@@ -160,6 +161,7 @@ model Subject {
   overdueCount       Int           @default(0)
   lastSyncedAt       DateTime?
   statusCalculatedAt DateTime?
+  stage1DueDate      DateTime?
   createdAt          DateTime      @default(now())
   updatedAt          DateTime      @updatedAt
 
@@ -181,6 +183,7 @@ model Subject {
   @@index([trafficLight])
   @@index([isHidden])
   @@index([lastSyncedAt])
+  @@index([stage1DueDate])
 }
 
 model MonitoringField {
@@ -241,24 +244,30 @@ model ManualValue {
 }
 
 model FieldOverride {
-  id           String          @id @default(uuid())
-  subjectId    String
-  subject      Subject         @relation(fields: [subjectId], references: [id], onDelete: Cascade)
-  fieldId      String
-  field        MonitoringField @relation(fields: [fieldId], references: [id])
-  valueText    String?
-  valueDate    DateTime?
-  valueNumber  Float?
-  valueBoolean Boolean?
-  valueJson    Json?
-  reason       String
-  isActive     Boolean         @default(true)
-  updatedById  String
-  updatedBy    User            @relation(fields: [updatedById], references: [id])
-  createdAt    DateTime        @default(now())
-  updatedAt    DateTime        @updatedAt
+  id                 String          @id @default(uuid())
+  subjectId          String
+  subject            Subject         @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  fieldId            String
+  field              MonitoringField @relation(fields: [fieldId], references: [id])
+  valueText          String?
+  valueDate          DateTime?
+  valueNumber        Float?
+  valueBoolean       Boolean?
+  valueJson          Json?
+  reason             String
+  isActive           Boolean         @default(true)
+  updatedById        String
+  updatedBy          User            @relation("FieldOverrideUpdatedBy", fields: [updatedById], references: [id])
+  deactivatedAt      DateTime?
+  deactivatedById    String?
+  deactivatedBy      User?           @relation("FieldOverrideDeactivatedBy", fields: [deactivatedById], references: [id], onDelete: SetNull)
+  deactivationReason String?
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
 
   @@index([subjectId, fieldId, isActive])
+  @@index([subjectId, fieldId, createdAt])
+  @@index([deactivatedById])
 }
 
 model ImportBatch {
@@ -755,6 +764,7 @@ model AuditLog {
   createdAt   DateTime @default(now())
 
   @@index([subjectId])
+  @@index([subjectId, createdAt])
   @@index([createdAt])
 }
 

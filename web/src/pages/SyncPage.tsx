@@ -7,7 +7,7 @@ import {
   RotateCcw,
   ShieldCheck,
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { apiRequest, queryString } from '../api/client';
 import type {
   ClinicalOneSyncConfiguration,

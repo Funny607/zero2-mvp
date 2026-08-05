@@ -38,9 +38,39 @@ describe('PermissionsGuard', () => {
     expect(guard.canActivate(context(UserRoleName.AUDITOR))).toBe(true);
 
     (reflector.getAllAndOverride as jest.Mock).mockReturnValue([
+      Permission.SUBJECT_HISTORY_READ,
+    ]);
+    expect(guard.canActivate(context(UserRoleName.AUDITOR))).toBe(true);
+
+    (reflector.getAllAndOverride as jest.Mock).mockReturnValue([
       Permission.SYNC_MANAGE,
     ]);
     expect(() => guard.canActivate(context(UserRoleName.AUDITOR))).toThrow(
+      ForbiddenException,
+    );
+  });
+
+  it('allows NCC monitors to inspect and trigger sync but not change its schedule', () => {
+    const reflector = {
+      getAllAndOverride: jest.fn().mockReturnValue([Permission.SYNC_READ]),
+    } as unknown as Reflector;
+    const guard = new PermissionsGuard(reflector);
+    expect(guard.canActivate(context(UserRoleName.NCC_MONITOR))).toBe(true);
+
+    (reflector.getAllAndOverride as jest.Mock).mockReturnValue([
+      Permission.SUBJECT_HISTORY_READ,
+    ]);
+    expect(guard.canActivate(context(UserRoleName.NCC_MONITOR))).toBe(true);
+
+    (reflector.getAllAndOverride as jest.Mock).mockReturnValue([
+      Permission.SYNC_TRIGGER,
+    ]);
+    expect(guard.canActivate(context(UserRoleName.NCC_MONITOR))).toBe(true);
+
+    (reflector.getAllAndOverride as jest.Mock).mockReturnValue([
+      Permission.SYNC_MANAGE,
+    ]);
+    expect(() => guard.canActivate(context(UserRoleName.NCC_MONITOR))).toThrow(
       ForbiddenException,
     );
   });
@@ -51,6 +81,13 @@ describe('PermissionsGuard', () => {
     } as unknown as Reflector;
     const guard = new PermissionsGuard(reflector);
     expect(guard.canActivate(context(UserRoleName.READ_ONLY))).toBe(true);
+
+    (reflector.getAllAndOverride as jest.Mock).mockReturnValue([
+      Permission.SUBJECT_HISTORY_READ,
+    ]);
+    expect(() => guard.canActivate(context(UserRoleName.READ_ONLY))).toThrow(
+      ForbiddenException,
+    );
 
     (reflector.getAllAndOverride as jest.Mock).mockReturnValue([
       Permission.CONFIG_MANAGE,

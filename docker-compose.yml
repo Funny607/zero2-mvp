@@ -33,7 +33,7 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    command: sh -c "npm run db:migrate:deploy && npm run db:seed:prod"
+    command: sh -c "npm run db:migrate:deploy && npm run db:seed:prod && npm run db:verify"
 
   api:
     build: .
@@ -49,7 +49,7 @@ services:
     volumes:
       - zero2_uploads:/app/data/uploads
     ports:
-      - "${API_PORT:-3000}:3000"
+      - "${BIND_ADDRESS:-127.0.0.1}:${API_PORT:-3000}:3000"
     command: npm run start:prod
     healthcheck:
       test:
@@ -94,7 +94,7 @@ services:
       api:
         condition: service_healthy
     ports:
-      - "${WEB_PORT:-8080}:8080"
+      - "${BIND_ADDRESS:-127.0.0.1}:${WEB_PORT:-8080}:8080"
     healthcheck:
       test: ["CMD-SHELL", "wget --quiet --spider http://127.0.0.1:8080/web-health || exit 1"]
       interval: 10s

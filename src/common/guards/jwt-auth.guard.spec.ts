@@ -61,4 +61,19 @@ describe('JwtAuthGuard', () => {
       ),
     ).rejects.toBeInstanceOf(UnauthorizedException);
   });
+
+  it.each([
+    '',
+    'Basic credentials',
+    'Bearer',
+    'Bearer valid-token unexpected-token',
+  ])('rejects a malformed authorization header: %s', async (authorization) => {
+    const prisma = { user: { findUnique: jest.fn() } };
+    const guard = new JwtAuthGuard(reflector as any, jwt as any, prisma as any);
+
+    await expect(
+      guard.canActivate(context({ headers: { authorization } })),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(jwt.verifyAsync).not.toHaveBeenCalled();
+  });
 });
