@@ -1,9 +1,19 @@
 import { Injectable } from '@nestjs/common';
-import { BackgroundJob, BackgroundJobType, JobStatus } from '@prisma/client';
+import {
+  BackgroundJob,
+  BackgroundJobType,
+  ClinicalOneSyncErrorPhase,
+  JobStatus,
+} from '@prisma/client';
 import { isClinicalOneApiSyncEnabled } from '../common/config/clinical-one-api-source.config';
 import { getClinicalOneSyncHeartbeatMs } from '../common/config/clinical-one-sync.config';
 import { ApiClinicalOneSyncSource } from './api-clinical-one-sync.source';
-import { ClinicalOneConfigError, ClinicalOneSyncError } from './clinical-one.errors';
+import {
+  ClinicalOneConfigError,
+  ClinicalOneContractError,
+  ClinicalOneRequestError,
+  ClinicalOneSyncError,
+} from './clinical-one.errors';
 import { ClinicalOneSnapshotProjectionService } from './clinical-one-snapshot-projection.service';
 import {
   ClinicalOneSyncPersistenceService,
@@ -96,6 +106,8 @@ export class ClinicalOneSyncJobHandler {
     };
     let heartbeatLoop: ClinicalOneSyncHeartbeatLoop | null = null;
     let subjectFailureCode: string | null = null;
+    let phase: ClinicalOneSyncErrorPhase = ClinicalOneSyncErrorPhase.RUN;
+    const attemptNumber = Math.max(1, job.attemptCount || 1);
     try {
       if (job.type !== BackgroundJobType.C1_INCREMENTAL_SYNC) {
         throw new ClinicalOneSyncError('WRONG_JOB_TYPE');
@@ -122,8 +134,11 @@ export class ClinicalOneSyncJobHandler {
       );
       heartbeatLoop.start();
 
+      phase = ClinicalOneSyncErrorPhase.DISCOVERY;
       const discoveredSubjectIds = await source.discoverSubjectIds(payload);
+      phase = ClinicalOneSyncErrorPhase.HEARTBEAT;
       heartbeatLoop.assertHealthy();
+      phase = ClinicalOneSyncErrorPhase.DISCOVERY;
       if (!Array.isArray(discoveredSubjectIds)) {
         throw new ClinicalOneSyncError('INVALID_DISCOVERY_RESPONSE');
       }
@@ -137,51 +152,78 @@ export class ClinicalOneSyncJobHandler {
         }
       }
       counters.discovered = subjectIds.length;
+      phase = ClinicalOneSyncErrorPhase.RUN;
       await this.persistence.markDiscovered(context.runId, subjectIds.length);
+      phase = ClinicalOneSyncErrorPhase.HEARTBEAT;
       await heartbeatLoop.pulse();
 
       for (const c1SubjectId of subjectIds) {
+        phase = ClinicalOneSyncErrorPhase.HEARTBEAT;
         heartbeatLoop.assertHealthy();
         try {
+          phase = ClinicalOneSyncErrorPhase.SUBJECT_LOAD;
           const snapshot = await source.loadSubjectSnapshot(
             payload,
             c1SubjectId,
           );
+          phase = ClinicalOneSyncErrorPhase.HEARTBEAT;
           heartbeatLoop.assertHealthy();
+          phase = ClinicalOneSyncErrorPhase.SUBJECT_LOAD;
           if (snapshot.c1SubjectId !== c1SubjectId) {
             throw new ClinicalOneSyncError('SUBJECT_ID_MISMATCH');
           }
+          phase = ClinicalOneSyncErrorPhase.SNAPSHOT_PERSIST;
           const stored = await this.persistence.persistSnapshot(
             context.runId,
             payload,
             snapshot,
           );
+          phase = ClinicalOneSyncErrorPhase.PROJECTION;
           await this.projection.projectSnapshot(stored.snapshotId);
+          phase = ClinicalOneSyncErrorPhase.HEARTBEAT;
           heartbeatLoop.assertHealthy();
           if (stored.changed) counters.changed += 1;
           else counters.unchanged += 1;
         } catch (error) {
-          heartbeatLoop.assertHealthy();
-          if (!subjectFailureCode) {
-            subjectFailureCode =
-              error instanceof ClinicalOneSyncError
-                ? error.code
-                : 'SUBJECT_SNAPSHOT_FAILED';
+          try {
+            heartbeatLoop.assertHealthy();
+          } catch (heartbeatError) {
+            phase = ClinicalOneSyncErrorPhase.HEARTBEAT;
+            throw heartbeatError;
           }
+          const errorCode = this.errorCode(error, 'SUBJECT_SNAPSHOT_FAILED');
+          if (!subjectFailureCode) {
+            subjectFailureCode = errorCode;
+          }
+          await this.persistence.recordError(
+            job.id,
+            attemptNumber,
+            phase,
+            errorCode,
+            {
+              c1SubjectId,
+              retryable: this.retryable(error),
+            },
+          );
           counters.failed += 1;
         }
         counters.processed += 1;
+        phase = ClinicalOneSyncErrorPhase.RUN;
         await this.persistence.updateRunProgress(context.runId, counters);
+        phase = ClinicalOneSyncErrorPhase.HEARTBEAT;
         await heartbeatLoop.pulse();
       }
 
+      phase = ClinicalOneSyncErrorPhase.HEARTBEAT;
       await heartbeatLoop.stop();
       heartbeatLoop = null;
       if (counters.failed > 0) {
+        phase = ClinicalOneSyncErrorPhase.RUN;
         throw new ClinicalOneSyncError(
           subjectFailureCode ?? 'SUBJECT_SNAPSHOT_FAILED',
         );
       }
+      phase = ClinicalOneSyncErrorPhase.RUN;
       await this.persistence.completeRun(
         job.id,
         context.runId,
@@ -196,6 +238,17 @@ export class ClinicalOneSyncJobHandler {
         heartbeatLoop = null;
       }
       const code = this.errorCode(error);
+      try {
+        await this.persistence.recordError(
+          job.id,
+          attemptNumber,
+          phase,
+          code,
+          { retryable: this.retryable(error) },
+        );
+      } catch {
+        // Error telemetry must not block the durable run state transition below.
+      }
       try {
         await this.persistence.failRun(job.id, code, counters);
       } catch {
@@ -253,9 +306,49 @@ export class ClinicalOneSyncJobHandler {
     };
   }
 
-  private errorCode(error: unknown): string {
+  private errorCode(error: unknown, fallback = 'SYNC_FAILED'): string {
     if (error instanceof ClinicalOneSyncError) return error.code;
     if (error instanceof ClinicalOneConfigError) return 'INVALID_SYNC_CONTRACT';
-    return 'SYNC_FAILED';
+    if (error instanceof ClinicalOneContractError) return 'C1_CONTRACT_INVALID';
+    if (error instanceof ClinicalOneRequestError) {
+      if (error.oracleCode) {
+        const normalized = error.oracleCode
+          .toUpperCase()
+          .replace(/[^A-Z0-9]+/g, '_')
+          .replace(/^_+|_+$/g, '')
+          .slice(0, 80);
+        if (normalized) return `C1_${normalized}`.slice(0, 100);
+      }
+      return error.status ? `C1_HTTP_${error.status}` : 'C1_REQUEST_FAILED';
+    }
+    return fallback;
+  }
+
+  private retryable(error: unknown): boolean {
+    if (error instanceof ClinicalOneRequestError) return error.retryable;
+    if (
+      error instanceof ClinicalOneConfigError ||
+      error instanceof ClinicalOneContractError
+    ) {
+      return false;
+    }
+    if (error instanceof ClinicalOneSyncError) {
+      return ![
+        'API_SOURCE_NOT_ENABLED',
+        'CLIENT_CONTEXT_MISMATCH',
+        'FIXTURE_SOURCE_DISABLED',
+        'INVALID_SYNC_CONTRACT',
+        'MAPPING_MODE_MISMATCH',
+        'MAPPING_NOT_PUBLISHED',
+        'MAPPING_STUDY_MISMATCH',
+        'RUN_PAYLOAD_MISMATCH',
+        'SUBJECT_ID_MISMATCH',
+        'UNMAPPED_STUDY_VERSION',
+        'UNSUPPORTED_SYNC_SOURCE',
+        'WRONG_JOB_TYPE',
+        'WRONG_SYNC_SOURCE',
+      ].includes(error.code);
+    }
+    return true;
   }
 }

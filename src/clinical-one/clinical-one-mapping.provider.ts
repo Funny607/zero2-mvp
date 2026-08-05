@@ -1,4 +1,6 @@
 import { Injectable } from '@nestjs/common';
+import { Dirent } from 'fs';
+import { readdir } from 'fs/promises';
 import { resolve } from 'path';
 import { ClinicalOneConfigError } from './clinical-one.errors';
 import {
@@ -12,6 +14,19 @@ const MAPPING_VERSION_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/;
 export interface ClinicalOneLoadedMapping {
   mapping: ClinicalOneMappingDocument;
   fingerprint: string;
+}
+
+export interface ClinicalOneMappingVersionSummary {
+  mappingVersion: string;
+  fingerprint: string;
+  status: ClinicalOneMappingDocument['status'];
+  studyId: string;
+  mode: string;
+  stage: string;
+  studyVersions: string[];
+  activationBlockers: string[];
+  sourceCount: number;
+  fieldCount: number;
 }
 
 function deepFreeze<T>(value: T): T {
@@ -55,6 +70,41 @@ export class ClinicalOneMappingProvider {
       }
       throw error;
     }
+  }
+
+  async list(): Promise<ClinicalOneMappingVersionSummary[]> {
+    let entries: Dirent[];
+    try {
+      entries = await readdir(this.mappingDirectory, { withFileTypes: true });
+    } catch {
+      throw new ClinicalOneConfigError(
+        'Clinical One mapping registry is unavailable',
+      );
+    }
+    const versions = entries
+      .filter((entry) => entry.isFile() && entry.name.endsWith('.json'))
+      .map((entry) => entry.name.slice(0, -'.json'.length))
+      .filter((version) => MAPPING_VERSION_PATTERN.test(version))
+      .sort((left, right) => left.localeCompare(right));
+    return Promise.all(versions.map((version) => this.describe(version)));
+  }
+
+  async describe(
+    mappingVersion: string,
+  ): Promise<ClinicalOneMappingVersionSummary> {
+    const { mapping, fingerprint } = await this.get(mappingVersion);
+    return {
+      mappingVersion: mapping.mappingVersion,
+      fingerprint,
+      status: mapping.status,
+      studyId: mapping.studyId,
+      mode: mapping.mode,
+      stage: mapping.stage,
+      studyVersions: [...mapping.studyVersions],
+      activationBlockers: [...mapping.activationBlockers],
+      sourceCount: mapping.sources.length,
+      fieldCount: mapping.fields.length,
+    };
   }
 
   private async load(mappingVersion: string): Promise<ClinicalOneLoadedMapping> {

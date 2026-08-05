@@ -1,6 +1,6 @@
 # ZERO2 Monitoring Dashboard — Clinical One Control Plane
 
-Current baseline: `2.5.0-stage1-backend`
+Current baseline: `2.7.0-clinical-one-demo`
 Runtime scope: React web application + NestJS API + background worker + PostgreSQL
 
 ZERO2 is a clinical monitoring application that imports a Clinical One Subject
@@ -26,6 +26,16 @@ scheduled synchronization, persistent cursor/schedule visibility, explicit
 reprocess windows, durable run history, a dedicated administrator UI, and an
 isolated fixture-to-dashboard Docker/PostgreSQL acceptance path. The real API
 source remains fail-closed until customer confirmation and mapping publication.
+Phase 3 adds the backend contract for the final Filter sidebar: an active,
+UI-neutral filter catalogue plus owner-scoped saved views, immutable-version
+pinning, explicit rebase, optimistic revisions, pinned query execution, CSV
+export, database constraints, and value-redacted audit metadata. It does not
+change the checked-in reference UI.
+Phase 4 completes a credential-free Clinical One demo backend: immutable
+mapping registry/selection, full and incremental synchronization, finite-window
+reprocess, scheduled/manual execution, durable deduplication/retry/history,
+safe per-attempt errors, and a deterministic multi-subject fixture path. Live
+Sandbox compatibility remains an explicit later acceptance gate.
 
 ## Documentation
 
@@ -34,6 +44,8 @@ source remains fail-closed until customer confirmation and mapping publication.
 - [Code-audit handoff, preserved behaviour, and remaining approvals](docs/CODE_AUDIT_HANDOFF.md)
 - [Phase 1 backend foundation, database bootstrap, and CI](docs/PHASE1_BACKEND_FOUNDATION.md)
 - [Phase 2 Stage 1 backend completion](docs/PHASE2_STAGE1_BACKEND.md)
+- [Phase 3 Filter backend completion and frontend handoff](docs/PHASE3_FILTER_BACKEND.md)
+- [Phase 4 Clinical One demo integration and Sandbox gate](docs/PHASE4_CLINICAL_ONE_DEMO.md)
 - [Sprint 2 batch 1 handoff](docs/SPRINT2_BATCH1.md)
 - [Sprint 2 batch 2 handoff](docs/SPRINT2_BATCH2.md)
 - [Sprint 2 batch 2 test-pack correction R1](docs/SPRINT2_BATCH2_TEST_PACK_R1.md)
@@ -66,8 +78,8 @@ the supplied Clinical One long-form data:
 - PostgreSQL backup restored into an isolated database with all compared table
   counts matching.
 
-The current Stage 1 backend baseline has passed 63 backend Jest suites (294
-tests), 14 foundation-script tests, 5 frontend Vitest suites (11 tests), both
+The current Phase 4 combined baseline has passed 64 backend Jest suites (319
+tests), 22 foundation-script tests, 5 frontend Vitest suites (11 tests), both
 production builds, ESLint, Prisma client generation/schema validation, OpenAPI
 checks, and checked-in 25-source/30-field Clinical One mapping contract tests.
 Production and complete npm dependency audits report zero known vulnerabilities.
@@ -76,8 +88,11 @@ snapshot projection, report projection, permissions, DTOs, worker ownership,
 dependency health, import integration, sensitive-detail contracts, web API
 utilities, role mapping, and OpenAPI. The isolated Docker/PostgreSQL acceptance
 completed successfully on Windows PowerShell 7.6.3 with Docker Desktop/WSL2:
-all 13 migrations, database invariants, the 11-step API/worker smoke path, and
-post-test service health passed.
+all 13 then-committed migrations, database invariants, the prior 11-step
+API/worker smoke path, and post-test service health passed. Phase 3 adds the
+14th migration and a 12-step saved-filter smoke path; Phase 4 adds the 15th
+migration plus the full/mapping/history/error fixture E2E path for the next
+Docker run.
 
 ## Included capabilities
 
@@ -98,6 +113,10 @@ post-test service health passed.
 - Persisted per-stage status snapshots and durable manual/daily recalculation.
 - Versioned JSON/UI-manageable filter profiles with validation, activation,
   rollback, deterministic export, and audit history.
+- UI-neutral active filter/sort contract for the final sidebar implementation.
+- Owner-only personal saved filters with deterministic ordering, one default,
+  immutable configuration pinning, explicit rebase, revision conflicts,
+  safe execution, and full matching-row CSV export.
 - Whitelist-only configured subject queries over approved Subject/projection fields.
 - Report-instance Stage 2 draft projection with typed values, raw-event
   lineage, revisions, pending/empty states, and read-only list/detail APIs.
@@ -122,8 +141,9 @@ post-test service health passed.
 - Non-root API/worker images with an upgrade-safe upload-volume initializer.
 - Non-root Nginx web image with same-origin `/api` reverse proxy and security headers.
 - Jest/Vitest unit and contract tests plus an extended pytest regression pack.
-- Durable Clinical One manual/reprocess actions, database-coordinated automatic
-  scheduling, safe operational status, and a role-controlled sync UI.
+- Durable Clinical One full/incremental/reprocess actions, immutable mapping
+  registry/selection, database-coordinated automatic scheduling,
+  deduplication/retry, and safe run/attempt/error history.
 
 Clinical One values are read-only. The only approved local subject writes are
 NSC Assignment, Central Review Due Date override, and hide/restore.
@@ -162,6 +182,7 @@ zero2-mvp/
   src/
     common/                   security, guards, utilities
     configuration/            version lifecycle and safe filter compiler
+    saved-filters/             personal filter persistence, query, export APIs
     jobs/                     queue, job API, worker loop
     projections/              effective fields and per-stage status jobs
     reports/                  report-instance Stage 2 draft middleware
@@ -555,14 +576,18 @@ explicitly.
 - `/api/jobs` — durable progress, attempts, failure details, retry, and status
   recalculation enqueueing.
 - `/api/configurations` — JSON import/export, draft filter CRUD, lifecycle,
-  active configuration discovery, and safe configured subject queries.
+  active configuration discovery, UI-neutral filter contract, and safe
+  configured subject queries.
+- `/api/saved-filters` — owner-scoped sidebar state, CRUD, rebase, pinned query,
+  and protected CSV export.
 - `/api/dashboard` — status totals and last successful ingestion.
 - `/api/analytics` — site/status/light aggregates.
 - `/api/export` — complete filtered CSV export.
 - `/api/audit` — recent global audit events.
 - `/api/health` — process liveness, API readiness, and full-system health.
-- `/api/sync/clinical-one` — guarded durable Clinical One status, runs, manual
-  trigger, and administrator-only schedule control.
+- `/api/sync/clinical-one` — guarded durable Clinical One status, mapping
+  registry, full/incremental/reprocess runs, retry, history, and
+  administrator-only mapping/schedule control.
 
 Every group is also exposed beneath `/api/v1`. OpenAPI is available when
 `ENABLE_API_DOCS=true`.
@@ -608,10 +633,10 @@ not target or delete a developer's named volumes.
 
 ### Complete Docker integration verification
 
-The recommended UI batch 1 command builds the stack, waits for container health,
+The recommended Phase 3 command builds the stack, waits for container health,
 checks one-shot initialization and all migrations, then runs a non-clinical
-async-import smoke path. It preserves named volumes and leaves the stack
-running for inspection:
+async-import plus saved-filter lifecycle smoke path. It preserves named volumes
+and leaves the stack running for inspection:
 
 ```powershell
 .\scripts\verify_docker_stack.ps1
@@ -627,9 +652,10 @@ Run the isolated synthetic Clinical One pipeline against real PostgreSQL with:
 pwsh -NoProfile -File scripts/verify_clinical_one_docker.ps1
 ```
 
-This uses a separate Compose project and fixture-only override, verifies manual,
-reprocess, scheduled, cursor, lease, projection, and health behaviour, then
-removes only its isolated containers and volumes unless `-KeepStack` is used.
+This uses a separate Compose project and fixture-only override, verifies mapping
+selection, full, incremental, reprocess, retry/history shape, scheduled,
+deduplication, cursor, lease, projection, and health behaviour, then removes
+only its isolated containers and volumes unless `-KeepStack` is used.
 
 ### API smoke test only
 
@@ -733,9 +759,12 @@ credentialed CORS.
 
 - The Clinical One API source is implemented but cannot be activated until the
   test-tenant contract probe resolves the technical blockers, the remaining
-  business mapping is approved, and a mapping is published. The supplied API
-  access email already defines the test connection; full-sync acceptance still
-  uses synthetic fixtures until the probe is run with securely injected credentials.
+  business mapping is approved, and a mapping is published. Full-sync
+  acceptance currently uses synthetic fixtures until approved Sandbox
+  credentials are securely injected and the read-only probe is completed.
+- Stage 5 SSO, account/session policy, production secrets, backups, monitoring,
+  rate limiting, security approval, hosting, and rollback ownership are
+  intentionally excluded because they are assigned to another developer.
 - JWT refresh tokens and a user-management UI are not implemented.
 - Stage 2 remains `stage2-draft-v1` until the project confirms its 18 source
   fields, 8 logical rules, required fields, and due/overdue semantics.

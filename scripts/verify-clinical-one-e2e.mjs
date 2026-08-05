@@ -92,6 +92,26 @@ async function main() {
   assert(initialStatus.readiness.runnable === true, 'Fixture sync profile is not runnable');
   await setSchedule(false);
 
+  const mappings = await request('/sync/clinical-one/mappings');
+  const selectedMapping = mappings.data.find((mapping) => mapping.selected === true);
+  assert(selectedMapping, 'No selected immutable Clinical One mapping was reported');
+  await request('/sync/clinical-one/mapping', {
+    method: 'PATCH',
+    body: JSON.stringify({ mappingVersion: selectedMapping.mappingVersion }),
+  });
+
+  const full = await request('/sync/clinical-one/runs', {
+    method: 'POST',
+    body: JSON.stringify({ execution: 'FULL' }),
+  });
+  await waitForJob(full.job.id);
+
+  const fullDetail = await request(`/sync/clinical-one/runs/${full.run.id}`);
+  assert(fullDetail.execution === 'FULL', 'Full sync run was not persisted as FULL');
+  assert(fullDetail.job.attempts.length >= 1, 'Full sync attempt history is missing');
+  assert(fullDetail.errors.length === 0, 'Successful full sync unexpectedly recorded errors');
+
+  await delay(1_100);
   const incremental = await request('/sync/clinical-one/runs', {
     method: 'POST',
     body: JSON.stringify({ execution: 'INCREMENTAL' }),
@@ -104,8 +124,8 @@ async function main() {
     'Incremental success did not advance the durable cursor',
   );
   assert(
-    afterIncremental.latestSuccessfulRun?.processedSubjects === 1,
-    'Fixture subject was not processed',
+    afterIncremental.latestSuccessfulRun?.processedSubjects === 3,
+    'All fixture subjects were not processed',
   );
 
   const subjects = await request('/subjects?search=MOCK-ZERO2-0001&page=1&pageSize=10');
@@ -120,9 +140,8 @@ async function main() {
     windowStart: firstRun.windowStart,
     windowEnd: firstRun.windowEnd,
   };
-  const reprocess = await request('/sync/clinical-one/runs', {
+  const reprocess = await request(`/sync/clinical-one/runs/${firstRun.id}/reprocess`, {
     method: 'POST',
-    body: JSON.stringify(reprocessBody),
   });
   await waitForJob(reprocess.job.id);
   const repeated = await request('/sync/clinical-one/runs', {
@@ -150,6 +169,7 @@ async function main() {
   );
 
   console.log('Clinical One Docker/PostgreSQL E2E verification passed.');
+  console.log(`Full job: ${full.job.id}`);
   console.log(`Incremental job: ${incremental.job.id}`);
   console.log(`Reprocess job: ${reprocess.job.id}`);
   console.log(`Scheduled job: ${scheduledRun.jobId}`);

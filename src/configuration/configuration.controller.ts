@@ -57,6 +57,11 @@ export class ConfigurationController {
     return this.configurations.getProfile(profileKey);
   }
 
+  @Get(':profileKey/filter-contract')
+  getFilterContract(@Param('profileKey') profileKey: string) {
+    return this.configurations.getFilterContract(profileKey);
+  }
+
   @Get(':profileKey/export')
   export(
     @Param('profileKey') profileKey: string,

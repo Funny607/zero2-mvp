@@ -321,6 +321,44 @@ describe('JobQueueService stale lease recovery', () => {
     expect(transaction.backgroundJob.update).not.toHaveBeenCalled();
   });
 
+  it('allows an NCC monitor with sync trigger permission to retry a sync job', async () => {
+    const current = {
+      id: 'job-c1-retry',
+      type: BackgroundJobType.C1_INCREMENTAL_SYNC,
+      status: JobStatus.FAILED,
+      maxAttempts: 3,
+      attemptCount: 3,
+    };
+    const transaction = {
+      backgroundJob: {
+        findUnique: jest.fn().mockResolvedValue(current),
+        update: jest.fn().mockResolvedValue({
+          ...current,
+          status: JobStatus.PENDING,
+        }),
+      },
+      importBatch: { updateMany: jest.fn() },
+      clinicalOneSyncRun: { updateMany: jest.fn() },
+      clinicalOneSyncCursor: { updateMany: jest.fn() },
+      auditLog: { create: jest.fn() },
+    };
+    const service = new JobQueueService({
+      $transaction: jest.fn((callback: any) => callback(transaction)),
+    } as any);
+
+    await expect(
+      service.retry('job-c1-retry', {
+        id: 'user-1',
+        role: UserRoleName.NCC_MONITOR,
+      } as any),
+    ).resolves.toMatchObject({ status: JobStatus.PENDING });
+    expect(transaction.clinicalOneSyncRun.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: JobStatus.PENDING }),
+      }),
+    );
+  });
+
   it('allows a data manager to retry an import job', async () => {
     const current = {
       id: 'job-import-1',

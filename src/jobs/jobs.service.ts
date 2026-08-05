@@ -606,7 +606,7 @@ export class JobQueueService {
   private assertRetryPermission(type: BackgroundJobType, user: RequestUser): void {
     const requiredPermission =
       type === BackgroundJobType.C1_INCREMENTAL_SYNC
-        ? Permission.SYNC_MANAGE
+        ? Permission.SYNC_TRIGGER
         : type === BackgroundJobType.RECALCULATE_STATUS
           ? Permission.STATUS_MANAGE
           : Permission.IMPORT_MANAGE;

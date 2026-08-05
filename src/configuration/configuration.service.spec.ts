@@ -41,6 +41,41 @@ function draftVersion(filters = [validFilter()]) {
 }
 
 describe('ConfigurationService', () => {
+  it('publishes an active, UI-neutral filter contract for the sidebar', async () => {
+    const prisma = {
+      configurationProfile: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'profile-1',
+          key: 'subject-dashboard',
+          activeVersion: {
+            ...draftVersion(),
+            status: ConfigurationVersionStatus.ACTIVE,
+            activatedAt: new Date('2026-08-06T00:00:00Z'),
+          },
+        }),
+      },
+    };
+    const service = new ConfigurationService(prisma as any, {} as any);
+
+    const contract = await service.getFilterContract('subject-dashboard');
+
+    expect(contract).toEqual(
+      expect.objectContaining({
+        profile: expect.objectContaining({ key: 'subject-dashboard' }),
+        configuration: expect.objectContaining({ versionNumber: 2 }),
+        limits: { maxFiltersPerQuery: 20, maxPageSize: 100 },
+        filters: [
+          expect.objectContaining({
+            key: 'site',
+            cardinality: 'MANY',
+            valueType: ValueType.TEXT,
+          }),
+        ],
+      }),
+    );
+    expect(contract.sort.fields).toContain('stage1DueDate');
+  });
+
   it('transitions a safe draft to VALIDATED and records the report', async () => {
     const version = draftVersion();
     const transaction = {

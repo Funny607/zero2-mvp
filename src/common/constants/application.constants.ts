@@ -1,1 +1,1 @@
-export const APPLICATION_VERSION = '2.5.0-stage1-backend';
+export const APPLICATION_VERSION = '2.7.0-clinical-one-demo';

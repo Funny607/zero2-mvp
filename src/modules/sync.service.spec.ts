@@ -3,6 +3,7 @@ import {
   ClinicalOneSyncSource,
   JobStatus,
 } from '@prisma/client';
+import { ClinicalOneConfigError } from '../clinical-one/clinical-one.errors';
 import { SyncService } from './sync.service';
 
 const configuration = {
@@ -43,8 +44,15 @@ function serviceWith(overrides: Record<string, any> = {}) {
     $transaction: jest.fn((callback: any) => callback(prisma)),
     ...overrides,
   };
-  const jobs = { enqueueClinicalOneSync: jest.fn() };
-  const mappingProvider = { get: jest.fn() };
+  const jobs = {
+    enqueueClinicalOneSync: jest.fn(),
+    retry: jest.fn(),
+  };
+  const mappingProvider = {
+    get: jest.fn(),
+    list: jest.fn(),
+    describe: jest.fn(),
+  };
   return {
     prisma,
     jobs,
@@ -128,6 +136,189 @@ describe('SyncService control plane', () => {
         windowEnd: new Date('2026-08-04T01:15:00.000Z'),
       }),
     );
+  });
+
+  it('queues an unbounded full discovery with a server-owned audit window', async () => {
+    const { service, prisma, jobs } = serviceWith();
+    prisma.backgroundJob.findFirst.mockResolvedValue(null);
+    jobs.enqueueClinicalOneSync.mockResolvedValue({
+      id: 'job-full',
+      status: JobStatus.PENDING,
+    });
+    prisma.clinicalOneSyncRun.findUnique.mockResolvedValue({ id: 'run-full' });
+
+    await service.trigger(
+      { id: 'user-1' } as any,
+      { execution: ClinicalOneSyncExecution.FULL },
+      new Date('2026-08-04T01:15:00.789Z'),
+    );
+
+    expect(jobs.enqueueClinicalOneSync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        execution: ClinicalOneSyncExecution.FULL,
+        windowStart: new Date(0),
+        windowEnd: new Date('2026-08-04T01:15:00.000Z'),
+      }),
+    );
+    expect(prisma.clinicalOneSyncCursor.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('lists and atomically selects an immutable mapping version with audit', async () => {
+    const { service, prisma, mappingProvider } = serviceWith();
+    const summary = {
+      mappingVersion: 'fixture-v2',
+      fingerprint: 'f'.repeat(64),
+      status: 'DRAFT',
+      studyId: configuration.studyId,
+      mode: configuration.mode,
+      stage: 'stage1',
+      studyVersions: ['fixture-1.0.0'],
+      activationBlockers: ['SANDBOX_PROBE_REQUIRED'],
+      sourceCount: 25,
+      fieldCount: 30,
+    };
+    mappingProvider.list.mockResolvedValue([summary]);
+    mappingProvider.describe.mockResolvedValue(summary);
+    prisma.backgroundJob.findFirst.mockResolvedValue(null);
+    prisma.clinicalOneSyncConfiguration.update.mockResolvedValue({
+      ...configuration,
+      mappingVersion: summary.mappingVersion,
+      updatedById: 'user-1',
+    });
+
+    await expect(service.mappings()).resolves.toMatchObject({
+      activeMappingVersion: configuration.mappingVersion,
+      data: [{ mappingVersion: 'fixture-v2', selected: false }],
+    });
+    await expect(
+      service.updateMapping(
+        { id: 'user-1' } as any,
+        { mappingVersion: 'fixture-v2' },
+      ),
+    ).resolves.toMatchObject({
+      mapping: { mappingVersion: 'fixture-v2', selected: true },
+    });
+    expect(prisma.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          action: 'C1_SYNC_MAPPING_UPDATED',
+          beforeJson: { mappingVersion: configuration.mappingVersion },
+          afterJson: expect.objectContaining({
+            mappingVersion: 'fixture-v2',
+            fingerprint: 'f'.repeat(64),
+          }),
+        }),
+      }),
+    );
+  });
+
+  it('maps unregistered mapping versions to safe client errors', async () => {
+    const { service, mappingProvider } = serviceWith();
+    mappingProvider.describe.mockRejectedValue(
+      new ClinicalOneConfigError('private path or parser detail'),
+    );
+
+    await expect(service.mapping('missing-v1')).rejects.toMatchObject({
+      status: 404,
+      message: 'Clinical One mapping version not found',
+    });
+    await expect(
+      service.updateMapping(
+        { id: 'user-1' } as any,
+        { mappingVersion: 'missing-v1' },
+      ),
+    ).rejects.toMatchObject({
+      status: 400,
+      message: 'Clinical One mapping version is not registered',
+    });
+  });
+
+  it('returns run attempts and safe errors and retries by run id', async () => {
+    const { service, prisma, jobs } = serviceWith();
+    const run = {
+      id: 'run-1',
+      jobId: 'job-1',
+      studyId: configuration.studyId,
+      mode: configuration.mode,
+      job: { attempts: [{ attemptNumber: 1, status: JobStatus.FAILED }] },
+      errors: [
+        {
+          phase: 'SUBJECT_LOAD',
+          errorCode: 'C1_HTTP_503',
+          subjectReference: 'a'.repeat(64),
+        },
+      ],
+    };
+    prisma.clinicalOneSyncRun.findUnique.mockResolvedValue(run);
+    jobs.retry.mockResolvedValue({ id: 'job-1', status: JobStatus.PENDING });
+
+    await expect(service.run('run-1')).resolves.toMatchObject({
+      id: 'run-1',
+      errors: [{ subjectReference: 'a'.repeat(64) }],
+    });
+    await expect(
+      service.retry({ id: 'user-1' } as any, 'run-1'),
+    ).resolves.toMatchObject({
+      job: { id: 'job-1', status: JobStatus.PENDING },
+    });
+    expect(jobs.retry).toHaveBeenCalledWith('job-1', { id: 'user-1' });
+  });
+
+  it('reprocesses the exact window of a prior run under the selected mapping', async () => {
+    const { service, prisma, jobs } = serviceWith();
+    const priorRun = {
+      id: 'run-prior',
+      jobId: 'job-prior',
+      studyId: configuration.studyId,
+      mode: configuration.mode,
+      windowStart: new Date('2026-08-04T00:00:00.000Z'),
+      windowEnd: new Date('2026-08-04T01:00:00.000Z'),
+    };
+    prisma.clinicalOneSyncRun.findUnique
+      .mockResolvedValueOnce(priorRun)
+      .mockResolvedValueOnce({ id: 'run-reprocess' });
+    prisma.backgroundJob.findFirst.mockResolvedValue(null);
+    jobs.enqueueClinicalOneSync.mockResolvedValue({
+      id: 'job-reprocess',
+      status: JobStatus.PENDING,
+    });
+
+    await expect(
+      service.reprocess(
+        { id: 'user-1' } as any,
+        'run-prior',
+        new Date('2026-08-05T00:00:00.000Z'),
+      ),
+    ).resolves.toMatchObject({
+      sourceRunId: 'run-prior',
+      job: { id: 'job-reprocess' },
+    });
+    expect(jobs.enqueueClinicalOneSync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        execution: ClinicalOneSyncExecution.REPROCESS,
+        mappingVersion: configuration.mappingVersion,
+        windowStart: priorRun.windowStart,
+        windowEnd: priorRun.windowEnd,
+      }),
+    );
+  });
+
+  it('requires a new FULL execution instead of reprocessing its unbounded audit window', async () => {
+    const { service, prisma, jobs } = serviceWith();
+    prisma.clinicalOneSyncRun.findUnique.mockResolvedValue({
+      id: 'run-full',
+      jobId: 'job-full',
+      studyId: configuration.studyId,
+      mode: configuration.mode,
+      execution: ClinicalOneSyncExecution.FULL,
+      windowStart: new Date(0),
+      windowEnd: new Date('2026-08-04T01:00:00.000Z'),
+    });
+
+    await expect(
+      service.reprocess({ id: 'user-1' } as any, 'run-full'),
+    ).rejects.toThrow('starting a new FULL execution');
+    expect(jobs.enqueueClinicalOneSync).not.toHaveBeenCalled();
   });
 
   it('rejects a second manual run while one is active', async () => {

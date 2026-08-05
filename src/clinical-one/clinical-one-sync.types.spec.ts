@@ -46,6 +46,21 @@ describe('Clinical One sync job payload', () => {
     ).toMatchObject({ execution: ClinicalOneSyncExecution.REPROCESS });
   });
 
+  it('accepts an explicit full execution audit window', () => {
+    expect(
+      parseClinicalOneSyncJobPayload({
+        studyId: STUDY_ID,
+        mode: 'test',
+        source: ClinicalOneSyncSource.FIXTURE,
+        execution: ClinicalOneSyncExecution.FULL,
+        trigger: 'MANUAL',
+        mappingVersion: 'fixture-v2',
+        windowStart: '1970-01-01T00:00:00Z',
+        windowEnd: '2026-08-03T00:10:00Z',
+      }),
+    ).toMatchObject({ execution: ClinicalOneSyncExecution.FULL });
+  });
+
   it.each([
     { studyId: 'lowercase' },
     { mode: 'production' },

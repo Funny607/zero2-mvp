@@ -132,13 +132,13 @@ try {
   & docker compose exec -T api npm run db:verify
   Assert-LastExitCode "Database migration and seed verification"
 
-  Write-Host "[5/7] Running the UI batch 1 API/worker smoke path"
+  Write-Host "[5/7] Running the Phase 3 API/worker smoke path"
   & "$PSScriptRoot\smoke_test.ps1" `
     -BaseUrl $BaseUrl `
     -AdminEmail $AdminEmail `
     -AdminPassword $AdminPassword `
     -TimeoutSeconds $WaitTimeoutSeconds
-  Assert-LastExitCode "Sprint 2 UI batch 1 smoke test"
+  Assert-LastExitCode "Phase 3 Filter backend smoke test"
 
   Write-Host "[6/7] Confirming services remain healthy after background work"
   foreach ($service in @("db", "api", "worker", "web")) { Assert-Healthy $service }
@@ -153,9 +153,9 @@ try {
     Write-Host "[7/7] Extended API regression pack skipped (use -RunExtendedTests)"
   }
 
-  Write-Host "ZERO2 Sprint 2 UI batch 1 Docker verification passed."
+  Write-Host "ZERO2 Phase 3 Filter backend Docker verification passed."
 } catch {
-  Write-Warning "UI batch 1 verification failed. Recent service logs follow."
+  Write-Warning "Phase 3 verification failed. Recent service logs follow."
   & docker compose logs --tail 200 db storage-init migrate api worker web
   throw
 } finally {

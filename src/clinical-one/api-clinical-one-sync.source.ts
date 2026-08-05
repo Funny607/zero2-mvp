@@ -1,5 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { ClinicalOneSyncSource } from '@prisma/client';
+import {
+  ClinicalOneSyncExecution,
+  ClinicalOneSyncSource,
+} from '@prisma/client';
 import { isClinicalOneApiSyncEnabled } from '../common/config/clinical-one-api-source.config';
 import { ClinicalOneClient } from './clinical-one.client';
 import { ClinicalOneSyncError } from './clinical-one.errors';
@@ -37,10 +40,13 @@ export class ApiClinicalOneSyncSource implements ClinicalOneSyncSourceAdapter {
     payload: ClinicalOneSyncJobPayload,
   ): Promise<string[]> {
     const { client } = await this.context(payload);
-    const response = await client.getIncrementalSubjectEvents({
-      startDate: new Date(payload.windowStart),
-      endDate: new Date(payload.windowEnd),
-    });
+    const response =
+      payload.execution === ClinicalOneSyncExecution.FULL
+        ? await client.getFullSubjectEvents()
+        : await client.getIncrementalSubjectEvents({
+            startDate: new Date(payload.windowStart),
+            endDate: new Date(payload.windowEnd),
+          });
     const subjectIds: string[] = [];
     const seen = new Set<string>();
     for (const event of response.events) {

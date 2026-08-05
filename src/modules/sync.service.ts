@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import {
@@ -17,10 +18,12 @@ import { getClinicalOneControlPlaneDefaults } from '../common/config/clinical-on
 import {
   ClinicalOneSyncRunQueryDto,
   TriggerClinicalOneSyncDto,
+  UpdateClinicalOneMappingDto,
   UpdateClinicalOneScheduleDto,
 } from '../common/dto/sync.dto';
 import { RequestUser } from '../common/types/request-user.type';
 import { parseTimestampValue } from '../common/utils/value.util';
+import { ClinicalOneConfigError } from '../clinical-one/clinical-one.errors';
 import { ClinicalOneMappingProvider } from '../clinical-one/clinical-one-mapping.provider';
 import { loadClinicalOneConfig } from '../clinical-one/clinical-one.config';
 import { ClinicalOneMode } from '../clinical-one/clinical-one.types';
@@ -140,6 +143,139 @@ export class SyncService {
     };
   }
 
+  async run(id: string) {
+    const configuration = await this.ensureConfiguration();
+    const run = await this.prisma.clinicalOneSyncRun.findUnique({
+      where: { id },
+      include: {
+        job: {
+          include: {
+            attempts: {
+              orderBy: { attemptNumber: 'asc' },
+              select: {
+                id: true,
+                attemptNumber: true,
+                status: true,
+                workerId: true,
+                heartbeatAt: true,
+                startedAt: true,
+                finishedAt: true,
+                errorMessage: true,
+              },
+            },
+          },
+        },
+        errors: {
+          orderBy: [{ attemptNumber: 'asc' }, { createdAt: 'asc' }],
+        },
+      },
+    });
+    if (
+      !run ||
+      run.studyId !== configuration.studyId ||
+      run.mode !== configuration.mode
+    ) {
+      throw new NotFoundException('Clinical One sync run not found');
+    }
+    return run;
+  }
+
+  async mappings() {
+    const configuration = await this.ensureConfiguration();
+    const mappings = await this.mappingProvider.list();
+    return {
+      activeMappingVersion: configuration.mappingVersion,
+      data: mappings.map((mapping) => ({
+        ...mapping,
+        selected: mapping.mappingVersion === configuration.mappingVersion,
+      })),
+    };
+  }
+
+  async mapping(mappingVersion: string) {
+    const configuration = await this.ensureConfiguration();
+    let mapping;
+    try {
+      mapping = await this.mappingProvider.describe(mappingVersion);
+    } catch (error) {
+      if (error instanceof ClinicalOneConfigError) {
+        throw new NotFoundException('Clinical One mapping version not found');
+      }
+      throw error;
+    }
+    if (
+      mapping.studyId !== configuration.studyId ||
+      mapping.mode !== configuration.mode
+    ) {
+      throw new NotFoundException('Clinical One mapping version not found');
+    }
+    return {
+      ...mapping,
+      selected: mapping.mappingVersion === configuration.mappingVersion,
+    };
+  }
+
+  async updateMapping(
+    user: RequestUser,
+    body: UpdateClinicalOneMappingDto,
+  ) {
+    const configuration = await this.ensureConfiguration();
+    let mapping;
+    try {
+      mapping = await this.mappingProvider.describe(body.mappingVersion);
+    } catch (error) {
+      if (error instanceof ClinicalOneConfigError) {
+        throw new BadRequestException(
+          'Clinical One mapping version is not registered',
+        );
+      }
+      throw error;
+    }
+    if (
+      mapping.studyId !== configuration.studyId ||
+      mapping.mode !== configuration.mode
+    ) {
+      throw new BadRequestException(
+        'Mapping study and mode must match the Clinical One sync profile',
+      );
+    }
+    const activeJob = await this.activeJob(configuration);
+    if (activeJob) {
+      throw new ConflictException(
+        'A Clinical One sync is already queued or running',
+      );
+    }
+    const updated = await this.prisma.$transaction(async (transaction) => {
+      const result = await transaction.clinicalOneSyncConfiguration.update({
+        where: { id: configuration.id },
+        data: {
+          mappingVersion: mapping.mappingVersion,
+          updatedById: user.id,
+        },
+      });
+      await transaction.auditLog.create({
+        data: {
+          actorUserId: user.id,
+          action: 'C1_SYNC_MAPPING_UPDATED',
+          entityType: 'ClinicalOneSyncConfiguration',
+          entityId: configuration.id,
+          beforeJson: { mappingVersion: configuration.mappingVersion },
+          afterJson: {
+            mappingVersion: mapping.mappingVersion,
+            fingerprint: mapping.fingerprint,
+            status: mapping.status,
+          },
+        },
+      });
+      return result;
+    });
+    return {
+      configuration: this.configurationResponse(updated),
+      mapping: { ...mapping, selected: true },
+      readiness: await this.readiness(updated),
+    };
+  }
+
   async trigger(
     user: RequestUser,
     body: TriggerClinicalOneSyncDto,
@@ -157,6 +293,47 @@ export class SyncService {
       true,
     );
     return {
+      job,
+      run: await this.prisma.clinicalOneSyncRun.findUnique({
+        where: { jobId: job.id },
+      }),
+    };
+  }
+
+  async retry(user: RequestUser, id: string) {
+    const run = await this.findRun(id);
+    const job = await this.jobs.retry(run.jobId, user);
+    return {
+      job,
+      run: await this.prisma.clinicalOneSyncRun.findUnique({
+        where: { id: run.id },
+      }),
+    };
+  }
+
+  async reprocess(user: RequestUser, id: string, now = new Date()) {
+    const run = await this.findRun(id);
+    if (run.execution === ClinicalOneSyncExecution.FULL) {
+      throw new BadRequestException(
+        'A FULL run must be repeated by starting a new FULL execution',
+      );
+    }
+    const configuration = await this.ensureConfiguration(now);
+    this.assertRunnable(await this.readiness(configuration));
+    const job = await this.enqueue(
+      configuration,
+      {
+        execution: ClinicalOneSyncExecution.REPROCESS,
+        windowStart: run.windowStart.toISOString(),
+        windowEnd: run.windowEnd.toISOString(),
+      },
+      'MANUAL',
+      user,
+      now,
+      true,
+    );
+    return {
+      sourceRunId: run.id,
       job,
       run: await this.prisma.clinicalOneSyncRun.findUnique({
         where: { jobId: job.id },
@@ -269,19 +446,7 @@ export class SyncService {
     now: Date,
     rejectWhenActive: boolean,
   ) {
-    const activeJob = await this.prisma.backgroundJob.findFirst({
-      where: {
-        type: BackgroundJobType.C1_INCREMENTAL_SYNC,
-        status: { in: ACTIVE_JOB_STATUSES },
-        c1SyncRun: {
-          is: {
-            studyId: configuration.studyId,
-            mode: configuration.mode,
-          },
-        },
-      },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    });
+    const activeJob = await this.activeJob(configuration);
     if (activeJob) {
       if (rejectWhenActive) {
         throw new ConflictException(
@@ -295,7 +460,16 @@ export class SyncService {
       body.execution ?? ClinicalOneSyncExecution.INCREMENTAL;
     let windowStart: Date;
     let windowEnd: Date;
-    if (execution === ClinicalOneSyncExecution.REPROCESS) {
+    if (execution === ClinicalOneSyncExecution.FULL) {
+      if (body.windowStart || body.windowEnd) {
+        throw new BadRequestException(
+          'Full execution discovers all available subject events and does not accept a window',
+        );
+      }
+      windowStart = new Date(0);
+      windowEnd = new Date(Math.floor(now.getTime() / 1_000) * 1_000);
+      this.assertWindow(windowStart, windowEnd);
+    } else if (execution === ClinicalOneSyncExecution.REPROCESS) {
       if (!body.windowStart || !body.windowEnd) {
         throw new BadRequestException(
           'Reprocess execution requires windowStart and windowEnd',
@@ -331,7 +505,9 @@ export class SyncService {
                 configuration.initialLookbackMinutes * 60_000,
             );
     }
-    this.assertMaximumWindow(windowStart, windowEnd);
+    if (execution !== ClinicalOneSyncExecution.FULL) {
+      this.assertMaximumWindow(windowStart, windowEnd);
+    }
 
     return this.jobs.enqueueClinicalOneSync({
       requestedBy,
@@ -356,7 +532,6 @@ export class SyncService {
       },
       update: {
         source: defaults.source,
-        mappingVersion: defaults.mappingVersion,
       },
       create: {
         studyId: defaults.studyId,
@@ -442,6 +617,37 @@ export class SyncService {
       activationBlockers,
       reasons: [...new Set(reasons)],
     };
+  }
+
+  private activeJob(configuration: ClinicalOneSyncConfiguration) {
+    return this.prisma.backgroundJob.findFirst({
+      where: {
+        type: BackgroundJobType.C1_INCREMENTAL_SYNC,
+        status: { in: ACTIVE_JOB_STATUSES },
+        c1SyncRun: {
+          is: {
+            studyId: configuration.studyId,
+            mode: configuration.mode,
+          },
+        },
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    });
+  }
+
+  private async findRun(id: string) {
+    const configuration = await this.ensureConfiguration();
+    const run = await this.prisma.clinicalOneSyncRun.findUnique({
+      where: { id },
+    });
+    if (
+      !run ||
+      run.studyId !== configuration.studyId ||
+      run.mode !== configuration.mode
+    ) {
+      throw new NotFoundException('Clinical One sync run not found');
+    }
+    return run;
   }
 
   private assertRunnable(readiness: ClinicalOneSyncReadiness) {

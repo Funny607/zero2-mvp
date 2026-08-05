@@ -22,7 +22,11 @@ type FilterLike = Pick<
   | 'valueType'
   | 'allowedValuesJson'
   | 'isEnabled'
+  | 'displayOrder'
 >;
+
+export type ConfiguredFilterInput = { key: string; value: unknown };
+export const MAX_CONFIGURED_FILTERS_PER_QUERY = 20;
 
 type BuiltinRule = {
   valueType: ValueType;
@@ -43,6 +47,7 @@ const ORDERED_OPERATORS = [
   FilterOperator.LTE,
   FilterOperator.BETWEEN,
 ] as const;
+const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 export const BUILTIN_FILTER_RULES: Record<string, BuiltinRule> = {
   subject_number: {
@@ -277,7 +282,11 @@ function assertAllowedValues(filter: FilterLike, values: unknown[]) {
   }
 }
 
-function conditionFor(filter: FilterLike, rawValue: unknown, enumValues?: readonly string[]) {
+function typedValuesFor(
+  filter: FilterLike,
+  rawValue: unknown,
+  enumValues?: readonly string[],
+): unknown[] {
   const rawValues = filter.operator === FilterOperator.IN
     ? arrayInput(rawValue, filter.key)
     : filter.operator === FilterOperator.BETWEEN
@@ -296,8 +305,57 @@ function conditionFor(filter: FilterLike, rawValue: unknown, enumValues?: readon
     }
   }
 
+  if (filter.operator === FilterOperator.IN) {
+    const seen = new Set<string>();
+    values = values.filter((value) => {
+      const serialized = value instanceof Date ? value.toISOString() : String(value);
+      const identity =
+        typeof value === 'string' ? `string:${serialized.toLowerCase()}` : `${typeof value}:${serialized}`;
+      if (seen.has(identity)) return false;
+      seen.add(identity);
+      return true;
+    });
+  }
+
+  if (filter.operator === FilterOperator.BETWEEN) {
+    const comparable = (value: unknown) =>
+      value instanceof Date ? value.getTime() : (value as number);
+    if (comparable(values[0]) > comparable(values[1])) {
+      throw new BadRequestException(`${filter.key} range start must not be after range end`);
+    }
+  }
+
+  return values;
+}
+
+function isDateOnlyInput(value: unknown): boolean {
+  return typeof value === 'string' && DATE_ONLY_PATTERN.test(value.trim());
+}
+
+function rawValueAt(filter: FilterLike, rawValue: unknown, index: number): unknown {
+  return filter.operator === FilterOperator.BETWEEN && Array.isArray(rawValue)
+    ? rawValue[index]
+    : rawValue;
+}
+
+function nextUtcDay(value: unknown): Date {
+  const date = value as Date;
+  return new Date(
+    Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + 1),
+  );
+}
+
+function conditionFor(filter: FilterLike, rawValue: unknown, enumValues?: readonly string[]) {
+  const values = typedValuesFor(filter, rawValue, enumValues);
+
   switch (filter.operator) {
     case FilterOperator.EQUALS:
+      if (
+        filter.valueType === ValueType.DATE &&
+        isDateOnlyInput(rawValueAt(filter, rawValue, 0))
+      ) {
+        return { gte: values[0], lt: nextUtcDay(values[0]) };
+      }
       return typeof values[0] === 'string' && !enumValues
         ? { equals: values[0], mode: Prisma.QueryMode.insensitive }
         : { equals: values[0] };
@@ -310,12 +368,99 @@ function conditionFor(filter: FilterLike, rawValue: unknown, enumValues?: readon
     case FilterOperator.GTE:
       return { gte: values[0] };
     case FilterOperator.LTE:
+      if (
+        filter.valueType === ValueType.DATE &&
+        isDateOnlyInput(rawValueAt(filter, rawValue, 0))
+      ) {
+        return { lt: nextUtcDay(values[0]) };
+      }
       return { lte: values[0] };
     case FilterOperator.BETWEEN:
+      if (
+        filter.valueType === ValueType.DATE &&
+        isDateOnlyInput(rawValueAt(filter, rawValue, 1))
+      ) {
+        return { gte: values[0], lt: nextUtcDay(values[1]) };
+      }
       return { gte: values[0], lte: values[1] };
     default:
       throw new BadRequestException(`${filter.key} uses an unsupported operator`);
   }
+}
+
+function enumValuesFor(filter: FilterLike): readonly string[] | undefined {
+  return filter.sourceKind === FilterSourceKind.BUILTIN
+    ? builtinRule(filter.fieldKey)?.enumValues
+    : undefined;
+}
+
+function jsonSafeValue(
+  value: unknown,
+  rawValue: unknown,
+): string | number | boolean {
+  if (value instanceof Date) {
+    return isDateOnlyInput(rawValue) ? String(rawValue).trim() : value.toISOString();
+  }
+  return value as string | number | boolean;
+}
+
+function normalizedValueFor(filter: FilterLike, rawValue: unknown): unknown {
+  const values = typedValuesFor(filter, rawValue, enumValuesFor(filter)).map(
+    (value, index) =>
+      jsonSafeValue(value, rawValueAt(filter, rawValue, index)),
+  );
+  return filter.operator === FilterOperator.IN || filter.operator === FilterOperator.BETWEEN
+    ? values
+    : values[0];
+}
+
+function configuredInputs(
+  definitions: FilterLike[],
+  inputs: ConfiguredFilterInput[],
+): Array<{ definition: FilterLike; input: ConfiguredFilterInput }> {
+  if (inputs.length > MAX_CONFIGURED_FILTERS_PER_QUERY) {
+    throw new BadRequestException(
+      `At most ${MAX_CONFIGURED_FILTERS_PER_QUERY} filters may be submitted`,
+    );
+  }
+  const definitionsByKey = new Map(
+    definitions.filter((filter) => filter.isEnabled).map((filter) => [filter.key, filter]),
+  );
+  const seen = new Set<string>();
+  return inputs.map((input) => {
+    if (seen.has(input.key)) {
+      throw new BadRequestException(`Duplicate submitted filter: ${input.key}`);
+    }
+    seen.add(input.key);
+    const definition = definitionsByKey.get(input.key);
+    if (!definition) {
+      throw new BadRequestException(`Unknown or disabled filter: ${input.key}`);
+    }
+    const errors = validateFilterDefinition(definition);
+    if (errors.length) throw new BadRequestException(errors[0]);
+    return { definition, input };
+  });
+}
+
+/**
+ * Returns a deterministic, JSON-safe representation suitable for persistence.
+ * Values are parsed through the same whitelist and type rules used by queries.
+ */
+export function normalizeConfiguredFilterInputs(
+  definitions: FilterLike[],
+  inputs: ConfiguredFilterInput[],
+): ConfiguredFilterInput[] {
+  return configuredInputs(definitions, inputs)
+    .map(({ definition, input }) => ({
+      key: definition.key,
+      value: normalizedValueFor(definition, input.value),
+      displayOrder: definition.displayOrder ?? 0,
+    }))
+    .sort(
+      (left, right) =>
+        left.displayOrder - right.displayOrder || left.key.localeCompare(right.key),
+    )
+    .map(({ key, value }) => ({ key, value }));
 }
 
 function compileOne(filter: FilterLike, value: unknown): Prisma.SubjectWhereInput {
@@ -357,27 +502,12 @@ function compileOne(filter: FilterLike, value: unknown): Prisma.SubjectWhereInpu
 
 export function compileConfiguredSubjectWhere(
   definitions: FilterLike[],
-  inputs: Array<{ key: string; value: unknown }>,
+  inputs: ConfiguredFilterInput[],
 ): Prisma.SubjectWhereInput {
-  if (inputs.length > 20) {
-    throw new BadRequestException('At most 20 filters may be submitted');
-  }
-  const definitionsByKey = new Map(
-    definitions.filter((filter) => filter.isEnabled).map((filter) => [filter.key, filter]),
-  );
-  const seen = new Set<string>();
   const clauses: Prisma.SubjectWhereInput[] = [];
   let explicitlyFiltersHidden = false;
 
-  for (const input of inputs) {
-    if (seen.has(input.key)) {
-      throw new BadRequestException(`Duplicate submitted filter: ${input.key}`);
-    }
-    seen.add(input.key);
-    const definition = definitionsByKey.get(input.key);
-    if (!definition) {
-      throw new BadRequestException(`Unknown or disabled filter: ${input.key}`);
-    }
+  for (const { definition, input } of configuredInputs(definitions, inputs)) {
     if (
       definition.sourceKind === FilterSourceKind.BUILTIN &&
       definition.fieldKey === 'is_hidden'

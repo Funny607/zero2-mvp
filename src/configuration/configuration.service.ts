@@ -12,7 +12,10 @@ import {
 import { RequestUser } from '../common/types/request-user.type';
 import { PrismaService } from '../prisma.service';
 import { SubjectsService } from '../modules/subjects.service';
-import { parseSubjectListQuery } from '../modules/subject-query';
+import {
+  parseSubjectListQuery,
+  SUBJECT_SORT_FIELDS,
+} from '../modules/subject-query';
 import {
   buildConfigurationDocument,
   configurationChecksum,
@@ -28,6 +31,7 @@ import {
 } from './configuration.dto';
 import {
   compileConfiguredSubjectWhere,
+  MAX_CONFIGURED_FILTERS_PER_QUERY,
   validateConfigurationFilters,
 } from './safe-subject-query';
 
@@ -125,6 +129,68 @@ export class ConfigurationService {
       versionNumber,
     );
     return version;
+  }
+
+  async getFilterContract(profileKey: string) {
+    this.assertKey(profileKey, 'profile key');
+    const profile = await this.prisma.configurationProfile.findUnique({
+      where: { key: profileKey },
+      include: {
+        activeVersion: {
+          include: {
+            filters: {
+              where: { isEnabled: true },
+              orderBy: [{ displayOrder: 'asc' }, { key: 'asc' }],
+            },
+          },
+        },
+      },
+    });
+    if (!profile) throw new NotFoundException('Configuration profile not found');
+    const version = profile.activeVersion;
+    if (!version || version.status !== ConfigurationVersionStatus.ACTIVE) {
+      throw new ConflictException('Configuration profile has no ACTIVE version');
+    }
+
+    return {
+      profile: {
+        key: profile.key,
+        name: version.profileName,
+        description: version.profileDescription,
+      },
+      configuration: {
+        versionNumber: version.versionNumber,
+        checksum: version.checksum,
+        activatedAt: version.activatedAt,
+      },
+      limits: {
+        maxFiltersPerQuery: MAX_CONFIGURED_FILTERS_PER_QUERY,
+        maxPageSize: 100,
+      },
+      sort: {
+        defaultField: 'subjectNumber',
+        defaultOrder: 'asc',
+        fields: SUBJECT_SORT_FIELDS,
+        orders: ['asc', 'desc'],
+      },
+      filters: version.filters.map((filter) => ({
+        key: filter.key,
+        label: filter.label,
+        description: filter.description,
+        operator: filter.operator,
+        valueType: filter.valueType,
+        allowedValues: Array.isArray(filter.allowedValuesJson)
+          ? filter.allowedValuesJson
+          : null,
+        cardinality:
+          filter.operator === 'IN'
+            ? 'MANY'
+            : filter.operator === 'BETWEEN'
+              ? 'RANGE'
+              : 'ONE',
+        displayOrder: filter.displayOrder,
+      })),
+    };
   }
 
   async createProfile(dto: CreateConfigurationProfileDto, user: RequestUser) {

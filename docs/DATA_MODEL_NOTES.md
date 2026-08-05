@@ -69,6 +69,52 @@ Configured subject queries resolve only an active version and compile each
 submitted logical filter key through a fixed field/type/operator whitelist.
 Clients cannot submit database column names, raw Prisma conditions, or SQL.
 
+Phase 3 adds a separate personal-preference layer without changing those
+administrator-controlled definitions:
+
+```text
+User → SavedSubjectFilter → ConfigurationVersion → FilterDefinition
+                         └── profileId consistency constraint
+```
+
+`SavedSubjectFilter.filtersJson` contains only normalized logical keys and
+typed values. Each row is owner-scoped and pinned to the immutable version that
+validated it, so later configuration activation cannot silently reinterpret a
+saved query. An explicit rebase validates the old criteria against the new
+active version before moving the reference. A composite foreign key guarantees
+that the pinned version belongs to the same profile.
+
+The database enforces one case-insensitive trimmed name per owner/profile, at
+most one default per owner/profile, valid sort/order/revision bounds, and no
+more than 20 stored criteria. The API additionally caps each owner at 50 saved
+filters per profile and serializes preference mutations on the owner row.
+Saved-filter deletion removes only this personal preference; it cannot cascade
+into a Subject, projection, raw event, monitoring value, or configuration
+version. Audit rows record keys/counts and control metadata but intentionally
+omit saved values, names, and descriptions.
+
+Phase 4 extends the durable Clinical One control plane without adding a raw API
+payload table:
+
+```text
+ClinicalOneSyncConfiguration → ClinicalOneSyncRun → ClinicalOneSyncErrorRecord
+              │                       │
+              └── mappingVersion      └── BackgroundJob → JobAttempt
+ClinicalOneSyncCursor ── lastSuccessfulRun ──┘
+```
+
+Every run pins its source, study/mode, immutable mapping version, execution,
+trigger, and complete operational window. `FULL` and `INCREMENTAL` may advance
+the study/mode cursor only after complete success; `REPROCESS` never changes
+it. Mapping content remains a validated, fingerprinted JSON deployment input,
+while the database stores the selected version and audited selection history.
+
+`ClinicalOneSyncErrorRecord` is deliberately not a general exception log. It
+stores the attempt, normalized phase/code, retryability, and optional SHA-256
+subject reference. Database checks reject raw subject references and unsafe
+codes; the relation cascades only with its owning run. Oracle bodies, URLs,
+credentials, tokens, and clinical values remain absent.
+
 Batch 5 adds a separate report-instance projection because a subject can have
 more than one ZERO Report:
 
