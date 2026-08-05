@@ -30,7 +30,7 @@ export const options = {
 
 export function setup() {
   const res = http.post(
-    `${BASE_URL}/api/auth/login`,
+    `${BASE_URL}/api/v1/auth/login`,
     JSON.stringify({ email: EMAIL, password: PASSWORD }),
     { headers: { 'Content-Type': 'application/json' } },
   );
@@ -50,14 +50,14 @@ export default function (data) {
   };
 
   const endpoints = [
-    '/api/auth/me',
-    '/api/dashboard/summary',
-    '/api/subjects?page=1&pageSize=10',
-    '/api/subjects?page=1&pageSize=25&search=Z08',
-    '/api/analytics/summary',
-    '/api/analytics/by-site',
-    '/api/analytics/by-status',
-    '/api/sync/jobs',
+    '/api/v1/auth/me',
+    '/api/v1/dashboard/summary',
+    '/api/v1/subjects?page=1&pageSize=10',
+    '/api/v1/subjects?page=1&pageSize=25&search=Z08',
+    '/api/v1/analytics/summary',
+    '/api/v1/analytics/by-site',
+    '/api/v1/analytics/by-status',
+    '/api/v1/sync/clinical-one/status',
   ];
 
   const path = endpoints[Math.floor(Math.random() * endpoints.length)];

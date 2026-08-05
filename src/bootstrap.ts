@@ -4,7 +4,11 @@ import {
   VERSION_NEUTRAL,
   VersioningType,
 } from '@nestjs/common';
-import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import {
+  DocumentBuilder,
+  OpenAPIObject,
+  SwaggerModule,
+} from '@nestjs/swagger';
 import { getCorsOrigins } from './common/config/security.config';
 import { APPLICATION_VERSION } from './common/constants/application.constants';
 import { HttpProblemDetailsFilter } from './common/filters/http-problem-details.filter';
@@ -19,6 +23,18 @@ export function apiDocsEnabled(environment = process.env): boolean {
   const configured = environment.ENABLE_API_DOCS?.trim().toLowerCase();
   if (configured) return configured === 'true';
   return environment.NODE_ENV !== 'production';
+}
+
+export function createOpenApiDocument(app: INestApplication): OpenAPIObject {
+  const config = new DocumentBuilder()
+    .setTitle('ZERO2 Monitoring API')
+    .setDescription(
+      'Versioned backend contract for ZERO2 monitoring and data operations',
+    )
+    .setVersion(APPLICATION_VERSION)
+    .addBearerAuth()
+    .build();
+  return SwaggerModule.createDocument(app, config);
 }
 
 export function configureApplication(
@@ -44,13 +60,7 @@ export function configureApplication(
   app.useGlobalFilters(new HttpProblemDetailsFilter());
 
   if (options.enableApiDocs ?? apiDocsEnabled()) {
-    const config = new DocumentBuilder()
-      .setTitle('ZERO2 Monitoring API')
-      .setDescription('Versioned backend contract for ZERO2 monitoring and data operations')
-      .setVersion(APPLICATION_VERSION)
-      .addBearerAuth()
-      .build();
-    const documentFactory = () => SwaggerModule.createDocument(app, config);
+    const documentFactory = () => createOpenApiDocument(app);
     SwaggerModule.setup('api/docs', app, documentFactory, {
       jsonDocumentUrl: 'api/openapi.json',
     });

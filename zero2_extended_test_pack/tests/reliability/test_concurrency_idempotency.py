@@ -62,7 +62,7 @@ def test_concurrent_read_endpoints_do_not_return_5xx(admin_client):
         "/api/analytics/summary",
         "/api/analytics/by-site",
         "/api/analytics/by-status",
-        "/api/sync/jobs",
+        "/api/v1/sync/clinical-one/status",
     ]
 
     def read(i):

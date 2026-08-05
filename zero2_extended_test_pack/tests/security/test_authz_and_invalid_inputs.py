@@ -9,7 +9,7 @@ def test_protected_endpoints_reject_missing_or_bad_token(base_url):
         "/api/subjects?page=1&pageSize=1",
         "/api/dashboard/summary",
         "/api/import/batches",
-        "/api/sync/jobs",
+        "/api/v1/sync/clinical-one/status",
     ]
 
     for path in protected:
@@ -37,7 +37,10 @@ def test_viewer_cannot_perform_write_operations(viewer_client, imported_subject,
     response = viewer_client.get("/api/import/batches")
     assert response.status_code in (401, 403), response.text
 
-    response = viewer_client.post("/api/sync/refresh", json={"mode": "incremental"})
+    response = viewer_client.post(
+        "/api/v1/sync/clinical-one/runs",
+        json={"execution": "INCREMENTAL"},
+    )
     assert response.status_code in (401, 403), response.text
 
     csv_path = make_csv(f"VIEWER-IMPORT-{run_id}", rows=1)

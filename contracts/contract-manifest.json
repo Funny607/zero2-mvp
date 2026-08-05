@@ -1,0 +1,17 @@
+{
+  "applicationVersion": "2.8.0-rc.1",
+  "authorization": {
+    "file": "authorization.v1.json",
+    "roles": 5,
+    "routes": 70,
+    "sha256": "659a59ae026322f1c8d1bf63f8a12edf185235b9d7c29d2d6fd2857bc3484d12"
+  },
+  "officialApiPrefix": "/api/v1",
+  "openApi": {
+    "file": "openapi.v1.json",
+    "operations": 70,
+    "paths": 64,
+    "sha256": "260ff51bd0a8209f1c4f9dcbc7991cd3f2e4a930c24061fe42445f4c564d3877"
+  },
+  "schemaVersion": 1
+}

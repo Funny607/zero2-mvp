@@ -8,10 +8,17 @@ $ProjectRoot = Split-Path -Parent $PSScriptRoot
 
 if (-not $PythonPath) {
   $VenvRoot = Join-Path $ProjectRoot ".venv-zero2-tests"
-  $PythonPath = Join-Path $VenvRoot "Scripts\python.exe"
+  $PythonRelativePath = if ($IsWindows) { "Scripts\python.exe" } else { "bin/python" }
+  $PythonPath = Join-Path $VenvRoot $PythonRelativePath
   if (-not (Test-Path -LiteralPath $PythonPath)) {
     Write-Host "Creating test virtual environment at $VenvRoot"
-    py -3 -m venv $VenvRoot
+    if (Get-Command py -ErrorAction SilentlyContinue) {
+      & py -3 -m venv $VenvRoot
+    } elseif (Get-Command python3 -ErrorAction SilentlyContinue) {
+      & python3 -m venv $VenvRoot
+    } else {
+      throw "Python 3 was not found"
+    }
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   }
 }

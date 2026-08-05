@@ -13,7 +13,12 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiBody,
+  ApiConsumes,
+  ApiTags,
+} from '@nestjs/swagger';
 import { Permission } from '../common/auth/permission';
 import { API_VERSIONS } from '../common/constants/api-version.constants';
 import { RequirePermissions } from '../common/decorators/permissions.decorator';
@@ -33,6 +38,21 @@ export class ImportController {
 
   @Post('baseline')
   @HttpCode(HttpStatus.ACCEPTED)
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['file'],
+      properties: {
+        file: {
+          type: 'string',
+          format: 'binary',
+          description: 'Clinical One Subject Data CSV export',
+        },
+      },
+      additionalProperties: false,
+    },
+  })
   @UseInterceptors(
     UploadCleanupOnErrorInterceptor,
     FileInterceptor('file', BASELINE_UPLOAD_OPTIONS),

@@ -34,7 +34,7 @@ describe('application contract', () => {
     const openApi = await request(app.getHttpServer())
       .get('/api/openapi.json')
       .expect(200);
-    expect(openApi.body.info.version).toBe('2.7.0-clinical-one-demo');
+    expect(openApi.body.info.version).toBe('2.8.0-rc.1');
     expect(openApi.body.paths['/api/v1/auth/login']).toBeDefined();
     expect(openApi.body.paths['/api/v1/import/baseline']).toBeDefined();
     expect(

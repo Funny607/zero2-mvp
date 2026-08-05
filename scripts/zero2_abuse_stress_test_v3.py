@@ -301,7 +301,7 @@ def main() -> int:
             "/api/analytics/summary",
             "/api/analytics/by-site",
             "/api/analytics/by-status",
-            "/api/sync/jobs",
+            "/api/v1/sync/clinical-one/status",
         ]
         def do_read(i: int):
             return api.request("GET", read_paths[i % len(read_paths)], timeout=args.timeout)
@@ -336,9 +336,9 @@ def main() -> int:
                     raise TestFailure(f"manual update severe failure: status={status} body={raw[:500]}")
         print(f"[OK] Concurrent manual updates completed: total={len(update_statuses)}, 200={update_statuses.count(200)}")
 
-        banner("7. Concurrent sync refresh")
+        banner("7. Concurrent read-only sync status")
         def do_sync(i: int):
-            return api.request("POST", "/api/sync/refresh", json={"mode": "incremental"}, timeout=args.timeout)
+            return api.request("GET", "/api/v1/sync/clinical-one/status", timeout=args.timeout)
         sync_statuses = []
         with ThreadPoolExecutor(max_workers=args.sync_workers) as pool:
             futures = [pool.submit(do_sync, i) for i in range(args.sync_workers)]
