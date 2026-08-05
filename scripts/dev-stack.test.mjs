@@ -168,3 +168,75 @@ test('Clinical One Docker fixture uses a registered mapping and the complete Pha
   assert.match(e2e, /runs\/\$\{firstRun\.id\}\/reprocess/);
   assert.match(e2e, /Full sync attempt history is missing/);
 });
+
+test('Phase 6 acceptance orchestrator retains every mandatory freeze gate', async () => {
+  const source = await readFile(
+    join(projectRoot, 'scripts', 'verify_backend_rc.ps1'),
+    'utf8',
+  );
+  assert.match(source, /npm\.cmd run verify:all/);
+  assert.match(source, /audit --omit=dev --audit-level=high/);
+  assert.match(source, /audit --audit-level=high/);
+  assert.match(source, /RunExtendedTests/);
+  assert.match(source, /verify-backend-rc-runtime\.mjs/);
+  assert.match(source, /verify_clinical_one_docker\.ps1/);
+  assert.match(source, /npm\.cmd run rc:package/);
+  assert.match(source, /backend 2\.8\.0-rc\.1 freeze and acceptance passed/);
+  assert.doesNotMatch(source, /\[switch\]\$Skip\w+\s*=\s*\$true/);
+});
+
+test('Phase 6 CI runs the extended, role, performance, and Clinical One gates', async () => {
+  const source = await readFile(
+    join(projectRoot, '.github', 'workflows', 'ci.yml'),
+    'utf8',
+  );
+  assert.match(source, /verify_docker_stack\.ps1 -SkipBuild -RunExtendedTests/);
+  assert.match(source, /node scripts\/verify-backend-rc-runtime\.mjs/);
+  assert.match(source, /verify_clinical_one_docker\.ps1/);
+  assert.match(source, /timeout-minutes: 55/);
+});
+
+test('Release Candidate packaging is tied to frozen hashes and reviewed main', async () => {
+  const source = await readFile(
+    join(projectRoot, 'scripts', 'create-backend-rc.mjs'),
+    'utf8',
+  );
+  assert.match(source, /fileSha256\(join\(CONTRACT_DIR, 'openapi\.v1\.json'\)\)/);
+  assert.match(source, /fileSha256\(join\(CONTRACT_DIR, 'authorization\.v1\.json'\)\)/);
+  assert.match(source, /clean working tree/);
+  assert.match(source, /branch !== 'main'/);
+  assert.match(source, /origin\/main/);
+  assert.match(source, /git',\s*\['archive'/s);
+});
+
+test('extended and abuse checks use only the frozen Clinical One status route', async () => {
+  const paths = [
+    join(projectRoot, 'scripts', 'zero2_abuse_stress_test_v3.py'),
+    join(
+      projectRoot,
+      'zero2_extended_test_pack',
+      'tests',
+      'performance',
+      'k6_zero2_api_load.js',
+    ),
+    join(
+      projectRoot,
+      'zero2_extended_test_pack',
+      'tests',
+      'reliability',
+      'test_concurrency_idempotency.py',
+    ),
+    join(
+      projectRoot,
+      'zero2_extended_test_pack',
+      'tests',
+      'security',
+      'test_authz_and_invalid_inputs.py',
+    ),
+  ];
+  for (const path of paths) {
+    const source = await readFile(path, 'utf8');
+    assert.match(source, /\/api\/v1\/sync\/clinical-one\/status/);
+    assert.doesNotMatch(source, /\/api\/(?:v1\/)?sync\/(?:jobs|status|refresh)/);
+  }
+});

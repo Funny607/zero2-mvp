@@ -1,6 +1,6 @@
 # ZERO2 Monitoring Dashboard — Clinical One Control Plane
 
-Current baseline: `2.7.0-clinical-one-demo`
+Current backend baseline: `2.8.0-rc.1`
 Runtime scope: React web application + NestJS API + background worker + PostgreSQL
 
 ZERO2 is a clinical monitoring application that imports a Clinical One Subject
@@ -36,6 +36,12 @@ mapping registry/selection, full and incremental synchronization, finite-window
 reprocess, scheduled/manual execution, durable deduplication/retry/history,
 safe per-attempt errors, and a deterministic multi-subject fixture path. Live
 Sandbox compatibility remains an explicit later acceptance gate.
+Phase 6 freezes the supported `/api/v1` integration boundary as a backend
+Release Candidate. It adds deterministic OpenAPI and route-authorization
+contracts, complete five-role permission testing, combined Docker E2E,
+response-signature checks, security/dependency gates, a bounded performance
+baseline, and clean-main RC archive generation. Stage 5 and the final UI remain
+separate scopes.
 
 ## Documentation
 
@@ -46,6 +52,7 @@ Sandbox compatibility remains an explicit later acceptance gate.
 - [Phase 2 Stage 1 backend completion](docs/PHASE2_STAGE1_BACKEND.md)
 - [Phase 3 Filter backend completion and frontend handoff](docs/PHASE3_FILTER_BACKEND.md)
 - [Phase 4 Clinical One demo integration and Sandbox gate](docs/PHASE4_CLINICAL_ONE_DEMO.md)
+- [Phase 6 backend freeze, acceptance, and Release Candidate](docs/PHASE6_BACKEND_FREEZE_RC.md)
 - [Sprint 2 batch 1 handoff](docs/SPRINT2_BATCH1.md)
 - [Sprint 2 batch 2 handoff](docs/SPRINT2_BATCH2.md)
 - [Sprint 2 batch 2 test-pack correction R1](docs/SPRINT2_BATCH2_TEST_PACK_R1.md)
@@ -78,11 +85,12 @@ the supplied Clinical One long-form data:
 - PostgreSQL backup restored into an isolated database with all compared table
   counts matching.
 
-The current Phase 4 combined baseline has passed 64 backend Jest suites (319
-tests), 22 foundation-script tests, 5 frontend Vitest suites (11 tests), both
-production builds, ESLint, Prisma client generation/schema validation, OpenAPI
-checks, and checked-in 25-source/30-field Clinical One mapping contract tests.
-Production and complete npm dependency audits report zero known vulnerabilities.
+The current Phase 6 source qualification has passed 65 backend Jest suites
+(326 tests), 29 foundation/contract tests, 5 frontend Vitest suites (11 tests),
+both production builds, ESLint, Prisma client generation/schema validation,
+the frozen 64-path/70-operation OpenAPI contract, and all 70 route authorization
+policies. Production, complete backend, and complete reference-client npm
+dependency audits report zero known vulnerabilities.
 Coverage includes durable sync windows, scheduling claims, cursor/lease safety, API/mapping gates,
 snapshot projection, report projection, permissions, DTOs, worker ownership,
 dependency health, import integration, sensitive-detail contracts, web API
@@ -92,7 +100,9 @@ all 13 then-committed migrations, database invariants, the prior 11-step
 API/worker smoke path, and post-test service health passed. Phase 3 adds the
 14th migration and a 12-step saved-filter smoke path; Phase 4 adds the 15th
 migration plus the full/mapping/history/error fixture E2E path for the next
-Docker run.
+Docker run. The new Phase 6 Windows/Docker, five-role HTTP, and bounded
+performance gate must pass without skip switches before `2.8.0-rc.1` is
+promoted or packaged from merged `main`.
 
 ## Included capabilities
 
@@ -106,6 +116,8 @@ Docker run.
 - Redacted, collapsed import-error and audit summaries with explicit,
   audited, on-demand sensitive-detail retrieval for authorised roles.
 - Legacy `/api` routes plus `/api/v1` and generated OpenAPI documentation.
+- Checked-in frozen `/api/v1` OpenAPI, route-permission, role-access, and
+  SHA-256 contract manifests with drift detection.
 - Disk-streamed Clinical One CSV parsing with report-preamble detection.
 - `CREATED` / `UPDATED` / `REMOVED` / `CLEARED` event replay.
 - Repeating-section association and Stage 1 field projection.
@@ -613,9 +625,29 @@ npm --prefix web audit --omit=dev
 ```
 
 `npm run verify:all` runs the backend Jest suites, the environment-helper tests,
-the NestJS production build, Prisma validation, frontend Vitest suites,
-TypeScript build, and the Vite production bundle. CI uses `npm run lint:check`
-so validation never rewrites source files.
+the frozen OpenAPI/authorization drift gate, repository and configuration
+security checks, the NestJS production build, Prisma validation, frontend
+Vitest suites, TypeScript build, and the Vite production bundle. CI uses
+`npm run lint:check` so validation never rewrites source files.
+
+### Phase 6 backend Release Candidate gate
+
+The complete Windows/Docker backend freeze command is:
+
+```powershell
+pwsh -NoProfile -ExecutionPolicy Bypass `
+  -File .\scripts\verify_backend_rc.ps1
+```
+
+It runs source verification, dependency audits, the primary PostgreSQL and
+worker E2E path, the extended regression pack, all five runtime role policies,
+fixed response signatures, security headers/invalid inputs, a bounded read-only
+performance baseline, and the isolated Clinical One fixture E2E path.
+
+After its PR is reviewed and merged, run the same command with
+`-CreatePackage` from a clean `main` matching `origin/main`. The `release/`
+directory will receive a Git-only source ZIP, SHA-256 sidecar, and qualification
+manifest. See `docs/PHASE6_BACKEND_FREEZE_RC.md` for promotion rules.
 
 ### GitHub CI
 
@@ -625,15 +657,16 @@ pull requests:
 1. dependency installation, lint, backend/web tests, production builds, Prisma
    validation, and complete dependency audits;
 2. a clean Docker/PostgreSQL deployment, exact migration and seed verification,
-   a second migration/seed run to prove repeat safety, API/worker/web restart,
-   and final service-health verification.
+   repeat-safety and restart checks, Filter/extended E2E, five-role runtime
+   authorization, response/security/performance gates, isolated Clinical One
+   fixture E2E, and final service-health verification.
 
 The second job always removes its isolated CI volumes after completion. It does
 not target or delete a developer's named volumes.
 
 ### Complete Docker integration verification
 
-The recommended Phase 3 command builds the stack, waits for container health,
+The lower-level Phase 3 command builds the stack, waits for container health,
 checks one-shot initialization and all migrations, then runs a non-clinical
 async-import plus saved-filter lifecycle smoke path. It preserves named volumes
 and leaves the stack running for inspection:

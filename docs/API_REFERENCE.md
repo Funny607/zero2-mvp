@@ -1,8 +1,9 @@
 # ZERO2 Backend API Reference
 
-Release baseline: `2.7.0-clinical-one-demo`
-API base paths: `/api` (legacy) and `/api/v1` (versioned)
-Local Docker URL: `http://localhost:3000/api`
+Release baseline: `2.8.0-rc.1`
+Official API base path: `/api/v1`
+Compatibility base path: `/api` (legacy, not part of the frozen RC contract)
+Local Docker URL: `http://localhost:3000/api/v1`
 
 ## 1. Contract overview
 
@@ -11,12 +12,18 @@ OpenAPI is available at `/api/docs` and `/api/openapi.json` when
 `ENABLE_API_DOCS=true`. Documentation is enabled by default outside production
 and disabled by default in production.
 
+The reviewed, deterministic frontend contract is checked in at
+`contracts/openapi.v1.json`. Route permissions and effective allowed roles are
+frozen in `contracts/authorization.v1.json`; their counts and SHA-256 values are
+recorded in `contracts/contract-manifest.json`. Use `npm run contract:check` to
+detect drift. New UI development must use `/api/v1`.
+
 Public endpoints:
 
-- `POST /api/auth/login`
-- `GET /api/health/live`
-- `GET /api/health/ready`
-- `GET /api/health/system`
+- `POST /api/v1/auth/login`
+- `GET /api/v1/health/live`
+- `GET /api/v1/health/ready`
+- `GET /api/v1/health/system`
 
 Every other endpoint requires this header:
 
@@ -125,7 +132,7 @@ Errors use `application/problem+json` and include the request identifier:
   "title": "Bad Request",
   "status": 400,
   "detail": "overallStatus must be one of the allowed values",
-  "instance": "/api/subjects",
+  "instance": "/api/v1/subjects",
   "requestId": "<request-id>",
   "timestamp": "<timestamp>"
 }
@@ -219,8 +226,9 @@ Common status codes:
 | `PATCH` | `/sync/clinical-one/mapping` | Admin | Select the mapping used by new jobs |
 | `PATCH` | `/sync/clinical-one/schedule` | Admin | Configure persistent automatic synchronization |
 
-Paths in the remaining sections are relative to `/api`. The same controllers
-are also exposed under `/api/v1`.
+Paths in the remaining sections are relative to the official `/api/v1`
+contract. Compatibility aliases remain under `/api`, but new clients must not
+depend on those aliases.
 
 ## 5. Authentication
 

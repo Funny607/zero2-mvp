@@ -30,6 +30,7 @@ stress-output/
 e2e-output/
 test-output/
 /reports/
+/release/
 uat-subject-export.csv
 
 # Local database / backups

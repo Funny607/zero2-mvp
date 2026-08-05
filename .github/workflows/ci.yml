@@ -55,9 +55,9 @@ jobs:
         run: npm --prefix web audit --audit-level=high
 
   docker-postgres:
-    name: Clean PostgreSQL migration, seed, restart, and health
+    name: Clean PostgreSQL, E2E, RBAC, security, performance, and Clinical One fixture
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 55
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -84,6 +84,17 @@ jobs:
 
       - name: Re-verify database and service health
         run: node scripts/dev-stack.mjs verify --timeout-seconds 180
+
+      - name: Run API, worker, Filter, and extended regression acceptance
+        shell: pwsh
+        run: ./scripts/verify_docker_stack.ps1 -SkipBuild -RunExtendedTests -WaitTimeoutSeconds 300
+
+      - name: Run frozen role, response, security, and performance gate
+        run: node scripts/verify-backend-rc-runtime.mjs
+
+      - name: Run isolated Clinical One fixture acceptance
+        shell: pwsh
+        run: ./scripts/verify_clinical_one_docker.ps1 -WaitTimeoutSeconds 300
 
       - name: Show diagnostics after failure
         if: failure()

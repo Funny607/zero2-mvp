@@ -1,0 +1,1253 @@
+{
+  "apiVersion": "v1",
+  "applicationVersion": "2.8.0-rc.1",
+  "authorizationModel": "all-declared-permissions-required",
+  "rolePermissions": {
+    "ADMIN": [
+      "subject:read",
+      "subject:write",
+      "subject:history:read",
+      "import:manage",
+      "export:read",
+      "audit:read",
+      "sync:read",
+      "sync:trigger",
+      "sync:manage",
+      "status:manage",
+      "config:read",
+      "config:manage",
+      "saved-filter:read",
+      "saved-filter:manage",
+      "report:read",
+      "report:manage"
+    ],
+    "AUDITOR": [
+      "subject:read",
+      "subject:history:read",
+      "audit:read",
+      "config:read",
+      "saved-filter:read",
+      "saved-filter:manage",
+      "report:read"
+    ],
+    "DATA_MANAGER": [
+      "subject:read",
+      "import:manage",
+      "export:read",
+      "config:read",
+      "saved-filter:read",
+      "saved-filter:manage",
+      "report:read",
+      "report:manage"
+    ],
+    "NCC_MONITOR": [
+      "subject:read",
+      "subject:write",
+      "subject:history:read",
+      "export:read",
+      "sync:read",
+      "sync:trigger",
+      "config:read",
+      "saved-filter:read",
+      "saved-filter:manage",
+      "report:read"
+    ],
+    "READ_ONLY": [
+      "subject:read",
+      "config:read",
+      "saved-filter:read",
+      "saved-filter:manage",
+      "report:read"
+    ]
+  },
+  "routes": [
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "DATA_MANAGER",
+        "NCC_MONITOR",
+        "AUDITOR",
+        "READ_ONLY"
+      ],
+      "authenticatedOnly": false,
+      "controller": "AnalyticsController",
+      "handler": "bySite",
+      "method": "GET",
+      "path": "/api/v1/analytics/by-site",
+      "permissions": [
+        "subject:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "DATA_MANAGER",
+        "NCC_MONITOR",
+        "AUDITOR",
+        "READ_ONLY"
+      ],
+      "authenticatedOnly": false,
+      "controller": "AnalyticsController",
+      "handler": "byStatus",
+      "method": "GET",
+      "path": "/api/v1/analytics/by-status",
+      "permissions": [
+        "subject:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "DATA_MANAGER",
+        "NCC_MONITOR",
+        "AUDITOR",
+        "READ_ONLY"
+      ],
+      "authenticatedOnly": false,
+      "controller": "AnalyticsController",
+      "handler": "summary",
+      "method": "GET",
+      "path": "/api/v1/analytics/summary",
+      "permissions": [
+        "subject:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "AUDITOR"
+      ],
+      "authenticatedOnly": false,
+      "controller": "AuditController",
+      "handler": "list",
+      "method": "GET",
+      "path": "/api/v1/audit",
+      "permissions": [
+        "audit:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "AUDITOR"
+      ],
+      "authenticatedOnly": false,
+      "controller": "AuditController",
+      "handler": "sensitiveDetails",
+      "method": "GET",
+      "path": "/api/v1/audit/{id}/sensitive-details",
+      "permissions": [
+        "audit:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [],
+      "authenticatedOnly": false,
+      "controller": "AuthController",
+      "handler": "login",
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "permissions": [],
+      "public": true,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "DATA_MANAGER",
+        "NCC_MONITOR",
+        "AUDITOR",
+        "READ_ONLY"
+      ],
+      "authenticatedOnly": true,
+      "controller": "AuthController",
+      "handler": "me",
+      "method": "GET",
+      "path": "/api/v1/auth/me",
+      "permissions": [],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "DATA_MANAGER",
+        "NCC_MONITOR",
+        "AUDITOR",
+        "READ_ONLY"
+      ],
+      "authenticatedOnly": false,
+      "controller": "ConfigurationController",
+      "handler": "list",
+      "method": "GET",
+      "path": "/api/v1/configurations",
+      "permissions": [
+        "config:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "DATA_MANAGER",
+        "NCC_MONITOR",
+        "AUDITOR",
+        "READ_ONLY"
+      ],
+      "authenticatedOnly": false,
+      "controller": "ConfigurationController",
+      "handler": "getProfile",
+      "method": "GET",
+      "path": "/api/v1/configurations/{profileKey}",
+      "permissions": [
+        "config:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "DATA_MANAGER",
+        "NCC_MONITOR",
+        "AUDITOR",
+        "READ_ONLY"
+      ],
+      "authenticatedOnly": false,
+      "controller": "ConfigurationController",
+      "handler": "export",
+      "method": "GET",
+      "path": "/api/v1/configurations/{profileKey}/export",
+      "permissions": [
+        "config:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "DATA_MANAGER",
+        "NCC_MONITOR",
+        "AUDITOR",
+        "READ_ONLY"
+      ],
+      "authenticatedOnly": false,
+      "controller": "ConfigurationController",
+      "handler": "getFilterContract",
+      "method": "GET",
+      "path": "/api/v1/configurations/{profileKey}/filter-contract",
+      "permissions": [
+        "config:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "DATA_MANAGER",
+        "NCC_MONITOR",
+        "AUDITOR",
+        "READ_ONLY"
+      ],
+      "authenticatedOnly": false,
+      "controller": "ConfigurationController",
+      "handler": "querySubjects",
+      "method": "POST",
+      "path": "/api/v1/configurations/{profileKey}/query/subjects",
+      "permissions": [
+        "config:read",
+        "subject:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN"
+      ],
+      "authenticatedOnly": false,
+      "controller": "ConfigurationController",
+      "handler": "rollback",
+      "method": "POST",
+      "path": "/api/v1/configurations/{profileKey}/rollback",
+      "permissions": [
+        "config:manage"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN"
+      ],
+      "authenticatedOnly": false,
+      "controller": "ConfigurationController",
+      "handler": "createVersion",
+      "method": "POST",
+      "path": "/api/v1/configurations/{profileKey}/versions",
+      "permissions": [
+        "config:manage"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "DATA_MANAGER",
+        "NCC_MONITOR",
+        "AUDITOR",
+        "READ_ONLY"
+      ],
+      "authenticatedOnly": false,
+      "controller": "ConfigurationController",
+      "handler": "getVersion",
+      "method": "GET",
+      "path": "/api/v1/configurations/{profileKey}/versions/{versionNumber}",
+      "permissions": [
+        "config:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN"
+      ],
+      "authenticatedOnly": false,
+      "controller": "ConfigurationController",
+      "handler": "activate",
+      "method": "POST",
+      "path": "/api/v1/configurations/{profileKey}/versions/{versionNumber}/activate",
+      "permissions": [
+        "config:manage"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN"
+      ],
+      "authenticatedOnly": false,
+      "controller": "ConfigurationController",
+      "handler": "createFilter",
+      "method": "POST",
+      "path": "/api/v1/configurations/{profileKey}/versions/{versionNumber}/filters",
+      "permissions": [
+        "config:manage"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN"
+      ],
+      "authenticatedOnly": false,
+      "controller": "ConfigurationController",
+      "handler": "deleteFilter",
+      "method": "DELETE",
+      "path": "/api/v1/configurations/{profileKey}/versions/{versionNumber}/filters/{filterKey}",
+      "permissions": [
+        "config:manage"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN"
+      ],
+      "authenticatedOnly": false,
+      "controller": "ConfigurationController",
+      "handler": "updateFilter",
+      "method": "PATCH",
+      "path": "/api/v1/configurations/{profileKey}/versions/{versionNumber}/filters/{filterKey}",
+      "permissions": [
+        "config:manage"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN"
+      ],
+      "authenticatedOnly": false,
+      "controller": "ConfigurationController",
+      "handler": "validate",
+      "method": "POST",
+      "path": "/api/v1/configurations/{profileKey}/versions/{versionNumber}/validate",
+      "permissions": [
+        "config:manage"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN"
+      ],
+      "authenticatedOnly": false,
+      "controller": "ConfigurationController",
+      "handler": "import",
+      "method": "POST",
+      "path": "/api/v1/configurations/import",
+      "permissions": [
+        "config:manage"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN"
+      ],
+      "authenticatedOnly": false,
+      "controller": "ConfigurationController",
+      "handler": "createProfile",
+      "method": "POST",
+      "path": "/api/v1/configurations/profiles",
+      "permissions": [
+        "config:manage"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "DATA_MANAGER",
+        "NCC_MONITOR",
+        "AUDITOR",
+        "READ_ONLY"
+      ],
+      "authenticatedOnly": false,
+      "controller": "DashboardController",
+      "handler": "summary",
+      "method": "GET",
+      "path": "/api/v1/dashboard/summary",
+      "permissions": [
+        "subject:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "DATA_MANAGER",
+        "NCC_MONITOR"
+      ],
+      "authenticatedOnly": false,
+      "controller": "ExportController",
+      "handler": "subjects",
+      "method": "GET",
+      "path": "/api/v1/export/subjects",
+      "permissions": [
+        "export:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [],
+      "authenticatedOnly": false,
+      "controller": "HealthController",
+      "handler": "live",
+      "method": "GET",
+      "path": "/api/v1/health/live",
+      "permissions": [],
+      "public": true,
+      "roles": []
+    },
+    {
+      "allowedRoles": [],
+      "authenticatedOnly": false,
+      "controller": "HealthController",
+      "handler": "ready",
+      "method": "GET",
+      "path": "/api/v1/health/ready",
+      "permissions": [],
+      "public": true,
+      "roles": []
+    },
+    {
+      "allowedRoles": [],
+      "authenticatedOnly": false,
+      "controller": "HealthController",
+      "handler": "system",
+      "method": "GET",
+      "path": "/api/v1/health/system",
+      "permissions": [],
+      "public": true,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "DATA_MANAGER"
+      ],
+      "authenticatedOnly": false,
+      "controller": "ImportController",
+      "handler": "upload",
+      "method": "POST",
+      "path": "/api/v1/import/baseline",
+      "permissions": [
+        "import:manage"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "DATA_MANAGER"
+      ],
+      "authenticatedOnly": false,
+      "controller": "ImportController",
+      "handler": "list",
+      "method": "GET",
+      "path": "/api/v1/import/batches",
+      "permissions": [
+        "import:manage"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "DATA_MANAGER"
+      ],
+      "authenticatedOnly": false,
+      "controller": "ImportController",
+      "handler": "get",
+      "method": "GET",
+      "path": "/api/v1/import/batches/{id}",
+      "permissions": [
+        "import:manage"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "DATA_MANAGER"
+      ],
+      "authenticatedOnly": false,
+      "controller": "ImportController",
+      "handler": "errors",
+      "method": "GET",
+      "path": "/api/v1/import/batches/{id}/errors",
+      "permissions": [
+        "import:manage"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "DATA_MANAGER"
+      ],
+      "authenticatedOnly": false,
+      "controller": "ImportController",
+      "handler": "sensitiveErrorDetails",
+      "method": "GET",
+      "path": "/api/v1/import/batches/{id}/errors/{errorId}/sensitive-details",
+      "permissions": [
+        "import:manage"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "DATA_MANAGER"
+      ],
+      "authenticatedOnly": false,
+      "controller": "JobsController",
+      "handler": "list",
+      "method": "GET",
+      "path": "/api/v1/jobs",
+      "permissions": [
+        "import:manage"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "DATA_MANAGER"
+      ],
+      "authenticatedOnly": false,
+      "controller": "JobsController",
+      "handler": "get",
+      "method": "GET",
+      "path": "/api/v1/jobs/{id}",
+      "permissions": [
+        "import:manage"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "DATA_MANAGER"
+      ],
+      "authenticatedOnly": false,
+      "controller": "JobsController",
+      "handler": "retry",
+      "method": "POST",
+      "path": "/api/v1/jobs/{id}/retry",
+      "permissions": [
+        "import:manage"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN"
+      ],
+      "authenticatedOnly": false,
+      "controller": "JobsController",
+      "handler": "recalculateStatus",
+      "method": "POST",
+      "path": "/api/v1/jobs/recalculate-status",
+      "permissions": [
+        "status:manage"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "DATA_MANAGER",
+        "NCC_MONITOR",
+        "AUDITOR",
+        "READ_ONLY"
+      ],
+      "authenticatedOnly": false,
+      "controller": "ReportsController",
+      "handler": "detail",
+      "method": "GET",
+      "path": "/api/v1/reports/{reportId}",
+      "permissions": [
+        "report:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "DATA_MANAGER",
+        "NCC_MONITOR",
+        "AUDITOR",
+        "READ_ONLY"
+      ],
+      "authenticatedOnly": false,
+      "controller": "SavedFilterController",
+      "handler": "list",
+      "method": "GET",
+      "path": "/api/v1/saved-filters",
+      "permissions": [
+        "saved-filter:read",
+        "subject:read",
+        "config:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "DATA_MANAGER",
+        "NCC_MONITOR",
+        "AUDITOR",
+        "READ_ONLY"
+      ],
+      "authenticatedOnly": false,
+      "controller": "SavedFilterController",
+      "handler": "create",
+      "method": "POST",
+      "path": "/api/v1/saved-filters",
+      "permissions": [
+        "saved-filter:manage",
+        "subject:read",
+        "config:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "DATA_MANAGER",
+        "NCC_MONITOR",
+        "AUDITOR",
+        "READ_ONLY"
+      ],
+      "authenticatedOnly": false,
+      "controller": "SavedFilterController",
+      "handler": "delete",
+      "method": "DELETE",
+      "path": "/api/v1/saved-filters/{id}",
+      "permissions": [
+        "saved-filter:manage",
+        "subject:read",
+        "config:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "DATA_MANAGER",
+        "NCC_MONITOR",
+        "AUDITOR",
+        "READ_ONLY"
+      ],
+      "authenticatedOnly": false,
+      "controller": "SavedFilterController",
+      "handler": "get",
+      "method": "GET",
+      "path": "/api/v1/saved-filters/{id}",
+      "permissions": [
+        "saved-filter:read",
+        "subject:read",
+        "config:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "DATA_MANAGER",
+        "NCC_MONITOR",
+        "AUDITOR",
+        "READ_ONLY"
+      ],
+      "authenticatedOnly": false,
+      "controller": "SavedFilterController",
+      "handler": "update",
+      "method": "PATCH",
+      "path": "/api/v1/saved-filters/{id}",
+      "permissions": [
+        "saved-filter:manage",
+        "subject:read",
+        "config:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "DATA_MANAGER",
+        "NCC_MONITOR"
+      ],
+      "authenticatedOnly": false,
+      "controller": "SavedFilterController",
+      "handler": "exportSubjects",
+      "method": "GET",
+      "path": "/api/v1/saved-filters/{id}/export/subjects",
+      "permissions": [
+        "saved-filter:read",
+        "subject:read",
+        "config:read",
+        "export:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "DATA_MANAGER",
+        "NCC_MONITOR",
+        "AUDITOR",
+        "READ_ONLY"
+      ],
+      "authenticatedOnly": false,
+      "controller": "SavedFilterController",
+      "handler": "querySubjects",
+      "method": "POST",
+      "path": "/api/v1/saved-filters/{id}/query/subjects",
+      "permissions": [
+        "saved-filter:read",
+        "subject:read",
+        "config:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "DATA_MANAGER",
+        "NCC_MONITOR",
+        "AUDITOR",
+        "READ_ONLY"
+      ],
+      "authenticatedOnly": false,
+      "controller": "SavedFilterController",
+      "handler": "rebase",
+      "method": "POST",
+      "path": "/api/v1/saved-filters/{id}/rebase",
+      "permissions": [
+        "saved-filter:manage",
+        "subject:read",
+        "config:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "DATA_MANAGER",
+        "NCC_MONITOR",
+        "AUDITOR",
+        "READ_ONLY"
+      ],
+      "authenticatedOnly": false,
+      "controller": "SavedFilterController",
+      "handler": "sidebar",
+      "method": "GET",
+      "path": "/api/v1/saved-filters/sidebar",
+      "permissions": [
+        "saved-filter:read",
+        "subject:read",
+        "config:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "DATA_MANAGER",
+        "NCC_MONITOR",
+        "AUDITOR",
+        "READ_ONLY"
+      ],
+      "authenticatedOnly": false,
+      "controller": "SubjectsController",
+      "handler": "list",
+      "method": "GET",
+      "path": "/api/v1/subjects",
+      "permissions": [
+        "subject:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "DATA_MANAGER",
+        "NCC_MONITOR",
+        "AUDITOR",
+        "READ_ONLY"
+      ],
+      "authenticatedOnly": false,
+      "controller": "SubjectsController",
+      "handler": "detail",
+      "method": "GET",
+      "path": "/api/v1/subjects/{id}",
+      "permissions": [
+        "subject:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "NCC_MONITOR",
+        "AUDITOR"
+      ],
+      "authenticatedOnly": false,
+      "controller": "SubjectsController",
+      "handler": "assignmentHistory",
+      "method": "GET",
+      "path": "/api/v1/subjects/{id}/assignment-history",
+      "permissions": [
+        "subject:history:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "NCC_MONITOR",
+        "AUDITOR"
+      ],
+      "authenticatedOnly": false,
+      "controller": "SubjectsController",
+      "handler": "audit",
+      "method": "GET",
+      "path": "/api/v1/subjects/{id}/audit",
+      "permissions": [
+        "subject:history:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "NCC_MONITOR",
+        "AUDITOR"
+      ],
+      "authenticatedOnly": false,
+      "controller": "SubjectsController",
+      "handler": "overrideHistory",
+      "method": "GET",
+      "path": "/api/v1/subjects/{id}/field-overrides",
+      "permissions": [
+        "subject:history:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "NCC_MONITOR"
+      ],
+      "authenticatedOnly": false,
+      "controller": "SubjectsController",
+      "handler": "override",
+      "method": "POST",
+      "path": "/api/v1/subjects/{id}/field-overrides",
+      "permissions": [
+        "subject:write"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "NCC_MONITOR"
+      ],
+      "authenticatedOnly": false,
+      "controller": "SubjectsController",
+      "handler": "deactivateOverride",
+      "method": "PATCH",
+      "path": "/api/v1/subjects/{id}/field-overrides/{overrideId}/deactivate",
+      "permissions": [
+        "subject:write"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "NCC_MONITOR"
+      ],
+      "authenticatedOnly": false,
+      "controller": "SubjectsController",
+      "handler": "hidden",
+      "method": "PATCH",
+      "path": "/api/v1/subjects/{id}/hidden",
+      "permissions": [
+        "subject:write"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "NCC_MONITOR",
+        "AUDITOR"
+      ],
+      "authenticatedOnly": false,
+      "controller": "SubjectsController",
+      "handler": "history",
+      "method": "GET",
+      "path": "/api/v1/subjects/{id}/history",
+      "permissions": [
+        "subject:history:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "NCC_MONITOR"
+      ],
+      "authenticatedOnly": false,
+      "controller": "SubjectsController",
+      "handler": "updateManual",
+      "method": "PATCH",
+      "path": "/api/v1/subjects/{id}/manual-fields",
+      "permissions": [
+        "subject:write"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "DATA_MANAGER",
+        "NCC_MONITOR",
+        "AUDITOR",
+        "READ_ONLY"
+      ],
+      "authenticatedOnly": false,
+      "controller": "SubjectsController",
+      "handler": "stageProjection",
+      "method": "GET",
+      "path": "/api/v1/subjects/{id}/stages/{stageKey}",
+      "permissions": [
+        "subject:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "DATA_MANAGER",
+        "NCC_MONITOR",
+        "AUDITOR",
+        "READ_ONLY"
+      ],
+      "authenticatedOnly": false,
+      "controller": "SubjectReportsController",
+      "handler": "list",
+      "method": "GET",
+      "path": "/api/v1/subjects/{subjectId}/reports",
+      "permissions": [
+        "report:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "DATA_MANAGER"
+      ],
+      "authenticatedOnly": false,
+      "controller": "SubjectReportsController",
+      "handler": "rebuild",
+      "method": "POST",
+      "path": "/api/v1/subjects/{subjectId}/reports/rebuild",
+      "permissions": [
+        "report:manage"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "DATA_MANAGER",
+        "NCC_MONITOR",
+        "AUDITOR",
+        "READ_ONLY"
+      ],
+      "authenticatedOnly": false,
+      "controller": "SubjectsController",
+      "handler": "stage1Definition",
+      "method": "GET",
+      "path": "/api/v1/subjects/stage-definitions/stage1",
+      "permissions": [
+        "subject:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN"
+      ],
+      "authenticatedOnly": false,
+      "controller": "SyncController",
+      "handler": "updateMapping",
+      "method": "PATCH",
+      "path": "/api/v1/sync/clinical-one/mapping",
+      "permissions": [
+        "sync:manage"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "NCC_MONITOR"
+      ],
+      "authenticatedOnly": false,
+      "controller": "SyncController",
+      "handler": "mappings",
+      "method": "GET",
+      "path": "/api/v1/sync/clinical-one/mappings",
+      "permissions": [
+        "sync:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "NCC_MONITOR"
+      ],
+      "authenticatedOnly": false,
+      "controller": "SyncController",
+      "handler": "mapping",
+      "method": "GET",
+      "path": "/api/v1/sync/clinical-one/mappings/{mappingVersion}",
+      "permissions": [
+        "sync:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "NCC_MONITOR"
+      ],
+      "authenticatedOnly": false,
+      "controller": "SyncController",
+      "handler": "runs",
+      "method": "GET",
+      "path": "/api/v1/sync/clinical-one/runs",
+      "permissions": [
+        "sync:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "NCC_MONITOR"
+      ],
+      "authenticatedOnly": false,
+      "controller": "SyncController",
+      "handler": "trigger",
+      "method": "POST",
+      "path": "/api/v1/sync/clinical-one/runs",
+      "permissions": [
+        "sync:trigger"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "NCC_MONITOR"
+      ],
+      "authenticatedOnly": false,
+      "controller": "SyncController",
+      "handler": "run",
+      "method": "GET",
+      "path": "/api/v1/sync/clinical-one/runs/{id}",
+      "permissions": [
+        "sync:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "NCC_MONITOR"
+      ],
+      "authenticatedOnly": false,
+      "controller": "SyncController",
+      "handler": "reprocess",
+      "method": "POST",
+      "path": "/api/v1/sync/clinical-one/runs/{id}/reprocess",
+      "permissions": [
+        "sync:trigger"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "NCC_MONITOR"
+      ],
+      "authenticatedOnly": false,
+      "controller": "SyncController",
+      "handler": "retry",
+      "method": "POST",
+      "path": "/api/v1/sync/clinical-one/runs/{id}/retry",
+      "permissions": [
+        "sync:trigger"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN"
+      ],
+      "authenticatedOnly": false,
+      "controller": "SyncController",
+      "handler": "updateSchedule",
+      "method": "PATCH",
+      "path": "/api/v1/sync/clinical-one/schedule",
+      "permissions": [
+        "sync:manage"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "NCC_MONITOR"
+      ],
+      "authenticatedOnly": false,
+      "controller": "SyncController",
+      "handler": "status",
+      "method": "GET",
+      "path": "/api/v1/sync/clinical-one/status",
+      "permissions": [
+        "sync:read"
+      ],
+      "public": false,
+      "roles": []
+    }
+  ],
+  "schemaVersion": 1
+}
