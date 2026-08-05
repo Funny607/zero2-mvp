@@ -11,14 +11,17 @@ import {
   getWorkerPollMs,
   validateWorkerHealthTiming,
 } from '../common/config/job.config';
+import { getClinicalOneSchedulerPollMs } from '../common/config/clinical-one-sync.config';
 import { APPLICATION_VERSION } from '../common/constants/application.constants';
 import { ImportJobHandler } from '../modules/import-job.handler';
+import { ClinicalOneSyncJobHandler } from '../clinical-one/clinical-one-sync-job.handler';
 import { StatusRecalculationJobHandler } from '../projections/status-recalculation-job.handler';
 import {
   WorkerRegistration,
   WorkerRegistryService,
 } from '../runtime/worker-registry.service';
 import { JobQueueService } from './jobs.service';
+import { SyncService } from '../modules/sync.service';
 
 @Injectable()
 export class WorkerService implements OnModuleDestroy {
@@ -37,6 +40,7 @@ export class WorkerService implements OnModuleDestroy {
   };
   private stopping = false;
   private nextScheduleCheckAt = 0;
+  private nextClinicalOneScheduleCheckAt = 0;
   private runtimeStatus: WorkerRuntimeStatus = WorkerRuntimeStatus.STARTING;
   private currentJobId: string | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
@@ -49,6 +53,8 @@ export class WorkerService implements OnModuleDestroy {
     private readonly importHandler: ImportJobHandler,
     private readonly statusHandler: StatusRecalculationJobHandler,
     private readonly registry: WorkerRegistryService,
+    private readonly clinicalOneSyncHandler?: ClinicalOneSyncJobHandler,
+    private readonly syncService?: SyncService,
   ) {}
 
   async run(): Promise<void> {
@@ -62,6 +68,7 @@ export class WorkerService implements OnModuleDestroy {
       await this.setRuntimeStatus(WorkerRuntimeStatus.IDLE, null);
       while (!this.stopping) {
         await this.maybeScheduleStatusRecalculation();
+        await this.maybeScheduleClinicalOneSync();
         let job: BackgroundJob | null = null;
         try {
           job = await this.jobs.claimNext(this.workerId);
@@ -115,6 +122,28 @@ export class WorkerService implements OnModuleDestroy {
         }
         case BackgroundJobType.RECALCULATE_STATUS: {
           const result = await this.statusHandler.handle(
+            job,
+            (processed, total, failed) =>
+              this.jobs.updateProgress(
+                job.id,
+                this.workerId,
+                processed,
+                total,
+                failed,
+              ),
+          );
+          await this.jobs.complete(job.id, this.workerId, result.status, {
+            total: result.total,
+            processed: result.processed,
+            failed: result.failed,
+          });
+          break;
+        }
+        case BackgroundJobType.C1_INCREMENTAL_SYNC: {
+          if (!this.clinicalOneSyncHandler) {
+            throw new Error('Clinical One sync handler is not configured');
+          }
+          const result = await this.clinicalOneSyncHandler.handle(
             job,
             (processed, total, failed) =>
               this.jobs.updateProgress(
@@ -226,6 +255,19 @@ export class WorkerService implements OnModuleDestroy {
       await this.jobs.enqueueDailyStatusRecalculation(new Date(now));
     } catch (error) {
       this.logger.error('Could not schedule daily status recalculation', error);
+    }
+  }
+
+  private async maybeScheduleClinicalOneSync() {
+    if (!this.syncService) return;
+    const now = Date.now();
+    if (now < this.nextClinicalOneScheduleCheckAt) return;
+    this.nextClinicalOneScheduleCheckAt =
+      now + getClinicalOneSchedulerPollMs();
+    try {
+      await this.syncService.enqueueDueScheduledSync(new Date(now));
+    } catch (error) {
+      this.logger.error('Could not schedule Clinical One synchronization', error);
     }
   }
 }

@@ -1,4 +1,10 @@
-import { BackgroundJobType, JobStatus } from '@prisma/client';
+import {
+  BackgroundJobType,
+  ClinicalOneSyncExecution,
+  ClinicalOneSyncSource,
+  JobStatus,
+  UserRoleName,
+} from '@prisma/client';
 import { JobQueueService } from './jobs.service';
 
 describe('JobQueueService stale lease recovery', () => {
@@ -14,6 +20,8 @@ describe('JobQueueService stale lease recovery', () => {
       backgroundJob: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       jobAttempt: { updateMany: jest.fn() },
       importBatch: { updateMany: jest.fn() },
+      clinicalOneSyncRun: { updateMany: jest.fn() },
+      clinicalOneSyncCursor: { updateMany: jest.fn() },
     };
     const prisma = {
       backgroundJob: { findMany: jest.fn().mockResolvedValue([staleJob]) },
@@ -30,6 +38,16 @@ describe('JobQueueService stale lease recovery', () => {
     expect(transaction.importBatch.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ status: JobStatus.PENDING }),
+      }),
+    );
+    expect(transaction.clinicalOneSyncRun.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ lastErrorCode: 'WORKER_LEASE_EXPIRED' }),
+      }),
+    );
+    expect(transaction.clinicalOneSyncCursor.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { leaseJobId: null, leaseExpiresAt: null },
       }),
     );
   });
@@ -88,5 +106,250 @@ describe('JobQueueService stale lease recovery', () => {
         dedupeKey: 'daily-status:stage1:2026-07-21',
       }),
     );
+  });
+
+  it('enqueues one durable fixture sync job and its run record', async () => {
+    const job = {
+      id: 'job-c1-1',
+      type: BackgroundJobType.C1_INCREMENTAL_SYNC,
+      status: JobStatus.PENDING,
+    };
+    const transaction = {
+      backgroundJob: { upsert: jest.fn().mockResolvedValue(job) },
+      clinicalOneSyncRun: { upsert: jest.fn() },
+      auditLog: { create: jest.fn() },
+    };
+    const prisma = {
+      $transaction: jest.fn((callback: any) => callback(transaction)),
+    };
+    const service = new JobQueueService(prisma as any);
+
+    await expect(
+      service.enqueueClinicalOneSync({
+        requestedBy: { id: 'user-1' } as any,
+        studyId: 'ABCDEF1234567890ABCDEF1234567890',
+        mode: 'test',
+        windowStart: new Date('2026-08-03T00:00:00.000Z'),
+        windowEnd: new Date('2026-08-03T00:10:00.000Z'),
+      }),
+    ).resolves.toBe(job);
+
+    expect(transaction.backgroundJob.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          dedupeKey:
+            'c1:INCREMENTAL:FIXTURE:ABCDEF1234567890ABCDEF1234567890:test:2026-08-03T00:00:00.000Z:2026-08-03T00:10:00.000Z:fixture-v1',
+        },
+        create: expect.objectContaining({
+          type: BackgroundJobType.C1_INCREMENTAL_SYNC,
+          payloadJson: expect.objectContaining({
+            source: ClinicalOneSyncSource.FIXTURE,
+            execution: ClinicalOneSyncExecution.INCREMENTAL,
+            mode: 'test',
+          }),
+        }),
+      }),
+    );
+    expect(transaction.clinicalOneSyncRun.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({
+          jobId: 'job-c1-1',
+          execution: ClinicalOneSyncExecution.INCREMENTAL,
+        }),
+      }),
+    );
+    expect(transaction.auditLog.create).toHaveBeenCalled();
+  });
+
+  it('does not allow an API-backed sync job while the gate is disabled', () => {
+    const service = new JobQueueService({} as any);
+
+    expect(() =>
+      service.enqueueClinicalOneSync({
+        studyId: 'ABCDEF1234567890ABCDEF1234567890',
+        mode: 'test',
+        source: ClinicalOneSyncSource.API,
+        windowStart: new Date('2026-08-03T00:00:00.000Z'),
+        windowEnd: new Date('2026-08-03T00:10:00.000Z'),
+      }),
+    ).toThrow('API sync source is not enabled');
+  });
+
+  it('allows an API job identity only after the explicit runtime gate is enabled', async () => {
+    const original = process.env.C1_API_SYNC_ENABLED;
+    process.env.C1_API_SYNC_ENABLED = 'true';
+    const job = {
+      id: 'job-c1-api',
+      type: BackgroundJobType.C1_INCREMENTAL_SYNC,
+      status: JobStatus.PENDING,
+    };
+    const transaction = {
+      backgroundJob: { upsert: jest.fn().mockResolvedValue(job) },
+      clinicalOneSyncRun: { upsert: jest.fn() },
+      auditLog: { create: jest.fn() },
+    };
+    const service = new JobQueueService({
+      $transaction: jest.fn((callback: any) => callback(transaction)),
+    } as any);
+
+    try {
+      await expect(
+        service.enqueueClinicalOneSync({
+          studyId: 'ABCDEF1234567890ABCDEF1234567890',
+          mode: 'test',
+          source: ClinicalOneSyncSource.API,
+          mappingVersion: 'published-v1',
+          windowStart: new Date('2026-08-03T00:00:00.000Z'),
+          windowEnd: new Date('2026-08-03T00:10:00.000Z'),
+        }),
+      ).resolves.toBe(job);
+    } finally {
+      if (original === undefined) delete process.env.C1_API_SYNC_ENABLED;
+      else process.env.C1_API_SYNC_ENABLED = original;
+    }
+  });
+
+  it('creates a distinct reprocess job identity for the same source window', async () => {
+    const job = {
+      id: 'job-c1-reprocess',
+      type: BackgroundJobType.C1_INCREMENTAL_SYNC,
+      status: JobStatus.PENDING,
+    };
+    const transaction = {
+      backgroundJob: { upsert: jest.fn().mockResolvedValue(job) },
+      clinicalOneSyncRun: { upsert: jest.fn() },
+      auditLog: { create: jest.fn() },
+    };
+    const service = new JobQueueService({
+      $transaction: jest.fn((callback: any) => callback(transaction)),
+    } as any);
+
+    await service.enqueueClinicalOneSync({
+      studyId: 'ABCDEF1234567890ABCDEF1234567890',
+      mode: 'test',
+      execution: ClinicalOneSyncExecution.REPROCESS,
+      mappingVersion: 'fixture-v2',
+      windowStart: new Date('2026-08-03T00:00:00.000Z'),
+      windowEnd: new Date('2026-08-03T00:10:00.000Z'),
+    });
+
+    expect(transaction.backgroundJob.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          dedupeKey:
+            'c1:REPROCESS:FIXTURE:ABCDEF1234567890ABCDEF1234567890:test:2026-08-03T00:00:00.000Z:2026-08-03T00:10:00.000Z:fixture-v2',
+        },
+      }),
+    );
+  });
+
+  it('preserves a sanitized sync failure code when the worker schedules retry', async () => {
+    const transaction = {
+      backgroundJob: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'job-c1-1',
+          status: JobStatus.RUNNING,
+          lockedBy: 'worker-1',
+          attemptCount: 1,
+          maxAttempts: 3,
+        }),
+        update: jest.fn().mockResolvedValue({
+          id: 'job-c1-1',
+          status: JobStatus.RETRY_WAIT,
+        }),
+      },
+      jobAttempt: { updateMany: jest.fn() },
+      importBatch: { updateMany: jest.fn() },
+      clinicalOneSyncRun: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'run-1',
+          lastErrorCode: 'SUBJECT_SNAPSHOT_FAILED',
+        }),
+        update: jest.fn(),
+      },
+      clinicalOneSyncCursor: { updateMany: jest.fn() },
+    };
+    const prisma = {
+      $transaction: jest.fn((callback: any) => callback(transaction)),
+    };
+    const service = new JobQueueService(prisma as any);
+
+    await service.fail(
+      'job-c1-1',
+      'worker-1',
+      new Error('Clinical One sync failed (SUBJECT_SNAPSHOT_FAILED)'),
+    );
+
+    expect(transaction.clinicalOneSyncRun.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          lastErrorCode: 'SUBJECT_SNAPSHOT_FAILED',
+        }),
+      }),
+    );
+    expect(transaction.clinicalOneSyncCursor.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { leaseJobId: null, leaseExpiresAt: null },
+      }),
+    );
+  });
+
+  it.each([
+    BackgroundJobType.C1_INCREMENTAL_SYNC,
+    BackgroundJobType.RECALCULATE_STATUS,
+  ])('denies a data manager from retrying a %s job', async (type) => {
+    const transaction = {
+      backgroundJob: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'job-protected-1',
+          type,
+          status: JobStatus.FAILED,
+        }),
+        update: jest.fn(),
+      },
+    };
+    const service = new JobQueueService({
+      $transaction: jest.fn((callback: any) => callback(transaction)),
+    } as any);
+
+    await expect(
+      service.retry('job-protected-1', {
+        id: 'user-1',
+        role: UserRoleName.DATA_MANAGER,
+      } as any),
+    ).rejects.toThrow('Insufficient permission');
+    expect(transaction.backgroundJob.update).not.toHaveBeenCalled();
+  });
+
+  it('allows a data manager to retry an import job', async () => {
+    const current = {
+      id: 'job-import-1',
+      type: BackgroundJobType.IMPORT_CSV,
+      status: JobStatus.FAILED,
+      maxAttempts: 3,
+      attemptCount: 3,
+    };
+    const transaction = {
+      backgroundJob: {
+        findUnique: jest.fn().mockResolvedValue(current),
+        update: jest.fn().mockResolvedValue({ ...current, status: JobStatus.PENDING }),
+      },
+      importBatch: { updateMany: jest.fn() },
+      clinicalOneSyncRun: { updateMany: jest.fn() },
+      clinicalOneSyncCursor: { updateMany: jest.fn() },
+      auditLog: { create: jest.fn() },
+    };
+    const service = new JobQueueService({
+      $transaction: jest.fn((callback: any) => callback(transaction)),
+    } as any);
+
+    await expect(
+      service.retry('job-import-1', {
+        id: 'user-1',
+        role: UserRoleName.DATA_MANAGER,
+      } as any),
+    ).resolves.toMatchObject({ status: JobStatus.PENDING });
+    expect(transaction.backgroundJob.update).toHaveBeenCalled();
+    expect(transaction.auditLog.create).toHaveBeenCalled();
   });
 });

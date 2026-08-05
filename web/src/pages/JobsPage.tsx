@@ -22,6 +22,12 @@ import {
 type JobsResponse = { data: BackgroundJob[]; pagination: Pagination };
 const activeStatuses = new Set<JobStatus>(['PENDING', 'RUNNING', 'RETRY_WAIT']);
 
+function jobTypeLabel(type: BackgroundJob['type']) {
+  if (type === 'IMPORT_CSV') return 'CSV import';
+  if (type === 'C1_INCREMENTAL_SYNC') return 'Clinical One sync';
+  return 'Status recalculation';
+}
+
 export function JobsPage() {
   const { hasPermission } = useAuth();
   const [params, setParams] = useSearchParams();
@@ -61,7 +67,7 @@ export function JobsPage() {
       />
       <section className="filter-panel filter-panel--compact">
         <label>Status<select value={status} onChange={(event) => update('status', event.target.value)}><option value="">All statuses</option>{['PENDING','RUNNING','RETRY_WAIT','SUCCESS','PARTIAL_SUCCESS','FAILED','CANCELLED'].map((value) => <option key={value} value={value}>{value.replace(/_/g, ' ')}</option>)}</select></label>
-        <label>Job type<select value={type} onChange={(event) => update('type', event.target.value)}><option value="">All job types</option><option value="IMPORT_CSV">CSV import</option><option value="RECALCULATE_STATUS">Status recalculation</option></select></label>
+        <label>Job type<select value={type} onChange={(event) => update('type', event.target.value)}><option value="">All job types</option><option value="IMPORT_CSV">CSV import</option><option value="RECALCULATE_STATUS">Status recalculation</option><option value="C1_INCREMENTAL_SYNC">Clinical One sync</option></select></label>
       </section>
       {jobs.isLoading ? <LoadingState label="Loading background jobs" /> : null}
       {jobs.error ? <ErrorState error={jobs.error} onRetry={() => void jobs.refetch()} /> : null}
@@ -70,7 +76,7 @@ export function JobsPage() {
         <section className="table-card">
           <div className="table-card__header"><div><h2>Job history</h2><p>{jobs.data.pagination.total} persisted jobs</p></div></div>
           <div className="table-scroll"><table><thead><tr><th>Job</th><th>Type</th><th>Status</th><th>Progress</th><th>Attempts</th><th>Created</th></tr></thead><tbody>
-            {jobs.data.data.map((job) => <tr key={job.id}><td><button className="table-link-button" onClick={() => open(job.id)}>{job.importBatch?.fileName ?? job.id.slice(0, 12)}</button><small>{job.id}</small></td><td>{job.type === 'IMPORT_CSV' ? 'CSV import' : 'Status recalculation'}</td><td><StatusBadge status={job.status} /></td><td><ProgressBar value={job.progressProcessed} max={job.progressTotal} /></td><td>{job.attemptCount} / {job.maxAttempts}</td><td>{formatDateTime(job.createdAt)}</td></tr>)}
+            {jobs.data.data.map((job) => <tr key={job.id}><td><button className="table-link-button" onClick={() => open(job.id)}>{job.importBatch?.fileName ?? job.id.slice(0, 12)}</button><small>{job.id}</small></td><td>{jobTypeLabel(job.type)}</td><td><StatusBadge status={job.status} /></td><td><ProgressBar value={job.progressProcessed} max={job.progressTotal} /></td><td>{job.attemptCount} / {job.maxAttempts}</td><td>{formatDateTime(job.createdAt)}</td></tr>)}
           </tbody></table></div>
           <PaginationControl pagination={jobs.data.pagination} onPageChange={(next) => update('page', String(next))} />
         </section>
@@ -89,7 +95,7 @@ function JobModal({ jobId, onClose }: { jobId: string; onClose: () => void }) {
     <Modal title="Background job details" onClose={onClose}>
       {job.isLoading ? <LoadingState label="Loading job" /> : null}
       {job.error ? <ErrorState error={job.error} onRetry={() => void job.refetch()} /> : null}
-      {job.data ? <div className="stack"><div className="section-toolbar"><div><h3>{job.data.type === 'IMPORT_CSV' ? 'CSV import' : 'Status recalculation'}</h3><p>{job.data.id}</p></div><StatusBadge status={job.data.status} /></div><ProgressBar value={job.data.progressProcessed} max={job.data.progressTotal} /><DefinitionList items={[{ label: 'Processed', value: `${job.data.progressProcessed} of ${job.data.progressTotal}` },{ label: 'Failed', value: job.data.progressFailed },{ label: 'Attempts', value: `${job.data.attemptCount} of ${job.data.maxAttempts}` },{ label: 'Created', value: formatDateTime(job.data.createdAt) },{ label: 'Started', value: formatDateTime(job.data.startedAt) },{ label: 'Heartbeat', value: formatDateTime(job.data.heartbeatAt) },{ label: 'Finished', value: formatDateTime(job.data.finishedAt) }]} />{job.data.lastError ? <div className="inline-alert inline-alert--error"><strong>Last error</strong><p>{job.data.lastError}</p></div> : null}{job.data.attempts?.length ? <section className="nested-section"><h3>Attempt history</h3><div className="table-scroll"><table><thead><tr><th>Attempt</th><th>Status</th><th>Worker</th><th>Started</th><th>Error</th></tr></thead><tbody>{job.data.attempts.map((attempt) => <tr key={attempt.id}><td>{attempt.attemptNumber}</td><td><StatusBadge status={attempt.status} /></td><td>{attempt.workerId}</td><td>{formatDateTime(attempt.startedAt)}</td><td>{attempt.errorMessage ?? '—'}</td></tr>)}</tbody></table></div></section> : null}{job.data.status === 'FAILED' || job.data.status === 'CANCELLED' ? <button className="button button--primary" onClick={() => retry.mutate()} disabled={retry.isPending}><RotateCcw size={16} /> {retry.isPending ? 'Queuing…' : 'Retry job'}</button> : null}</div> : null}
+      {job.data ? <div className="stack"><div className="section-toolbar"><div><h3>{jobTypeLabel(job.data.type)}</h3><p>{job.data.id}</p></div><StatusBadge status={job.data.status} /></div><ProgressBar value={job.data.progressProcessed} max={job.data.progressTotal} /><DefinitionList items={[{ label: 'Processed', value: `${job.data.progressProcessed} of ${job.data.progressTotal}` },{ label: 'Failed', value: job.data.progressFailed },{ label: 'Attempts', value: `${job.data.attemptCount} of ${job.data.maxAttempts}` },{ label: 'Created', value: formatDateTime(job.data.createdAt) },{ label: 'Started', value: formatDateTime(job.data.startedAt) },{ label: 'Heartbeat', value: formatDateTime(job.data.heartbeatAt) },{ label: 'Finished', value: formatDateTime(job.data.finishedAt) }]} />{job.data.lastError ? <div className="inline-alert inline-alert--error"><strong>Last error</strong><p>{job.data.lastError}</p></div> : null}{job.data.attempts?.length ? <section className="nested-section"><h3>Attempt history</h3><div className="table-scroll"><table><thead><tr><th>Attempt</th><th>Status</th><th>Worker</th><th>Started</th><th>Error</th></tr></thead><tbody>{job.data.attempts.map((attempt) => <tr key={attempt.id}><td>{attempt.attemptNumber}</td><td><StatusBadge status={attempt.status} /></td><td>{attempt.workerId}</td><td>{formatDateTime(attempt.startedAt)}</td><td>{attempt.errorMessage ?? '—'}</td></tr>)}</tbody></table></div></section> : null}{job.data.status === 'FAILED' || job.data.status === 'CANCELLED' ? <button className="button button--primary" onClick={() => retry.mutate()} disabled={retry.isPending}><RotateCcw size={16} /> {retry.isPending ? 'Queuing…' : 'Retry job'}</button> : null}</div> : null}
     </Modal>
   );
 }

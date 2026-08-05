@@ -43,6 +43,22 @@ enum JobStatus {
 enum BackgroundJobType {
   IMPORT_CSV
   RECALCULATE_STATUS
+  C1_INCREMENTAL_SYNC
+}
+
+enum ClinicalOneSyncSource {
+  FIXTURE
+  API
+}
+
+enum ClinicalOneSyncExecution {
+  INCREMENTAL
+  REPROCESS
+}
+
+enum ClinicalOnePrivacyTransform {
+  NONE
+  PRESENT_BOOLEAN
 }
 
 enum WorkerRuntimeStatus {
@@ -112,8 +128,9 @@ model User {
   backgroundJobs        BackgroundJob[]
   manualValues          ManualValue[]
   fieldOverrides        FieldOverride[]
-  configurationProfiles ConfigurationProfile[] @relation("ConfigurationProfileCreator")
-  configurationVersions ConfigurationVersion[] @relation("ConfigurationVersionCreator")
+  configurationProfiles ConfigurationProfile[]         @relation("ConfigurationProfileCreator")
+  configurationVersions ConfigurationVersion[]         @relation("ConfigurationVersionCreator")
+  c1SyncConfigurations  ClinicalOneSyncConfiguration[]
 }
 
 model Site {
@@ -154,6 +171,7 @@ model Subject {
   fieldProjections SubjectFieldProjection[]
   stageStatuses    SubjectStageStatus[]
   reportInstances  ReportInstance[]
+  c1Snapshots      ClinicalOneSubjectSnapshot[]
 
   @@index([subjectNumber])
   @@index([c1SubjectId])
@@ -362,10 +380,146 @@ model BackgroundJob {
 
   importBatch ImportBatch?
   attempts    JobAttempt[]
+  c1SyncRun   ClinicalOneSyncRun?
 
   @@index([status, availableAt, priority, createdAt])
   @@index([requestedById])
   @@index([createdAt])
+}
+
+model ClinicalOneSyncRun {
+  id                 String                   @id @default(uuid())
+  jobId              String                   @unique
+  job                BackgroundJob            @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  studyId            String
+  mode               String
+  source             ClinicalOneSyncSource
+  execution          ClinicalOneSyncExecution @default(INCREMENTAL)
+  trigger            String                   @default("MANUAL")
+  mappingVersion     String
+  status             JobStatus                @default(PENDING)
+  windowStart        DateTime
+  windowEnd          DateTime
+  cursorBefore       DateTime?
+  cursorAfter        DateTime?
+  discoveredSubjects Int                      @default(0)
+  processedSubjects  Int                      @default(0)
+  failedSubjects     Int                      @default(0)
+  changedSnapshots   Int                      @default(0)
+  unchangedSnapshots Int                      @default(0)
+  lastErrorCode      String?
+  startedAt          DateTime?
+  finishedAt         DateTime?
+  createdAt          DateTime                 @default(now())
+  updatedAt          DateTime                 @updatedAt
+
+  snapshots               ClinicalOneSubjectSnapshot[]
+  lastSuccessfulForCursor ClinicalOneSyncCursor[]      @relation("ClinicalOneLastSuccessfulRun")
+
+  @@index([studyId, mode, createdAt])
+  @@index([status, createdAt])
+}
+
+model ClinicalOneSyncCursor {
+  id                      String              @id @default(uuid())
+  studyId                 String
+  mode                    String
+  lastSuccessfulWindowEnd DateTime?
+  lastSuccessfulRunId     String?
+  lastSuccessfulRun       ClinicalOneSyncRun? @relation("ClinicalOneLastSuccessfulRun", fields: [lastSuccessfulRunId], references: [id], onDelete: SetNull)
+  leaseJobId              String?
+  leaseExpiresAt          DateTime?
+  createdAt               DateTime            @default(now())
+  updatedAt               DateTime            @updatedAt
+
+  @@unique([studyId, mode])
+  @@index([leaseExpiresAt])
+  @@index([lastSuccessfulRunId])
+}
+
+model ClinicalOneSyncConfiguration {
+  id                     String                @id @default(uuid())
+  studyId                String
+  mode                   String
+  source                 ClinicalOneSyncSource
+  mappingVersion         String
+  scheduleEnabled        Boolean               @default(false)
+  intervalMinutes        Int                   @default(15)
+  overlapSeconds         Int                   @default(60)
+  initialLookbackMinutes Int                   @default(60)
+  nextRunAt              DateTime?
+  lastScheduledAt        DateTime?
+  lastEnqueuedJobId      String?
+  lastScheduleErrorCode  String?
+  updatedById            String?
+  updatedBy              User?                 @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+  createdAt              DateTime              @default(now())
+  updatedAt              DateTime              @updatedAt
+
+  @@unique([studyId, mode])
+  @@index([scheduleEnabled, nextRunAt])
+  @@index([updatedById])
+}
+
+model ClinicalOneSubjectSnapshot {
+  id               String                           @id @default(uuid())
+  studyId          String
+  mode             String
+  c1SubjectId      String
+  subjectId        String?
+  subject          Subject?                         @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  subjectNumber    String
+  screeningNumber  String?
+  c1SiteId         String?
+  studyVersion     String
+  subjectState     String
+  subjectStateDate DateTime?
+  sourceUpdatedAt  DateTime?
+  snapshotChecksum String
+  capturedAt       DateTime
+  lastSyncRunId    String?
+  lastSyncRun      ClinicalOneSyncRun?              @relation(fields: [lastSyncRunId], references: [id], onDelete: SetNull)
+  createdAt        DateTime                         @default(now())
+  updatedAt        DateTime                         @updatedAt
+  observations     ClinicalOneSnapshotObservation[]
+
+  @@unique([studyId, mode, c1SubjectId])
+  @@index([subjectId])
+  @@index([subjectNumber])
+  @@index([lastSyncRunId])
+  @@index([sourceUpdatedAt])
+}
+
+model ClinicalOneSnapshotObservation {
+  id                   String                      @id @default(uuid())
+  snapshotId           String
+  snapshot             ClinicalOneSubjectSnapshot  @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+  sourceKey            String
+  fieldKey             String
+  sourceEventId        String?
+  sourceEventInstance  Int?
+  sourceFormId         String?
+  sourceFormSectionId  String?
+  sourceItemId         String?
+  repeatFormNumber     Int?
+  repeatSequenceNumber Int?
+  valueType            ValueType
+  isPresent            Boolean                     @default(true)
+  privacyTransform     ClinicalOnePrivacyTransform @default(NONE)
+  valueText            String?
+  valueDate            DateTime?
+  valueNumber          Float?
+  valueBoolean         Boolean?
+  verifiedStatus       String?
+  operationType        String?
+  sourceUpdatedAt      DateTime?
+  createdAt            DateTime                    @default(now())
+  updatedAt            DateTime                    @updatedAt
+
+  @@unique([snapshotId, sourceKey])
+  @@index([fieldKey])
+  @@index([sourceItemId])
+  @@index([sourceEventId, sourceFormId])
 }
 
 model WorkerHeartbeat {

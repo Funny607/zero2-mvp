@@ -1,0 +1,120 @@
+import { Injectable } from '@nestjs/common';
+import { ClinicalOneSyncSource } from '@prisma/client';
+import { isClinicalOneApiSyncEnabled } from '../common/config/clinical-one-api-source.config';
+import { ClinicalOneClient } from './clinical-one.client';
+import { ClinicalOneSyncError } from './clinical-one.errors';
+import { ClinicalOneClientFactory } from './clinical-one.factory';
+import { mapClinicalOneSubjectSnapshot } from './clinical-one-mapping.engine';
+import { ClinicalOneMappingProvider } from './clinical-one-mapping.provider';
+import {
+  clinicalOneMappingAssociationVisitIds,
+  clinicalOneMappingItemIds,
+} from './clinical-one-mapping';
+import { ClinicalOneMappingDocument } from './clinical-one-mapping.types';
+import {
+  ClinicalOneSubjectSnapshotInput,
+  ClinicalOneSyncJobPayload,
+  ClinicalOneSyncSourceAdapter,
+} from './clinical-one-sync.types';
+
+interface ApiContext {
+  mapping: ClinicalOneMappingDocument;
+  client: ClinicalOneClient;
+}
+
+@Injectable()
+export class ApiClinicalOneSyncSource implements ClinicalOneSyncSourceAdapter {
+  readonly source = ClinicalOneSyncSource.API;
+  private client?: ClinicalOneClient;
+  private clientContext?: string;
+
+  constructor(
+    private readonly clientFactory: ClinicalOneClientFactory,
+    private readonly mappingProvider: ClinicalOneMappingProvider,
+  ) {}
+
+  async discoverSubjectIds(
+    payload: ClinicalOneSyncJobPayload,
+  ): Promise<string[]> {
+    const { client } = await this.context(payload);
+    const response = await client.getIncrementalSubjectEvents({
+      startDate: new Date(payload.windowStart),
+      endDate: new Date(payload.windowEnd),
+    });
+    const subjectIds: string[] = [];
+    const seen = new Set<string>();
+    for (const event of response.events) {
+      for (const subjectId of event.subjects) {
+        if (!seen.has(subjectId)) {
+          seen.add(subjectId);
+          subjectIds.push(subjectId);
+        }
+      }
+    }
+    return subjectIds;
+  }
+
+  async loadSubjectSnapshot(
+    payload: ClinicalOneSyncJobPayload,
+    c1SubjectId: string,
+  ): Promise<ClinicalOneSubjectSnapshotInput> {
+    const { mapping, client } = await this.context(payload);
+    const subject = await client.getSubject(c1SubjectId);
+    if (subject.id !== c1SubjectId) {
+      throw new ClinicalOneSyncError('SUBJECT_ID_MISMATCH');
+    }
+    if (!mapping.studyVersions.includes(subject.studyVersion)) {
+      throw new ClinicalOneSyncError('UNMAPPED_STUDY_VERSION');
+    }
+
+    const itemIds = clinicalOneMappingItemIds(mapping);
+    const visitIds = clinicalOneMappingAssociationVisitIds(mapping);
+    const [items, ...associationResponses] = await Promise.all([
+      client.getSubjectItems(c1SubjectId, itemIds),
+      ...visitIds.map((visitId) =>
+        client.getFormAssociations(c1SubjectId, visitId),
+      ),
+    ]);
+
+    return mapClinicalOneSubjectSnapshot(mapping, {
+      subject,
+      items,
+      associationDataElements: associationResponses.flatMap(
+        (response) => response.dataElements,
+      ),
+    });
+  }
+
+  private async context(payload: ClinicalOneSyncJobPayload): Promise<ApiContext> {
+    if (payload.source !== this.source) {
+      throw new ClinicalOneSyncError('WRONG_SYNC_SOURCE');
+    }
+    if (!isClinicalOneApiSyncEnabled()) {
+      throw new ClinicalOneSyncError('API_SOURCE_NOT_ENABLED');
+    }
+    const { mapping } = await this.mappingProvider.get(payload.mappingVersion);
+    if (mapping.status !== 'PUBLISHED' || mapping.activationBlockers.length > 0) {
+      throw new ClinicalOneSyncError('MAPPING_NOT_PUBLISHED');
+    }
+    if (mapping.studyId !== payload.studyId) {
+      throw new ClinicalOneSyncError('MAPPING_STUDY_MISMATCH');
+    }
+    if (mapping.mode !== payload.mode) {
+      throw new ClinicalOneSyncError('MAPPING_MODE_MISMATCH');
+    }
+    return { mapping, client: this.clientFor(payload) };
+  }
+
+  private clientFor(payload: ClinicalOneSyncJobPayload): ClinicalOneClient {
+    const context = `${payload.studyId}:${payload.mode}`;
+    if (this.client) {
+      if (this.clientContext !== context) {
+        throw new ClinicalOneSyncError('CLIENT_CONTEXT_MISMATCH');
+      }
+      return this.client;
+    }
+    this.client = this.clientFactory.createFor(payload.studyId, payload.mode);
+    this.clientContext = context;
+    return this.client;
+  }
+}

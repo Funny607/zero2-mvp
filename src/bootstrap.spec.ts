@@ -30,7 +30,7 @@ describe('application contract', () => {
     const openApi = await request(app.getHttpServer())
       .get('/api/openapi.json')
       .expect(200);
-    expect(openApi.body.info.version).toBe('2.1.0-sprint2-ui-batch1');
+    expect(openApi.body.info.version).toBe('2.2.0-clinical-one-control-plane');
     expect(openApi.body.paths['/api/v1/auth/login']).toBeDefined();
     expect(openApi.body.paths['/api/v1/import/baseline']).toBeDefined();
     expect(
@@ -41,6 +41,10 @@ describe('application contract', () => {
     expect(openApi.body.paths['/api/v1/jobs']).toBeDefined();
     expect(openApi.body.paths['/api/v1/jobs/{id}/retry']).toBeDefined();
     expect(openApi.body.paths['/api/v1/jobs/recalculate-status']).toBeDefined();
+    expect(openApi.body.paths['/api/v1/sync/clinical-one/status']).toBeDefined();
+    expect(openApi.body.paths['/api/v1/sync/clinical-one/runs']).toBeDefined();
+    expect(openApi.body.paths['/api/v1/sync/clinical-one/schedule']).toBeDefined();
+    expect(openApi.body.paths['/api/v1/sync/refresh']).toBeUndefined();
     expect(openApi.body.paths['/api/v1/subjects/{id}/stages/{stageKey}']).toBeDefined();
     expect(openApi.body.paths['/api/v1/configurations/import']).toBeDefined();
     expect(

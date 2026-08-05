@@ -1,6 +1,6 @@
 # ZERO2 Backend API Reference
 
-Release baseline: `2.1.0-sprint2-ui-batch1`
+Release baseline: `2.2.0-clinical-one-control-plane`
 API base paths: `/api` (legacy) and `/api/v1` (versioned)
 Local Docker URL: `http://localhost:3000/api`
 
@@ -187,9 +187,10 @@ Common status codes:
 | `GET` | `/export/subjects` | Admin/Data Manager/Monitor | Filtered CSV export |
 | `GET` | `/audit` | Admin/Auditor | Redacted global audit history |
 | `GET` | `/audit/:id/sensitive-details` | Admin/Auditor | Deliberately reveal audit snapshots |
-| `POST` | `/sync/refresh` | Admin | Mock sync seam only |
-| `GET` | `/sync/jobs` | Admin | Recent mock sync jobs |
-| `GET` | `/sync/logs` | Admin | Recent mock sync logs |
+| `GET` | `/sync/clinical-one/status` | Admin | Sanitized source, mapping, schedule, cursor, and run state |
+| `GET` | `/sync/clinical-one/runs` | Admin | Durable Clinical One run history |
+| `POST` | `/sync/clinical-one/runs` | Admin | Queue incremental or explicit reprocess run |
+| `PATCH` | `/sync/clinical-one/schedule` | Admin | Configure persistent automatic synchronization |
 
 Paths in the remaining sections are relative to `/api`. The same controllers
 are also exposed under `/api/v1`.
@@ -859,12 +860,21 @@ Optional query parameters:
 | Parameter | Type/default | Behaviour |
 | --- | --- | --- |
 | `status` | `JobStatus` | Exact status filter |
-| `type` | `IMPORT_CSV` or `RECALCULATE_STATUS` | Exact job-type filter |
+| `type` | `IMPORT_CSV`, `RECALCULATE_STATUS`, or `C1_INCREMENTAL_SYNC` | Exact job-type filter |
 | `page` | integer, default `1` | Minimum 1 |
 | `pageSize` | integer, default `25` | `1..100` |
 
 The response contains `data` plus pagination. Import jobs include a compact
-batch summary.
+batch summary. Clinical One jobs include their safe run counters, execution
+mode, mapping version, source window, and cursor metadata. A subject counts as
+successfully processed only after its sanitized snapshot has been linked and
+projected into the existing Stage 1 field/status models.
+
+The permission-controlled sync API creates fixture or API jobs from the
+deployment-selected single-study profile. The worker-side API adapter remains
+fail-closed: it requires `C1_API_SYNC_ENABLED=true`, a published blocker-free
+mapping, matching study/mode context, and valid client configuration before it
+loads credentials. Fixture jobs remain unavailable in production.
 
 ### `GET /jobs/:id`
 
@@ -878,6 +888,10 @@ Only a `FAILED` or `CANCELLED` job may be manually retried. The operation
 returns the job to `PENDING`, preserves earlier attempts, clears the active
 lease/error, and creates an audit entry. Retrying any other status returns
 `400`.
+
+Retry permission is selected from the persisted job type: imports require
+`IMPORT_MANAGE`, status recalculation requires `STATUS_MANAGE`, and Clinical
+One synchronization requires `SYNC_MANAGE`.
 
 Workers atomically claim one available job with a PostgreSQL row lock. An
 unexpected handler failure uses exponential backoff up to `JOB_MAX_ATTEMPTS`.
@@ -1163,29 +1177,72 @@ user hides them.
 The reveal response also uses `Cache-Control: no-store` and
 `Pragma: no-cache`.
 
-## 15. Mock sync seam
+## 15. Clinical One synchronization control plane
 
-### `POST /sync/refresh`
+Every endpoint in this section requires `sync:manage` (`ADMIN` by default) and
+returns no credentials, tokens, or raw Oracle response values.
 
-Permission: `sync:manage` (`ADMIN` by default).
+### `GET /sync/clinical-one/status`
 
-This is not a production Clinical One integration. It is available only when
-`NODE_ENV` is not `production` and `MOCK_C1_SYNC=true`; otherwise it returns
-`501`. Production explicitly rejects mock sync even if the flag is set.
+Returns the non-secret study/mode/source/mapping profile, persistent schedule,
+safe readiness codes, cursor and lease state, active run, latest run, and latest
+successful run. Readiness inspection does not make a Clinical One network
+request.
 
-Optional body:
+### `GET /sync/clinical-one/runs`
+
+Optional exact filters: `status`, `execution`, `source`, and `trigger`. Pagination
+uses `page` (default 1) and `pageSize` (`1..100`, default 25). Each run includes
+its source window, cursor metadata, safe counters/error code, and compact
+background-job progress.
+
+### `POST /sync/clinical-one/runs`
+
+Returns `202 Accepted`. An incremental request accepts no client window:
 
 ```json
-{ "mode": "mock" }
+{ "execution": "INCREMENTAL" }
 ```
 
-### `GET /sync/jobs`
+The server ends the window at the current UTC second and starts from the last
+successful cursor minus the configured overlap, or from the configured initial
+lookback when no cursor exists.
 
-Returns up to 50 mock sync jobs, newest first.
+An explicit reprocess request is:
 
-### `GET /sync/logs`
+```json
+{
+  "execution": "REPROCESS",
+  "windowStart": "2026-08-04T00:00:00.000Z",
+  "windowEnd": "2026-08-04T01:00:00.000Z"
+}
+```
 
-Returns up to 100 mock sync logs, newest first.
+Start must precede end and the default maximum is 31 days. Reprocessing never
+advances or regresses the incremental cursor. Identical execution/source/study/
+mode/window/mapping requests reuse one durable job identity. A second distinct
+manual run is rejected while another sync is queued or running.
+
+### `PATCH /sync/clinical-one/schedule`
+
+```json
+{
+  "enabled": true,
+  "intervalMinutes": 60,
+  "overlapSeconds": 60,
+  "initialLookbackMinutes": 60
+}
+```
+
+The interval is `1..1440`, overlap is `0..600`, and initial lookback is
+`1..44640` minutes. Enabling is rejected unless readiness is green. Changes are
+persisted and audited. Multiple workers atomically compete for one due schedule
+slot in PostgreSQL; the study/mode cursor lease independently prevents
+overlapping execution.
+
+The retired `/sync/refresh`, `/sync/jobs`, and `/sync/logs` mock routes no longer
+exist. Non-production synthetic acceptance uses the same durable endpoints with
+`C1_SYNC_SOURCE=FIXTURE`.
 
 ## 16. Security and data-handling notes
 

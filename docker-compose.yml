@@ -49,7 +49,7 @@ services:
     volumes:
       - zero2_uploads:/app/data/uploads
     ports:
-      - "3000:3000"
+      - "${API_PORT:-3000}:3000"
     command: npm run start:prod
     healthcheck:
       test:
