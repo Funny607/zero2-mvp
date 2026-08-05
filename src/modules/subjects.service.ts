@@ -290,6 +290,10 @@ export class SubjectsService {
 
   async listForExport(query: any) {
     const parsed = parseSubjectListQuery({ ...query, page: 1, pageSize: 100 });
+    return this.listParsedForExport(parsed);
+  }
+
+  async listParsedForExport(parsed: ParsedSubjectListQuery) {
     const rows = await this.prisma.subject.findMany({
       where: parsed.where,
       include: SUBJECT_RELATIONS,

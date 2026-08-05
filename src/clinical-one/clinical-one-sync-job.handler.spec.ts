@@ -1,5 +1,6 @@
 import {
   BackgroundJobType,
+  ClinicalOneSyncErrorPhase,
   ClinicalOneSyncExecution,
   ClinicalOneSyncSource,
   JobStatus,
@@ -37,8 +38,10 @@ function createHandler(
     projectSnapshot: jest.fn().mockResolvedValue({}),
   },
 ): ClinicalOneSyncJobHandler {
+  const persistenceMock = persistence as Record<string, unknown>;
+  persistenceMock.recordError ??= jest.fn();
   return new ClinicalOneSyncJobHandler(
-    persistence as any,
+    persistenceMock as any,
     fixtureSource as any,
     apiSource as any,
     projection as any,
@@ -185,6 +188,16 @@ describe('ClinicalOneSyncJobHandler', () => {
       'SUBJECT_SNAPSHOT_FAILED',
       expect.objectContaining({ processed: 2, failed: 1 }),
     );
+    expect((persistence as any).recordError).toHaveBeenCalledWith(
+      'job-c1-1',
+      1,
+      ClinicalOneSyncErrorPhase.SNAPSHOT_PERSIST,
+      'SUBJECT_SNAPSHOT_FAILED',
+      expect.objectContaining({
+        c1SubjectId: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+        retryable: true,
+      }),
+    );
   });
 
   it('fails with a sanitized code when the independent heartbeat is lost', async () => {
@@ -221,6 +234,13 @@ describe('ClinicalOneSyncJobHandler', () => {
       'job-c1-1',
       'HEARTBEAT_FAILED',
       expect.any(Object),
+    );
+    expect((persistence as any).recordError).toHaveBeenCalledWith(
+      'job-c1-1',
+      1,
+      ClinicalOneSyncErrorPhase.HEARTBEAT,
+      'HEARTBEAT_FAILED',
+      expect.objectContaining({ retryable: true }),
     );
   });
 

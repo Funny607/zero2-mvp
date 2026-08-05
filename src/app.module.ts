@@ -13,6 +13,7 @@ import { SyncModule } from './modules/sync.module';
 import { ConfigurationModule } from './configuration/configuration.module';
 import { ReportsModule } from './reports/reports.module';
 import { RuntimeModule } from './runtime/runtime.module';
+import { SavedFilterModule } from './saved-filters/saved-filter.module';
 
 @Module({
   imports: [
@@ -24,6 +25,7 @@ import { RuntimeModule } from './runtime/runtime.module';
     SyncModule,
     OperationsModule,
     ConfigurationModule,
+    SavedFilterModule,
     ReportsModule,
     RuntimeModule,
   ],

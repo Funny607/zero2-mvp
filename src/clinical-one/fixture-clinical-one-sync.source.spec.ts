@@ -23,7 +23,9 @@ describe('FixtureClinicalOneSyncSource', () => {
       subjectIds.map((subjectId) => source.loadSubjectSnapshot(payload, subjectId)),
     );
 
-    expect(snapshots).toHaveLength(1);
+    expect(snapshots).toHaveLength(3);
+    expect(new Set(subjectIds).size).toBe(3);
+    expect(new Set(snapshots.map((snapshot) => snapshot.subjectNumber)).size).toBe(3);
     expect(snapshots[0].subjectNumber).toMatch(/^MOCK-/);
     expect(snapshots[0].observations).toEqual(
       expect.arrayContaining([

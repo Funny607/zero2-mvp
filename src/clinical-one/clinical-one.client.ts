@@ -97,6 +97,10 @@ export class ClinicalOneClient {
     return this.getSubjectEvents({ ...range, events: [this.config.newSubjectEvent] });
   }
 
+  async getFullSubjectEvents(): Promise<ClinicalOneSubjectEventsResponse> {
+    return this.getSubjectEvents({ events: [...DOCUMENTED_EVENT_FILTERS] });
+  }
+
   async getIncrementalSubjectEvents(
     range: Omit<SubjectEventsQuery, 'events'> = {},
   ): Promise<ClinicalOneSubjectEventsResponse> {

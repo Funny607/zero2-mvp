@@ -1,5 +1,6 @@
 import {
   ClinicalOnePrivacyTransform,
+  ClinicalOneSyncErrorPhase,
   ClinicalOneSyncExecution,
   ClinicalOneSyncSource,
   JobStatus,
@@ -208,6 +209,36 @@ describe('ClinicalOneSyncPersistenceService snapshots', () => {
 });
 
 describe('ClinicalOneSyncPersistenceService cursor lifecycle', () => {
+  it('stores only a safe code and hashed subject reference for sync errors', async () => {
+    const prisma = {
+      clinicalOneSyncRun: {
+        findUnique: jest.fn().mockResolvedValue({ id: 'run-1' }),
+      },
+      clinicalOneSyncErrorRecord: { create: jest.fn() },
+    };
+    const service = new ClinicalOneSyncPersistenceService(prisma as any);
+    const c1SubjectId = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+
+    await service.recordError(
+      'job-1',
+      2,
+      ClinicalOneSyncErrorPhase.SUBJECT_LOAD,
+      'C1_HTTP_503',
+      { c1SubjectId, retryable: true },
+    );
+
+    const data = prisma.clinicalOneSyncErrorRecord.create.mock.calls[0][0].data;
+    expect(data).toMatchObject({
+      runId: 'run-1',
+      attemptNumber: 2,
+      phase: ClinicalOneSyncErrorPhase.SUBJECT_LOAD,
+      errorCode: 'C1_HTTP_503',
+      retryable: true,
+      subjectReference: expect.stringMatching(/^[a-f0-9]{64}$/),
+    });
+    expect(JSON.stringify(data)).not.toContain(c1SubjectId);
+  });
+
   it('acquires a study/mode lease and detects an already-covered window', async () => {
     const cursorEnd = new Date(payload.windowEnd);
     const prisma = {
@@ -492,6 +523,44 @@ describe('ClinicalOneSyncPersistenceService cursor lifecycle', () => {
     expect(transaction.clinicalOneSyncRun.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ cursorAfter: cursorEnd }),
+      }),
+    );
+  });
+
+  it('establishes the incremental cursor after a successful full run', async () => {
+    const transaction = {
+      clinicalOneSyncCursor: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'cursor-1',
+          leaseJobId: 'job-1',
+          lastSuccessfulWindowEnd: null,
+        }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      clinicalOneSyncRun: { update: jest.fn() },
+    };
+    const service = new ClinicalOneSyncPersistenceService({
+      $transaction: jest.fn((callback: any) => callback(transaction)),
+    } as any);
+    const fullPayload = {
+      ...payload,
+      execution: ClinicalOneSyncExecution.FULL,
+    };
+
+    await service.completeRun(
+      'job-1',
+      'run-1',
+      'cursor-1',
+      fullPayload,
+      { discovered: 3, processed: 3, failed: 0, changed: 3, unchanged: 0 },
+    );
+
+    expect(transaction.clinicalOneSyncCursor.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          lastSuccessfulWindowEnd: new Date(fullPayload.windowEnd),
+          lastSuccessfulRunId: 'run-1',
+        }),
       }),
     );
   });

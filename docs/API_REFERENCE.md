@@ -1,6 +1,6 @@
 # ZERO2 Backend API Reference
 
-Release baseline: `2.5.0-stage1-backend`
+Release baseline: `2.7.0-clinical-one-demo`
 API base paths: `/api` (legacy) and `/api/v1` (versioned)
 Local Docker URL: `http://localhost:3000/api`
 
@@ -33,13 +33,13 @@ used for authorization.
 
 ## 2. Roles
 
-| Role | Subjects | Approved subject writes | Subject history | Stage 2 reports | Import/jobs | Configuration | Export | Global audit | Clinical One sync |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `ADMIN` | Read | Yes | Yes | Read/rebuild | Manage | Manage | Yes | Yes | Manage |
-| `DATA_MANAGER` | Read | No | No | Read/rebuild | Manage | Read/query | Yes | No | No |
-| `NCC_MONITOR` | Read | Yes | Yes | Read | No | Read/query | Yes | No | Read/trigger |
-| `AUDITOR` | Read | No | Yes | Read | No | Read/query | No | Yes | No |
-| `READ_ONLY` | Read | No | No | Read | No | Read/query | No | No | No |
+| Role | Subjects | Approved subject writes | Subject history | Stage 2 reports | Import/jobs | Configuration | Personal saved filters | Export | Global audit | Clinical One sync |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `ADMIN` | Read | Yes | Yes | Read/rebuild | Manage | Manage | Own only | Yes | Yes | Manage |
+| `DATA_MANAGER` | Read | No | No | Read/rebuild | Manage | Read/query | Own only | Yes | No | No |
+| `NCC_MONITOR` | Read | Yes | Yes | Read | No | Read/query | Own only | Yes | No | Read/trigger |
+| `AUDITOR` | Read | No | Yes | Read | No | Read/query | Own only | No | Yes | No |
+| `READ_ONLY` | Read | No | No | Read | No | Read/query | Own only | No | No | No |
 
 Authorization is permission-based. The role names are demonstration defaults;
 the permission map is centralized in `src/common/auth/permission.ts` so future
@@ -140,8 +140,8 @@ Common status codes:
 | `400` | Invalid query, body, date, boolean, sort, or upload |
 | `401` | Missing, invalid, expired token, or bad credentials |
 | `403` | Authenticated user lacks the required permission |
-| `404` | Subject, report instance, import batch, or background job not found |
-| `409` | Configuration/report conflict, inactive Override, or concurrent controlled write |
+| `404` | Subject, saved filter, report instance, import batch, or background job not found |
+| `409` | Configuration/report conflict, stale saved-filter revision, incompatible rebase, inactive Override, or concurrent controlled write |
 | `503` | API dependencies are unavailable or no fresh worker heartbeat exists |
 
 ## 4. Endpoint index
@@ -181,6 +181,7 @@ Common status codes:
 | `POST` | `/configurations/profiles` | Admin | Create profile with empty draft |
 | `POST` | `/configurations/import` | Admin | Import JSON as the next draft |
 | `GET` | `/configurations/:profileKey` | Authenticated | Profile, versions, and active filters |
+| `GET` | `/configurations/:profileKey/filter-contract` | Authenticated | UI-neutral active filter/sort contract |
 | `GET` | `/configurations/:profileKey/export` | Authenticated | Export active or selected version |
 | `GET` | `/configurations/:profileKey/versions/:version` | Authenticated | Version and filter detail |
 | `POST` | `/configurations/:profileKey/versions` | Admin | Clone a new draft version |
@@ -191,6 +192,15 @@ Common status codes:
 | `PATCH` | `/configurations/:profileKey/versions/:version/filters/:key` | Admin | Edit draft filter |
 | `DELETE` | `/configurations/:profileKey/versions/:version/filters/:key` | Admin | Delete draft filter |
 | `POST` | `/configurations/:profileKey/query/subjects` | Authenticated | Execute active safe filters |
+| `GET` | `/saved-filters/sidebar` | Authenticated | Active contract plus the caller's sidebar entries |
+| `GET` | `/saved-filters` | Authenticated | List the caller's saved filters for one profile |
+| `POST` | `/saved-filters` | Authenticated | Create a personal saved filter |
+| `GET` | `/saved-filters/:id` | Owner | Read one personal saved filter |
+| `PATCH` | `/saved-filters/:id` | Owner | Update with optimistic revision control |
+| `POST` | `/saved-filters/:id/rebase` | Owner | Validate and pin to the current active contract |
+| `POST` | `/saved-filters/:id/query/subjects` | Owner | Execute the pinned saved filter |
+| `GET` | `/saved-filters/:id/export/subjects` | Owner + export permission | Export all matching subjects |
+| `DELETE` | `/saved-filters/:id` | Owner | Delete with optimistic revision control |
 | `GET` | `/dashboard/summary` | Authenticated | Dashboard totals |
 | `GET` | `/analytics/summary` | Authenticated | Status/light aggregation |
 | `GET` | `/analytics/by-site` | Authenticated | Site aggregation |
@@ -200,7 +210,13 @@ Common status codes:
 | `GET` | `/audit/:id/sensitive-details` | Admin/Auditor | Deliberately reveal audit snapshots |
 | `GET` | `/sync/clinical-one/status` | Admin/Monitor | Sanitized source, mapping, schedule, cursor, and run state |
 | `GET` | `/sync/clinical-one/runs` | Admin/Monitor | Durable Clinical One run history |
-| `POST` | `/sync/clinical-one/runs` | Admin/Monitor | Queue incremental or explicit reprocess run |
+| `GET` | `/sync/clinical-one/runs/:id` | Admin/Monitor | One run with attempts and safe error records |
+| `POST` | `/sync/clinical-one/runs` | Admin/Monitor | Queue full, incremental, or explicit reprocess run |
+| `POST` | `/sync/clinical-one/runs/:id/retry` | Admin/Monitor | Retry one failed sync job |
+| `POST` | `/sync/clinical-one/runs/:id/reprocess` | Admin/Monitor | Reprocess one prior finite source window |
+| `GET` | `/sync/clinical-one/mappings` | Admin/Monitor | Registered immutable mapping metadata |
+| `GET` | `/sync/clinical-one/mappings/:mappingVersion` | Admin/Monitor | One mapping's safe metadata and fingerprint |
+| `PATCH` | `/sync/clinical-one/mapping` | Admin | Select the mapping used by new jobs |
 | `PATCH` | `/sync/clinical-one/schedule` | Admin | Configure persistent automatic synchronization |
 
 Paths in the remaining sections are relative to `/api`. The same controllers
@@ -241,6 +257,8 @@ Response:
       "status:manage",
       "config:read",
       "config:manage",
+      "saved-filter:read",
+      "saved-filter:manage",
       "report:read",
       "report:manage"
     ]
@@ -1064,6 +1082,53 @@ Returns profile metadata, compact version history, and the active version with
 ordered filters. An existing profile can have no active version while its
 first draft is being prepared.
 
+### `GET /configurations/:profileKey/filter-contract`
+
+Returns only the active, enabled fields needed to construct a Filter UI. This
+is the stable frontend contract; clients do not need to interpret Prisma or the
+configuration-management document:
+
+```json
+{
+  "profile": {
+    "key": "subject-dashboard",
+    "name": "Subject Dashboard",
+    "description": "Project filter profile"
+  },
+  "configuration": {
+    "versionNumber": 1,
+    "checksum": "<sha256>",
+    "activatedAt": "<timestamp>"
+  },
+  "limits": {
+    "maxFiltersPerQuery": 20,
+    "maxPageSize": 100
+  },
+  "sort": {
+    "defaultField": "subjectNumber",
+    "defaultOrder": "asc",
+    "fields": ["subjectNumber", "site", "stage1DueDate"],
+    "orders": ["asc", "desc"]
+  },
+  "filters": [
+    {
+      "key": "site",
+      "label": "Site",
+      "description": "One or more site codes",
+      "operator": "IN",
+      "valueType": "TEXT",
+      "allowedValues": null,
+      "cardinality": "MANY",
+      "displayOrder": 10
+    }
+  ]
+}
+```
+
+`cardinality` is `ONE`, `MANY`, or `RANGE` and tells the final UI how many
+values to collect. The server still validates every value; this response is not
+an authorization bypass.
+
 ### `GET /configurations/:profileKey/export`
 
 Without a query parameter, exports the active version in the import document
@@ -1159,7 +1224,148 @@ Whitelisted built-ins are `subject_number`, `c1_subject_id`,
 `traffic_light`, `is_hidden`, and `last_synced_at`. Projection filters are
 restricted to known `stage1` typed fields; no raw event field is queryable.
 
-## 12. Dashboard and analytics
+## 12. Personal saved subject filters
+
+Saved filters are personal UI preferences, not shared configuration and not
+clinical source data. Every demonstration role may create and manage its own
+entries. An ID owned by another user is returned as `404`; there is no endpoint
+for an administrator to read or mutate another user's saved filters.
+
+Each entry is pinned to the immutable configuration version that validated it.
+Activating a new configuration therefore does not silently change an existing
+saved query. The response reports `configuration.isCurrent`; the explicit
+rebase endpoint is the only operation that moves an entry to the current
+active version.
+
+Limits and uniqueness rules:
+
+- at most 50 saved filters per user and configuration profile;
+- at most 20 conditions in one saved filter;
+- names are unique after trimming and case folding per user/profile;
+- at most one default entry per user/profile;
+- ordering is deterministic: default first, then `displayOrder`, creation time,
+  and ID;
+- mutations use a positive `expectedRevision` to prevent lost updates.
+
+### `GET /saved-filters/sidebar?profileKey=subject-dashboard`
+
+Returns the active `filter-contract` and the caller's ordered saved-filter list
+in one response. This is the preferred initial request for a future Filter
+sidebar.
+
+### `GET /saved-filters?profileKey=subject-dashboard`
+
+Returns the caller's ordered entries, the current active-version identity, and
+the saved-filter limit. Each entry includes its normalized criteria and pinned
+configuration identity.
+
+### `POST /saved-filters`
+
+Creates and returns a personal entry with revision 1:
+
+```json
+{
+  "profileKey": "subject-dashboard",
+  "name": "My overdue sites",
+  "description": "Personal monitoring queue",
+  "filters": [
+    { "key": "site", "value": ["Z08", "PYTEST"] },
+    { "key": "overall_status", "value": ["OVERDUE", "MISSING"] }
+  ],
+  "sortBy": "stage1DueDate",
+  "sortOrder": "asc",
+  "isDefault": true,
+  "displayOrder": 10
+}
+```
+
+The server resolves operators and types from the active whitelist, normalizes
+dates/enums/booleans, removes duplicate `IN` values, orders criteria by the
+definition order, and persists the normalized result. Unknown, disabled,
+duplicate, or invalid keys/values return `400`.
+
+### `GET /saved-filters/:id`
+
+Returns one caller-owned entry:
+
+```json
+{
+  "id": "<uuid>",
+  "profileKey": "subject-dashboard",
+  "name": "My overdue sites",
+  "description": "Personal monitoring queue",
+  "filters": [],
+  "sortBy": "stage1DueDate",
+  "sortOrder": "asc",
+  "isDefault": true,
+  "displayOrder": 10,
+  "revision": 1,
+  "configuration": {
+    "versionNumber": 1,
+    "checksum": "<sha256>",
+    "status": "ACTIVE",
+    "isCurrent": true
+  },
+  "createdAt": "<timestamp>",
+  "updatedAt": "<timestamp>"
+}
+```
+
+### `PATCH /saved-filters/:id`
+
+Requires `expectedRevision` and at least one changed property. All create
+properties except `profileKey` are patchable. A successful update increments
+the revision. A stale revision returns `409` with the current revision in the
+problem detail.
+
+```json
+{
+  "expectedRevision": 1,
+  "name": "Updated queue",
+  "isDefault": false
+}
+```
+
+### `POST /saved-filters/:id/rebase`
+
+```json
+{ "expectedRevision": 2 }
+```
+
+If the entry already uses the active configuration, this returns
+`{ "rebased": false, ... }` without incrementing its revision. Otherwise the
+server validates every stored condition against the new active contract and,
+on success, pins it and increments the revision. Removed keys, changed types,
+or newly disallowed values return `409`; no partial change is persisted.
+
+### `POST /saved-filters/:id/query/subjects`
+
+Executes the pinned version, including when that version has since become
+`RETIRED`. The optional body controls pagination only:
+
+```json
+{ "page": 1, "pageSize": 25 }
+```
+
+The response includes a compact saved-filter/version identity followed by the
+standard `data` and `pagination` members. Hidden subjects remain excluded
+unless the saved criteria explicitly contain the approved `is_hidden` filter.
+
+### `GET /saved-filters/:id/export/subjects`
+
+Requires the existing `export:read` permission in addition to ownership and
+subject access. It exports every matching row using the same protected CSV
+format as `/export/subjects`, with `Cache-Control: no-store`.
+
+### `DELETE /saved-filters/:id?expectedRevision=2`
+
+Hard-deletes only the personal preference and returns its ID. It never deletes
+configuration, subjects, projections, or C1 values. Create/update/rebase/delete
+actions are audited, but audit snapshots contain only the profile/version,
+filter keys/count, sort, default/order, and revision. Filter values, names, and
+descriptions are deliberately omitted.
+
+## 13. Dashboard and analytics
 
 ### `GET /dashboard/summary`
 
@@ -1209,7 +1415,7 @@ Hidden subjects are excluded.
 
 Returns the Prisma group-by status collection. Hidden subjects are excluded.
 
-## 13. Export
+## 14. Export
 
 ### `GET /export/subjects`
 
@@ -1237,7 +1443,7 @@ centralReviewDueDate, centralReviewStatus, overallStatus, trafficLight,
 status counters, isHidden, statusCalculatedAt, lastSyncedAt, updatedAt
 ```
 
-## 14. Audit
+## 15. Audit
 
 ### `GET /audit`
 
@@ -1264,7 +1470,7 @@ user hides them.
 The reveal response also uses `Cache-Control: no-store` and
 `Pragma: no-cache`.
 
-## 15. Clinical One synchronization control plane
+## 16. Clinical One synchronization control plane
 
 Read endpoints require `sync:read`; manual trigger requires `sync:trigger`.
 Both are assigned to `ADMIN` and `NCC_MONITOR`. Schedule mutation requires
@@ -1285,9 +1491,27 @@ uses `page` (default 1) and `pageSize` (`1..100`, default 25). Each run includes
 its source window, cursor metadata, safe counters/error code, and compact
 background-job progress.
 
+### `GET /sync/clinical-one/runs/:id`
+
+Returns the run, background job attempts, and ordered safe error records. An
+error record contains only `attemptNumber`, `phase`, `errorCode`, `retryable`,
+timestamps, and an optional 64-character one-way subject reference. It omits
+raw identifiers, Oracle request/response bodies, URLs, credentials, tokens, and
+clinical values.
+
 ### `POST /sync/clinical-one/runs`
 
-Returns `202 Accepted`. An incremental request accepts no client window:
+Returns `202 Accepted`. A full request is:
+
+```json
+{ "execution": "FULL" }
+```
+
+Full discovery calls the documented Events endpoint without `startDate` or
+`endDate`; its persisted epoch-to-current window is audit/deduplication
+metadata. On success it establishes/advances the incremental cursor.
+
+An incremental request accepts no client window:
 
 ```json
 { "execution": "INCREMENTAL" }
@@ -1314,6 +1538,42 @@ manual run is rejected while another sync is queued or running. Both window
 timestamps must include `Z` or an explicit UTC offset; date-only and
 timezone-less values return `400`.
 
+### `POST /sync/clinical-one/runs/:id/retry`
+
+Returns `202 Accepted` after applying the normal durable-job retry rules.
+`ADMIN` and `NCC_MONITOR` both have `sync:trigger`; retry is scoped to Clinical
+One runs and does not grant generic import-job management.
+
+### `POST /sync/clinical-one/runs/:id/reprocess`
+
+Returns `202 Accepted` and queues the exact window of the selected prior
+incremental/reprocess run under the current mapping version. A prior `FULL` run
+is rejected with `400`; repeat it with a new `FULL` request instead. The same
+deduplication and cursor-isolation rules apply as for a direct reprocess body.
+
+### `GET /sync/clinical-one/mappings`
+
+Returns the selected version plus registered immutable versions. Each item is
+safe metadata only: version, SHA-256 fingerprint, status, study/mode/stage,
+study versions, activation blockers, and source/field counts.
+
+### `GET /sync/clinical-one/mappings/:mappingVersion`
+
+Returns the same safe metadata for exactly one registered version. Unknown or
+invalid versions return `404`; the route never returns field values, secrets,
+or credentials.
+
+### `PATCH /sync/clinical-one/mapping`
+
+```json
+{ "mappingVersion": "zero2-test-stage1-1.0.0.37-v1" }
+```
+
+Permission: `sync:manage` (`ADMIN`). Selection requires a registered mapping
+whose study/mode matches the configured control plane, is rejected while a run
+is active, persists in PostgreSQL, and writes a before/after audit event. A
+selected `DRAFT` mapping remains blocked from real API activation.
+
 ### `PATCH /sync/clinical-one/schedule`
 
 ```json
@@ -1335,7 +1595,7 @@ The retired `/sync/refresh`, `/sync/jobs`, and `/sync/logs` mock routes no longe
 exist. Non-production synthetic acceptance uses the same durable endpoints with
 `C1_SYNC_SOURCE=FIXTURE`.
 
-## 16. Security and data-handling notes
+## 17. Security and data-handling notes
 
 - Never log or commit JWTs, `.env`, database dumps, or Clinical One exports.
 - Replace demo credentials and the Docker database password before any shared
@@ -1350,6 +1610,9 @@ exist. Non-production synthetic acceptance uses the same durable endpoints with
   `editable: false`; rebuild authorization does not grant clinical editing.
   Unconfirmed report questions are retained as non-visible projection rows and
   are not returned until a later project-approved rule version exposes them.
+- Personal saved-filter values are returned only to their owner and are never
+  copied into audit snapshots. They still must not contain unnecessary direct
+  identifiers in names or descriptions.
 - Import-error source rows and audit snapshots are excluded from collection
   responses. Their dedicated reveal endpoints remain clinical data, are
   permission-controlled and audited, and are not suitable for browser storage

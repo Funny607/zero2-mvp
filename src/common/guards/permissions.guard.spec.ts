@@ -97,4 +97,25 @@ describe('PermissionsGuard', () => {
     );
     expect(guard.canActivate(context(UserRoleName.ADMIN))).toBe(true);
   });
+
+  it('lets read-only users manage only their own saved-filter preferences', () => {
+    const reflector = {
+      getAllAndOverride: jest
+        .fn()
+        .mockReturnValue([
+          Permission.SUBJECT_READ,
+          Permission.CONFIG_READ,
+          Permission.SAVED_FILTER_MANAGE,
+        ]),
+    } as unknown as Reflector;
+    const guard = new PermissionsGuard(reflector);
+    expect(guard.canActivate(context(UserRoleName.READ_ONLY))).toBe(true);
+
+    (reflector.getAllAndOverride as jest.Mock).mockReturnValue([
+      Permission.CONFIG_MANAGE,
+    ]);
+    expect(() => guard.canActivate(context(UserRoleName.READ_ONLY))).toThrow(
+      ForbiddenException,
+    );
+  });
 });

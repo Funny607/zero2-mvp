@@ -44,6 +44,7 @@ function provider(mapping = publishedMapping) {
 
 function client() {
   return {
+    getFullSubjectEvents: jest.fn().mockResolvedValue({ events: [] }),
     getIncrementalSubjectEvents: jest.fn().mockResolvedValue({ events: [] }),
     getSubject: jest.fn().mockResolvedValue({
       id: SUBJECT_ID,
@@ -132,6 +133,27 @@ describe('ApiClinicalOneSyncSource', () => {
       payload.studyId,
       payload.mode,
     );
+  });
+
+  it('uses unbounded documented event discovery for a full execution', async () => {
+    process.env.C1_API_SYNC_ENABLED = 'true';
+    const c1Client = client();
+    c1Client.getFullSubjectEvents.mockResolvedValue({
+      events: [{ eventId: 'New', subjects: [SUBJECT_ID] }],
+    });
+    const source = new ApiClinicalOneSyncSource(
+      { createFor: jest.fn().mockReturnValue(c1Client) } as any,
+      provider() as any,
+    );
+
+    await expect(
+      source.discoverSubjectIds({
+        ...payload,
+        execution: ClinicalOneSyncExecution.FULL,
+      }),
+    ).resolves.toEqual([SUBJECT_ID]);
+    expect(c1Client.getFullSubjectEvents).toHaveBeenCalledWith();
+    expect(c1Client.getIncrementalSubjectEvents).not.toHaveBeenCalled();
   });
 
   it('loads only mapped items and association visits, then applies privacy transforms', async () => {

@@ -13,6 +13,8 @@ export const Permission = {
   STATUS_MANAGE: 'status:manage',
   CONFIG_READ: 'config:read',
   CONFIG_MANAGE: 'config:manage',
+  SAVED_FILTER_READ: 'saved-filter:read',
+  SAVED_FILTER_MANAGE: 'saved-filter:manage',
   REPORT_READ: 'report:read',
   REPORT_MANAGE: 'report:manage',
 } as const;
@@ -28,6 +30,8 @@ export const ROLE_PERMISSIONS: Record<UserRoleName, readonly PermissionName[]> =
     Permission.IMPORT_MANAGE,
     Permission.EXPORT_READ,
     Permission.CONFIG_READ,
+    Permission.SAVED_FILTER_READ,
+    Permission.SAVED_FILTER_MANAGE,
     Permission.REPORT_READ,
     Permission.REPORT_MANAGE,
   ],
@@ -39,6 +43,8 @@ export const ROLE_PERMISSIONS: Record<UserRoleName, readonly PermissionName[]> =
     Permission.SYNC_READ,
     Permission.SYNC_TRIGGER,
     Permission.CONFIG_READ,
+    Permission.SAVED_FILTER_READ,
+    Permission.SAVED_FILTER_MANAGE,
     Permission.REPORT_READ,
   ],
   [UserRoleName.AUDITOR]: [
@@ -46,11 +52,15 @@ export const ROLE_PERMISSIONS: Record<UserRoleName, readonly PermissionName[]> =
     Permission.SUBJECT_HISTORY_READ,
     Permission.AUDIT_READ,
     Permission.CONFIG_READ,
+    Permission.SAVED_FILTER_READ,
+    Permission.SAVED_FILTER_MANAGE,
     Permission.REPORT_READ,
   ],
   [UserRoleName.READ_ONLY]: [
     Permission.SUBJECT_READ,
     Permission.CONFIG_READ,
+    Permission.SAVED_FILTER_READ,
+    Permission.SAVED_FILTER_MANAGE,
     Permission.REPORT_READ,
   ],
 };

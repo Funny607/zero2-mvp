@@ -8,7 +8,7 @@ rejected when `NODE_ENV=production`.
 
 - `C1_INCREMENTAL_SYNC` as a first-class `BackgroundJobType`.
 - One durable sync run for each background job.
-- Explicit `INCREMENTAL` and `REPROCESS` execution modes.
+- Explicit `FULL`, `INCREMENTAL`, and `REPROCESS` execution modes.
 - One cursor per Clinical One study and mode.
 - A renewable study/mode lease to prevent overlapping workers from processing the same source concurrently.
 - An independent heartbeat that renews both the job heartbeat and cursor lease while source discovery or one subject request is still running.
@@ -17,7 +17,8 @@ rejected when `NODE_ENV=production`.
 - Idempotent projection from each sanitized snapshot into the existing Subject,
   MonitoringValue, Stage 1 field, and status models.
 - Fixture and disabled-by-default API-source dispatch through the existing `BackgroundJob`, `JobAttempt`, retry, stale recovery, and heartbeat architecture.
-- Safe run counters and error codes without raw Oracle response storage.
+- Safe run counters and per-attempt error records without raw Oracle response
+  storage.
 
 The old `SyncJob` and `SyncLog` tables remain only for backward compatibility. New Clinical One development does not use them.
 
@@ -27,7 +28,10 @@ The old `SyncJob` and `SyncLog` tables remain only for backward compatibility. N
 2. The worker claims the job through the existing `FOR UPDATE SKIP LOCKED` queue.
 3. The handler validates the non-sensitive job payload.
 4. It acquires a renewable lease on the `{studyId, mode}` cursor.
-5. An incremental run skips a window already covered by the cursor. A reprocess run always reloads its requested window and never advances or regresses that cursor.
+5. An incremental run skips a window already covered by the cursor. A full run
+   performs unbounded event discovery and establishes a new cursor. A
+   reprocess run always reloads its finite requested window and never advances
+   or regresses that cursor.
 6. Otherwise, the selected source discovers subject IDs. Fixture mode returns
    synthetic IDs. An enabled and published API configuration requests the
    new-subject, data-change, and visit-complete event categories. IDs returned
@@ -37,8 +41,9 @@ The old `SyncJob` and `SyncLog` tables remain only for backward compatibility. N
 9. When the checksum changes, all old observations for that snapshot are deleted and the new set is inserted in the same transaction.
 10. Every snapshot is projected into the local subject and Stage 1 models in a
     separate atomic transaction, including unchanged snapshots during retry.
-11. The incremental cursor advances only after every subject snapshot and
-    projection succeeds and the lease is still owned by the job.
+11. The incremental cursor advances after a successful full or incremental
+    execution only when every subject snapshot/projection succeeds and the
+    lease is still owned by the job.
 12. Any source, validation, persistence, projection, heartbeat, or lease failure
     leaves the previous cursor unchanged and enters the existing worker retry
     path.
@@ -54,7 +59,13 @@ The old `SyncJob` and `SyncLog` tables remain only for backward compatibility. N
 - subject state and safe timestamps;
 - checksum, capture time, and last successful run relationship.
 
-`ClinicalOneSnapshotObservation` stores mapped typed values. It does not have a raw JSON column and does not preserve `itemR`, `itemF`, or `itemD` together. The future mapping layer must choose the approved representation before persistence.
+`ClinicalOneSnapshotObservation` stores mapped typed values. It does not have a
+raw JSON column and does not preserve `itemR`, `itemF`, or `itemD` together. The
+versioned mapping layer chooses the approved representation before persistence.
+
+`ClinicalOneSyncErrorRecord` stores only a normalized phase/error code,
+attempt, retryability, and optional SHA-256 subject reference. It never stores
+the raw subject identifier, Oracle request/response body, or clinical values.
 
 The persistence layer currently enforces these privacy rules:
 
@@ -68,6 +79,8 @@ The persistence layer currently enforces these privacy rules:
 ## Idempotency and recovery
 
 - Enqueue deduplication identifies execution mode, source, study, mode, full window, and mapping version.
+- Full discovery sends no date filters to Oracle; its epoch-based stored window
+  is audit/deduplication metadata only.
 - Repeating a completed incremental window does not reload its source.
 - A reprocess execution reloads an old window under a new mapping version without moving the incremental cursor.
 - Repeating an overlapping older window cannot move a newer cursor backwards.
@@ -78,11 +91,13 @@ The persistence layer currently enforces these privacy rules:
 - A failed projection is retried even when the already-persisted snapshot is
   checksum-identical.
 - Worker failure and stale-job recovery release any owned cursor lease.
-- A failed run can be retried through the existing background-job retry endpoint. Retry authorization is checked by job type; Clinical One jobs require `SYNC_MANAGE`.
+- A failed run can be retried through the dedicated sync-run endpoint. Retry
+  authorization is checked by job type; Clinical One jobs require
+  `SYNC_TRIGGER`, so an NCC monitor who can initiate a run can also retry it.
 
-## Follow-up control plane
+## Control plane
 
-Manual incremental/reprocess APIs, persistent automatic scheduling, an
+Manual full/incremental/reprocess APIs, persistent automatic scheduling, an
 administrator UI, and an isolated Docker/PostgreSQL fixture acceptance path are
 now implemented in `CLINICAL_ONE_SYNC_CONTROL_PLANE.md`. The legacy mock
 `/sync/refresh`, `/sync/jobs`, and `/sync/logs` routes have been retired.
@@ -91,7 +106,9 @@ now implemented in `CLINICAL_ONE_SYNC_CONTROL_PLANE.md`. The legacy mock
 
 - no connection to or test against the Oracle tenant;
 - no authorization to activate the API source;
+- no Sandbox credential or access-token validation;
 - no Stage 2 projection from the new snapshots;
+- no Stage 5 SSO, production security, backup, monitoring, or deployment work.
 
 The draft Stage 1 ID mapping and pure mapping engine are documented in
 [Clinical One Stage 1 versioned mapping](./CLINICAL_ONE_STAGE1_MAPPING.md). The
@@ -99,7 +116,8 @@ runtime composition and activation barriers are documented in
 [Clinical One API source adapter](./CLINICAL_ONE_API_SOURCE_ADAPTER.md).
 Stage 1 subject linkage and projection are documented in
 [Clinical One snapshot to Stage 1 projection](./CLINICAL_ONE_STAGE1_SNAPSHOT_PROJECTION.md).
-Any internal sync API remains a separate follow-up batch.
+The sync API, mapping registry, run history, retry, reprocess, and scheduler are
+documented in the control-plane handoff.
 
 ## Verification
 
@@ -113,7 +131,7 @@ DATABASE_URL=postgresql://zero2:zero2_password@localhost:5432/zero2_dashboard?sc
 The unit tests cover:
 
 - payload validation;
-- incremental/reprocess payloads and cursor semantics;
+- full/incremental/reprocess payloads and cursor semantics;
 - fixture production guards plus the API feature gate and draft-mapping guard;
 - enqueue and worker dispatch;
 - full-window enqueue deduplication;
@@ -132,6 +150,12 @@ The unit tests cover:
 - identity conflict handling, C1-ID precedence, and safe creation/linking;
 - stale C1-value clearing plus manual/override precedence;
 - unchanged-snapshot reprojection and cursor protection;
-- sanitized errors when a subject snapshot or projection fails.
+- sanitized per-attempt errors when discovery, snapshot, persistence,
+  projection, heartbeat, or the overall run fails.
 
-The migration SQL could not be applied to a live PostgreSQL instance in the current workspace because Docker and PostgreSQL client binaries are unavailable here. Prisma schema formatting, client generation, schema validation, TypeScript build, module dependency injection, ESLint, and unit tests are still performed. Apply both Clinical One migrations in the normal project Docker environment before merge.
+The migration SQL could not be applied to a live PostgreSQL instance in the
+current workspace because Docker and PostgreSQL client binaries are unavailable
+here. Prisma schema formatting, client generation, schema validation,
+TypeScript build, module dependency injection, ESLint, and unit tests are still
+performed. Apply all committed migrations through the normal project Docker
+acceptance path before merge.

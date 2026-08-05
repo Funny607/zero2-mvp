@@ -175,6 +175,107 @@ export async function verifyStage1Integrity(client) {
   };
 }
 
+export async function verifySavedFilterIntegrity(client) {
+  const [invalidRows, duplicateDefaults, duplicateNames, versionMismatches] =
+    await Promise.all([
+      client.$queryRawUnsafe(`
+        SELECT COUNT(*)::int AS "count"
+        FROM "SavedSubjectFilter"
+        WHERE CASE
+                WHEN jsonb_typeof("filtersJson") = 'array'
+                  THEN jsonb_array_length("filtersJson") > 20
+                ELSE true
+              END
+           OR "sortOrder" NOT IN ('asc', 'desc')
+           OR "displayOrder" < 0
+           OR "displayOrder" > 100000
+           OR "revision" < 1
+      `),
+      client.$queryRawUnsafe(`
+        SELECT COUNT(*)::int AS "count"
+        FROM (
+          SELECT "ownerId", "profileId"
+          FROM "SavedSubjectFilter"
+          WHERE "isDefault" = true
+          GROUP BY "ownerId", "profileId"
+          HAVING COUNT(*) > 1
+        ) AS duplicates
+      `),
+      client.$queryRawUnsafe(`
+        SELECT COUNT(*)::int AS "count"
+        FROM (
+          SELECT "ownerId", "profileId", lower(btrim("name")) AS normalized_name
+          FROM "SavedSubjectFilter"
+          GROUP BY "ownerId", "profileId", lower(btrim("name"))
+          HAVING COUNT(*) > 1
+        ) AS duplicates
+      `),
+      client.$queryRawUnsafe(`
+        SELECT COUNT(*)::int AS "count"
+        FROM "SavedSubjectFilter" AS saved
+        LEFT JOIN "ConfigurationVersion" AS version
+          ON version."id" = saved."configurationVersionId"
+         AND version."profileId" = saved."profileId"
+        WHERE version."id" IS NULL
+      `),
+    ]);
+  const count = (rows) => Number(rows?.[0]?.count ?? 0);
+  assert(count(invalidRows) === 0, 'Saved filters contain invalid persisted metadata');
+  assert(
+    count(duplicateDefaults) === 0,
+    'More than one default saved filter exists for a user/profile',
+  );
+  assert(
+    count(duplicateNames) === 0,
+    'Duplicate case-insensitive saved-filter names exist for a user/profile',
+  );
+  assert(
+    count(versionMismatches) === 0,
+    'Saved filters reference a configuration version from another profile',
+  );
+  return {
+    invalidRowCount: count(invalidRows),
+    duplicateDefaultCount: count(duplicateDefaults),
+    duplicateNameCount: count(duplicateNames),
+    versionMismatchCount: count(versionMismatches),
+  };
+}
+
+export async function verifyClinicalOneSyncIntegrity(client) {
+  const [invalidErrorRows, reprocessCursorMutations] = await Promise.all([
+    client.$queryRawUnsafe(`
+      SELECT COUNT(*)::int AS "count"
+      FROM "ClinicalOneSyncErrorRecord"
+      WHERE "attemptNumber" < 1
+         OR "errorCode" !~ '^[A-Z0-9_]{1,100}$'
+         OR (
+           "subjectReference" IS NOT NULL
+           AND "subjectReference" !~ '^[a-f0-9]{64}$'
+         )
+    `),
+    client.$queryRawUnsafe(`
+      SELECT COUNT(*)::int AS "count"
+      FROM "ClinicalOneSyncRun"
+      WHERE "execution" = 'REPROCESS'
+        AND "status" = 'SUCCESS'
+        AND "cursorBefore" IS DISTINCT FROM "cursorAfter"
+    `),
+  ]);
+  const count = (rows) => Number(rows?.[0]?.count ?? 0);
+  assert(
+    count(invalidErrorRows) === 0,
+    'Clinical One sync error records contain unsafe persisted metadata',
+  );
+  assert(
+    count(reprocessCursorMutations) === 0,
+    'Successful Clinical One REPROCESS runs changed the incremental cursor',
+  );
+  return {
+    invalidErrorRowCount: count(invalidErrorRows),
+    reprocessCursorMutationCount: count(reprocessCursorMutations),
+  };
+}
+
 async function main() {
   const prisma = new PrismaClient();
   try {
@@ -182,10 +283,13 @@ async function main() {
     const migrationCount = await verifyMigrations(prisma);
     const seed = await verifySeed(prisma);
     await verifyStage1Integrity(prisma);
+    await verifySavedFilterIntegrity(prisma);
+    await verifyClinicalOneSyncIntegrity(prisma);
     console.log(
       `Database verification passed: ${migrationCount} migrations, ` +
         `${seed.siteCount} required sites, ${seed.filterCount} filters, ` +
-        `${seed.demoUserCount} expected demo users, Stage 1 invariants valid.`,
+        `${seed.demoUserCount} expected demo users, Stage 1, saved-filter, and ` +
+        `Clinical One sync invariants valid.`,
     );
   } finally {
     await prisma.$disconnect();

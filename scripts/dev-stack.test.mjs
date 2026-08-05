@@ -121,3 +121,50 @@ test('PowerShell smoke audit verification does not create a nested REST array', 
   assert.match(source, /Test-HeaderContains/);
   assert.doesNotMatch(source, /foreach\s*\(\$value\s+in\s+@\(\$Response\.Headers/);
 });
+
+test('PowerShell smoke retains the complete Phase 3 saved-filter lifecycle', async () => {
+  const source = await readFile(join(projectRoot, 'scripts', 'smoke_test.ps1'), 'utf8');
+  assert.match(source, /\[1\/12\]/);
+  assert.match(source, /\[12\/12\]/);
+  assert.match(source, /configurations\/subject-dashboard\/filter-contract/);
+  assert.match(source, /\/saved-filters"/);
+  assert.match(source, /\/saved-filters\/sidebar\?profileKey=subject-dashboard/);
+  assert.match(source, /\/query\/subjects"/);
+  assert.match(source, /\/export\/subjects"/);
+  assert.match(source, /\/rebase"/);
+  assert.match(source, /expectedRevision=2/);
+  assert.match(source, /Phase 3 Filter backend smoke test passed/);
+});
+
+test('Clinical One Docker fixture uses a registered mapping and the complete Phase 4 flow', async () => {
+  const compose = await readFile(
+    join(projectRoot, 'docker-compose.c1-e2e.yml'),
+    'utf8',
+  );
+  const mappingVersions = [
+    ...compose.matchAll(/C1_SYNC_MAPPING_VERSION:\s*([^\s]+)/g),
+  ].map((match) => match[1]);
+  assert.equal(mappingVersions.length, 2);
+  assert.equal(mappingVersions[0], mappingVersions[1]);
+  const mapping = JSON.parse(
+    await readFile(
+      join(
+        projectRoot,
+        'config',
+        'clinical-one',
+        `${mappingVersions[0]}.json`,
+      ),
+      'utf8',
+    ),
+  );
+  assert.equal(mapping.mappingVersion, mappingVersions[0]);
+
+  const e2e = await readFile(
+    join(projectRoot, 'scripts', 'verify-clinical-one-e2e.mjs'),
+    'utf8',
+  );
+  assert.match(e2e, /execution: 'FULL'/);
+  assert.match(e2e, /sync\/clinical-one\/mappings/);
+  assert.match(e2e, /runs\/\$\{firstRun\.id\}\/reprocess/);
+  assert.match(e2e, /Full sync attempt history is missing/);
+});

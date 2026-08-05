@@ -5,8 +5,10 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import {
   expectedMigrationNames,
+  verifyClinicalOneSyncIntegrity,
   verifyMigrations,
   verifySeed,
+  verifySavedFilterIntegrity,
   verifyStage1Integrity,
 } from './verify-database.mjs';
 
@@ -23,6 +25,47 @@ test('migration verification accepts the exact committed successful set', async 
       })),
   };
   assert.equal(await verifyMigrations(client, projectRoot), names.length);
+});
+
+test('saved-filter migration retains database-only ownership and uniqueness guards', async () => {
+  const source = await readFile(
+    join(
+      projectRoot,
+      'prisma',
+      'migrations',
+      '20260806020000_saved_subject_filters',
+      'migration.sql',
+    ),
+    'utf8',
+  );
+  assert.match(source, /lower\(btrim\("name"\)\)/);
+  assert.match(source, /WHERE "isDefault" = true/);
+  assert.match(
+    source,
+    /FOREIGN KEY \("configurationVersionId", "profileId"\)[\s\S]*REFERENCES "ConfigurationVersion"\("id", "profileId"\)/,
+  );
+  assert.match(source, /jsonb_typeof\("filtersJson"\) = 'array'/);
+});
+
+test('Clinical One demo migration retains safe error-record guards and run ownership', async () => {
+  const source = await readFile(
+    join(
+      projectRoot,
+      'prisma',
+      'migrations',
+      '20260806030000_clinical_one_demo_sync',
+      'migration.sql',
+    ),
+    'utf8',
+  );
+  assert.match(source, /ADD VALUE IF NOT EXISTS 'FULL'/);
+  assert.match(source, /"attemptNumber" >= 1/);
+  assert.match(source, /\^\[a-f0-9\]\{64\}\$/);
+  assert.match(source, /\^\[A-Z0-9_\]\{1,100\}\$/);
+  assert.match(
+    source,
+    /FOREIGN KEY \("runId"\) REFERENCES "ClinicalOneSyncRun"\("id"\)[\s\S]*ON DELETE CASCADE/,
+  );
 });
 
 test('migration verification rejects a missing applied migration', async () => {
@@ -135,5 +178,61 @@ test('Stage 1 integrity rejects duplicate active overrides', async () => {
   await assert.rejects(
     verifyStage1Integrity(client),
     /More than one active override exists/,
+  );
+});
+
+test('saved-filter integrity accepts valid ownership, names, defaults, and versions', async () => {
+  const responses = [
+    [{ count: 0 }],
+    [{ count: 0 }],
+    [{ count: 0 }],
+    [{ count: 0 }],
+  ];
+  const client = {
+    $queryRawUnsafe: async () => responses.shift(),
+  };
+  assert.deepEqual(await verifySavedFilterIntegrity(client), {
+    invalidRowCount: 0,
+    duplicateDefaultCount: 0,
+    duplicateNameCount: 0,
+    versionMismatchCount: 0,
+  });
+});
+
+test('saved-filter integrity rejects duplicate defaults', async () => {
+  const responses = [
+    [{ count: 0 }],
+    [{ count: 1 }],
+    [{ count: 0 }],
+    [{ count: 0 }],
+  ];
+  const client = {
+    $queryRawUnsafe: async () => responses.shift(),
+  };
+  await assert.rejects(
+    verifySavedFilterIntegrity(client),
+    /More than one default saved filter/,
+  );
+});
+
+test('Clinical One sync integrity accepts safe errors and an unchanged reprocess cursor', async () => {
+  const responses = [[{ count: 0 }], [{ count: 0 }]];
+  const client = {
+    $queryRawUnsafe: async () => responses.shift(),
+  };
+  assert.deepEqual(await verifyClinicalOneSyncIntegrity(client), {
+    invalidErrorRowCount: 0,
+    reprocessCursorMutationCount: 0,
+  });
+});
+
+test('Clinical One sync integrity rejects a reprocess cursor mutation', async () => {
+  const responses = [[{ count: 0 }], [{ count: 1 }]];
+  const client = {
+    $queryRawUnsafe: async () => responses.shift(),
+  };
+  await assert.rejects(
+    verifyClinicalOneSyncIntegrity(client),
+    /REPROCESS runs changed the incremental cursor/,
   );
 });

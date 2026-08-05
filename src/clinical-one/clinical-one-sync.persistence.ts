@@ -3,6 +3,7 @@ import { Injectable } from '@nestjs/common';
 import {
   BackgroundJob,
   ClinicalOnePrivacyTransform,
+  ClinicalOneSyncErrorPhase,
   ClinicalOneSyncExecution,
   JobStatus,
   ValueType,
@@ -258,7 +259,8 @@ export class ClinicalOneSyncPersistenceService {
       }
       const requestedCursor = new Date(payload.windowEnd);
       const cursorAdvances =
-        payload.execution === ClinicalOneSyncExecution.INCREMENTAL &&
+        (payload.execution === ClinicalOneSyncExecution.INCREMENTAL ||
+          payload.execution === ClinicalOneSyncExecution.FULL) &&
         (!cursor.lastSuccessfulWindowEnd || requestedCursor > cursor.lastSuccessfulWindowEnd);
       const cursorAfter = cursorAdvances
         ? requestedCursor
@@ -325,6 +327,43 @@ export class ClinicalOneSyncPersistenceService {
         where: { studyId: run.studyId, mode: run.mode, leaseJobId: jobId },
         data: { leaseJobId: null, leaseExpiresAt: null },
       });
+    });
+  }
+
+  async recordError(
+    jobId: string,
+    attemptNumber: number,
+    phase: ClinicalOneSyncErrorPhase,
+    errorCode: string,
+    options: {
+      c1SubjectId?: string;
+      retryable?: boolean;
+    } = {},
+  ): Promise<void> {
+    const run = await this.prisma.clinicalOneSyncRun.findUnique({
+      where: { jobId },
+      select: { id: true },
+    });
+    if (!run) return;
+    const safeCode = /^[A-Z0-9_]{1,100}$/.test(errorCode)
+      ? errorCode
+      : 'SYNC_FAILED';
+    if (options.c1SubjectId) {
+      assertOracleId(options.c1SubjectId, 'c1SubjectId');
+    }
+    await this.prisma.clinicalOneSyncErrorRecord.create({
+      data: {
+        runId: run.id,
+        attemptNumber: Math.max(1, Math.trunc(attemptNumber)),
+        phase,
+        subjectReference: options.c1SubjectId
+          ? createHash('sha256')
+              .update(options.c1SubjectId, 'utf8')
+              .digest('hex')
+          : null,
+        errorCode: safeCode,
+        retryable: options.retryable ?? false,
+      },
     });
   }
 

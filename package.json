@@ -1,7 +1,7 @@
 {
   "name": "zero2-mvp-backend",
-  "version": "2.5.0-stage1-backend",
-  "description": "ZERO2 Monitoring Dashboard - Sprint 2 API, worker, middleware and web application",
+  "version": "2.7.0-clinical-one-demo",
+  "description": "ZERO2 Monitoring Dashboard - Phase 4 Clinical One demo backend, worker and web reference client",
   "private": true,
   "license": "UNLICENSED",
   "engines": {

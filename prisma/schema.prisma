@@ -52,8 +52,18 @@ enum ClinicalOneSyncSource {
 }
 
 enum ClinicalOneSyncExecution {
+  FULL
   INCREMENTAL
   REPROCESS
+}
+
+enum ClinicalOneSyncErrorPhase {
+  DISCOVERY
+  SUBJECT_LOAD
+  SNAPSHOT_PERSIST
+  PROJECTION
+  HEARTBEAT
+  RUN
 }
 
 enum ClinicalOnePrivacyTransform {
@@ -131,6 +141,7 @@ model User {
   deactivatedOverrides  FieldOverride[]                @relation("FieldOverrideDeactivatedBy")
   configurationProfiles ConfigurationProfile[]         @relation("ConfigurationProfileCreator")
   configurationVersions ConfigurationVersion[]         @relation("ConfigurationVersionCreator")
+  savedSubjectFilters   SavedSubjectFilter[]
   c1SyncConfigurations  ClinicalOneSyncConfiguration[]
 }
 
@@ -423,10 +434,26 @@ model ClinicalOneSyncRun {
   updatedAt          DateTime                 @updatedAt
 
   snapshots               ClinicalOneSubjectSnapshot[]
+  errors                  ClinicalOneSyncErrorRecord[]
   lastSuccessfulForCursor ClinicalOneSyncCursor[]      @relation("ClinicalOneLastSuccessfulRun")
 
   @@index([studyId, mode, createdAt])
   @@index([status, createdAt])
+}
+
+model ClinicalOneSyncErrorRecord {
+  id               String                    @id @default(uuid())
+  runId            String
+  run              ClinicalOneSyncRun        @relation(fields: [runId], references: [id], onDelete: Cascade)
+  attemptNumber    Int
+  phase            ClinicalOneSyncErrorPhase
+  subjectReference String?
+  errorCode        String
+  retryable        Boolean                   @default(false)
+  createdAt        DateTime                  @default(now())
+
+  @@index([runId, attemptNumber, createdAt])
+  @@index([errorCode, createdAt])
 }
 
 model ClinicalOneSyncCursor {
@@ -641,8 +668,10 @@ model ConfigurationVersion {
   createdAt          DateTime                   @default(now())
   updatedAt          DateTime                   @updatedAt
   filters            FilterDefinition[]
+  savedSubjectFilters SavedSubjectFilter[]
 
   @@unique([profileId, versionNumber])
+  @@unique([id, profileId])
   @@index([profileId, status])
   @@index([createdById])
 }
@@ -668,6 +697,28 @@ model FilterDefinition {
   @@unique([versionId, key])
   @@index([versionId, isEnabled, displayOrder])
   @@index([sourceKind, stageKey, fieldKey])
+}
+
+model SavedSubjectFilter {
+  id                     String               @id @default(uuid())
+  ownerId                String
+  owner                  User                 @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  profileId              String
+  configurationVersionId String
+  configurationVersion   ConfigurationVersion @relation(fields: [configurationVersionId, profileId], references: [id, profileId], onDelete: Cascade)
+  name                   String
+  description            String?
+  filtersJson            Json
+  sortBy                 String               @default("subjectNumber")
+  sortOrder              String               @default("asc")
+  isDefault              Boolean              @default(false)
+  displayOrder           Int                  @default(0)
+  revision               Int                  @default(1)
+  createdAt              DateTime             @default(now())
+  updatedAt              DateTime             @updatedAt
+
+  @@index([ownerId, profileId, displayOrder, createdAt])
+  @@index([configurationVersionId, profileId])
 }
 
 model ReportInstance {

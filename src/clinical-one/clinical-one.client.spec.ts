@@ -134,6 +134,23 @@ describe('ClinicalOneClient', () => {
     expect(url.searchParams.get('endDate')).toBe('23-May-2026 00:00:00.000');
   });
 
+  it('uses every documented event without dates for full discovery', async () => {
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(tokenResponse())
+      .mockResolvedValueOnce(jsonResponse(eventsResponse()));
+    const client = new ClinicalOneClient(config(), { fetch: fetchMock });
+
+    await client.getFullSubjectEvents();
+
+    const url = new URL(String(fetchMock.mock.calls[1][0]));
+    expect(url.searchParams.getAll('events')).toEqual(
+      expect.arrayContaining(['New', 'Screened', 'DataElement_Change', 'Visit_Complete']),
+    );
+    expect(url.searchParams.get('startDate')).toBeNull();
+    expect(url.searchParams.get('endDate')).toBeNull();
+  });
+
   it('shares one token request across concurrent API calls and caches the token', async () => {
     const fetchMock = jest.fn(async (input: string | URL) => {
       if (String(input).includes('/tokens')) {

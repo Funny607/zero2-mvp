@@ -9,6 +9,30 @@ export type ParsedSubjectListQuery = {
   orderBy: Prisma.SubjectOrderByWithRelationInput[];
 };
 
+export const SUBJECT_SORT_FIELDS = [
+  'subjectNumber',
+  'c1SubjectId',
+  'screeningNumber',
+  'site',
+  'registrationDate',
+  'overallStatus',
+  'trafficLight',
+  'createdAt',
+  'updatedAt',
+  'lastSyncedAt',
+  'stage1DueDate',
+] as const;
+
+export type SubjectSortField = (typeof SUBJECT_SORT_FIELDS)[number];
+export type SubjectSortOrder = 'asc' | 'desc';
+
+const SUBJECT_SORT_ALIASES: Record<string, SubjectSortField> = {
+  zeroId: 'subjectNumber',
+  currentSite: 'site',
+  centralReviewDueDate: 'stage1DueDate',
+  dueDate: 'stage1DueDate',
+};
+
 function integerQuery(
   value: unknown,
   fallback: number,
@@ -114,6 +138,27 @@ export function parseBooleanValue(
   throw new BadRequestException(`${name} must be true or false`);
 }
 
+export function normalizeSubjectSort(
+  sortByValue?: unknown,
+  sortOrderValue?: unknown,
+): { sortBy: SubjectSortField; sortOrder: SubjectSortOrder } {
+  const requestedField = scalarText(sortByValue, 'sortBy', 50) ?? 'subjectNumber';
+  const normalizedOrder = (scalarText(sortOrderValue, 'sortOrder', 10) ?? 'asc')
+    .toLowerCase();
+  if (normalizedOrder !== 'asc' && normalizedOrder !== 'desc') {
+    throw new BadRequestException('sortOrder must be asc or desc');
+  }
+
+  const field = SUBJECT_SORT_ALIASES[requestedField] ?? requestedField;
+  if (!SUBJECT_SORT_FIELDS.includes(field as SubjectSortField)) {
+    throw new BadRequestException(`Unsupported sort field: ${requestedField}`);
+  }
+  return {
+    sortBy: field as SubjectSortField,
+    sortOrder: normalizedOrder as SubjectSortOrder,
+  };
+}
+
 function parseOrderBy(query: any): Prisma.SubjectOrderByWithRelationInput[] {
   const combinedSort = scalarText(query?.sort, 'sort', 100);
   let sortBy = scalarText(query?.sortBy, 'sortBy', 50);
@@ -126,37 +171,9 @@ function parseOrderBy(query: any): Prisma.SubjectOrderByWithRelationInput[] {
     sortOrder = parts[1]?.trim() || sortOrder;
   }
 
-  const direction = (sortOrder ?? 'asc').toLowerCase();
-  if (direction !== 'asc' && direction !== 'desc') {
-    throw new BadRequestException('sortOrder must be asc or desc');
-  }
-
-  const aliases: Record<string, string> = {
-    zeroId: 'subjectNumber',
-    currentSite: 'site',
-    centralReviewDueDate: 'stage1DueDate',
-    dueDate: 'stage1DueDate',
-  };
-  const requestedField = sortBy ?? 'subjectNumber';
-  const field = aliases[requestedField] ?? requestedField;
-  const allowed = new Set([
-    'subjectNumber',
-    'c1SubjectId',
-    'screeningNumber',
-    'site',
-    'registrationDate',
-    'overallStatus',
-    'trafficLight',
-    'createdAt',
-    'updatedAt',
-    'lastSyncedAt',
-    'stage1DueDate',
-  ]);
-  if (!allowed.has(field)) {
-    throw new BadRequestException(`Unsupported sort field: ${requestedField}`);
-  }
-
-  const sortDirection = direction as Prisma.SortOrder;
+  const normalized = normalizeSubjectSort(sortBy, sortOrder);
+  const field = normalized.sortBy;
+  const sortDirection = normalized.sortOrder as Prisma.SortOrder;
   const primary: Prisma.SubjectOrderByWithRelationInput = field === 'site'
     ? { site: { code: sortDirection } }
     : { [field]: sortDirection };

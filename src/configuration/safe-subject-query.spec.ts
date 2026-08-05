@@ -7,6 +7,7 @@ import {
 } from '@prisma/client';
 import {
   compileConfiguredSubjectWhere,
+  normalizeConfiguredFilterInputs,
   validateFilterDefinition,
 } from './safe-subject-query';
 
@@ -144,5 +145,93 @@ describe('safe configured subject query', () => {
         }),
       ),
     ).toContainEqual(expect.stringContaining('unsupported enum value'));
+  });
+
+  it('normalizes saved values deterministically and rejects reversed ranges', () => {
+    const definitions = [
+      filter({ displayOrder: 20 }),
+      filter({
+        key: 'registration_date_range',
+        fieldKey: 'registration_date',
+        operator: FilterOperator.BETWEEN,
+        valueType: ValueType.DATE,
+        displayOrder: 10,
+      }),
+    ];
+
+    expect(
+      normalizeConfiguredFilterInputs(definitions, [
+        { key: 'site', value: ['Z08', 'z08', 'Z09'] },
+        {
+          key: 'registration_date_range',
+          value: ['2026-08-01', '2026-08-06'],
+        },
+      ]),
+    ).toEqual([
+      {
+        key: 'registration_date_range',
+        value: ['2026-08-01', '2026-08-06'],
+      },
+      { key: 'site', value: ['Z08', 'Z09'] },
+    ]);
+
+    expect(() =>
+      normalizeConfiguredFilterInputs(definitions, [
+        {
+          key: 'registration_date_range',
+          value: ['2026-08-06', '2026-08-01'],
+        },
+      ]),
+    ).toThrow('range start must not be after range end');
+  });
+
+  it('treats a date-only upper bound as the inclusive full UTC day', () => {
+    const dateRange = filter({
+      key: 'registration_date_range',
+      fieldKey: 'registration_date',
+      operator: FilterOperator.BETWEEN,
+      valueType: ValueType.DATE,
+    });
+
+    expect(
+      compileConfiguredSubjectWhere([dateRange], [
+        {
+          key: 'registration_date_range',
+          value: ['2026-08-01', '2026-08-06'],
+        },
+      ]),
+    ).toEqual({
+      AND: [
+        { isHidden: false },
+        {
+          registrationDate: {
+            gte: new Date('2026-08-01T00:00:00.000Z'),
+            lt: new Date('2026-08-07T00:00:00.000Z'),
+          },
+        },
+      ],
+    });
+
+    expect(
+      compileConfiguredSubjectWhere([dateRange], [
+        {
+          key: 'registration_date_range',
+          value: [
+            '2026-08-01T12:00:00+10:00',
+            '2026-08-06T12:00:00+10:00',
+          ],
+        },
+      ]),
+    ).toEqual({
+      AND: [
+        { isHidden: false },
+        {
+          registrationDate: {
+            gte: new Date('2026-08-01T02:00:00.000Z'),
+            lte: new Date('2026-08-06T02:00:00.000Z'),
+          },
+        },
+      ],
+    });
   });
 });

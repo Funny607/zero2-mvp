@@ -31,6 +31,28 @@ describe('ClinicalOneMappingProvider', () => {
       expect(String(error)).not.toContain('/private');
     }
   });
+
+  it('lists safe immutable mapping metadata and marks no runtime selection', async () => {
+    const provider = new ClinicalOneMappingProvider();
+
+    await expect(provider.list()).resolves.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          mappingVersion: MAPPING_VERSION,
+          status: 'DRAFT',
+          sourceCount: 25,
+          fieldCount: 30,
+          fingerprint: expect.stringMatching(/^[a-f0-9]{64}$/),
+        }),
+      ]),
+    );
+    await expect(provider.describe(MAPPING_VERSION)).resolves.toMatchObject({
+      mappingVersion: MAPPING_VERSION,
+      activationBlockers: expect.arrayContaining([
+        'C1_STUDY_VERSION_PROBE_REQUIRED',
+      ]),
+    });
+  });
 });
 
 function providerForTest(): ClinicalOneMappingProvider {

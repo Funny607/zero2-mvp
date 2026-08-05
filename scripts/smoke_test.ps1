@@ -58,7 +58,7 @@ function Wait-SystemReady {
   throw "ZERO2 system health did not become operational within $TimeoutSeconds seconds"
 }
 
-Write-Host "[1/11] Checking API, database, storage, and worker health"
+Write-Host "[1/12] Checking API, database, storage, and worker health"
 $live = Invoke-RestMethod -Method Get -Uri "$ApiBase/health/live"
 Assert-True ($live.status -eq "ok") "Liveness contract failed"
 $ready = Invoke-RestMethod -Method Get -Uri "$ApiBase/health/ready"
@@ -69,7 +69,7 @@ $system = Wait-SystemReady
 Assert-True ($system.worker -eq "reachable") "Worker heartbeat is not reachable"
 Assert-True ([int]$system.activeWorkers -ge 1) "No active worker was reported"
 
-Write-Host "[2/11] Authenticating without printing the JWT"
+Write-Host "[2/12] Authenticating without printing the JWT"
 $login = Invoke-RestMethod `
   -Method Post `
   -Uri "$ApiBase/auth/login" `
@@ -84,8 +84,9 @@ Assert-True ($me.user.permissions -contains "subject:read") "Effective subject p
 Assert-True ($me.user.permissions -contains "import:manage") "Effective import permission is missing"
 Assert-True ($me.user.permissions -contains "audit:read") "Effective audit permission is missing"
 Assert-True ($me.user.permissions -contains "subject:history:read") "Subject-history permission is missing"
+Assert-True ($me.user.permissions -contains "saved-filter:manage") "Saved-filter permission is missing"
 
-Write-Host "[3/11] Checking dashboard and seeded configuration"
+Write-Host "[3/12] Checking dashboard and seeded configuration"
 $dashboard = Invoke-RestMethod -Method Get -Uri "$ApiBase/dashboard/summary" -Headers $headers
 Assert-True ($null -ne $dashboard.totalSubjects) "Dashboard summary is missing totalSubjects"
 $configuration = Invoke-RestMethod `
@@ -94,8 +95,14 @@ $configuration = Invoke-RestMethod `
   -Headers $headers
 Assert-True ($configuration.profile.key -eq "subject-dashboard") "Default configuration was not seeded"
 Assert-True ($configuration.filters.Count -gt 0) "Default configuration contains no filters"
+$filterContract = Invoke-RestMethod `
+  -Method Get `
+  -Uri "$ApiBase/configurations/subject-dashboard/filter-contract" `
+  -Headers $headers
+Assert-True ($filterContract.configuration.versionNumber -ge 1) "Filter contract has no active version"
+Assert-True ($filterContract.filters.Count -gt 0) "Filter contract contains no enabled filters"
 
-Write-Host "[4/11] Submitting an asynchronous persisted-file import"
+Write-Host "[4/12] Submitting an asynchronous persisted-file import"
 $upload = Invoke-RestMethod `
   -Method Post `
   -Uri "$ApiBase/import/baseline" `
@@ -106,7 +113,7 @@ Assert-True ($upload.mode -eq "ASYNC") "Import did not use the asynchronous cont
 Assert-True (-not [string]::IsNullOrWhiteSpace($upload.id)) "Import returned no batch ID"
 Assert-True (-not [string]::IsNullOrWhiteSpace($upload.jobId)) "Import returned no job ID"
 
-Write-Host "[5/11] Waiting for the worker to complete the queued import"
+Write-Host "[5/12] Waiting for the worker to complete the queued import"
 $terminal = @("SUCCESS", "PARTIAL_SUCCESS", "FAILED", "CANCELLED")
 $deadline = [DateTimeOffset]::UtcNow.AddSeconds($TimeoutSeconds)
 do {
@@ -120,7 +127,7 @@ Assert-True ($terminal -contains $batch.status) "Import did not finish within $T
 Assert-True ($batch.status -in @("SUCCESS", "PARTIAL_SUCCESS")) "Import failed with status $($batch.status)"
 Assert-True ([int]$batch.failedRows -eq 0) "Smoke-test import contains failed rows"
 
-Write-Host "[6/11] Verifying the durable job and attempt record"
+Write-Host "[6/12] Verifying the durable job and attempt record"
 $job = Invoke-RestMethod `
   -Method Get `
   -Uri "$ApiBase/jobs/$($upload.jobId)" `
@@ -129,7 +136,7 @@ Assert-True ($job.status -eq $batch.status) "Job and import-batch statuses diver
 Assert-True ([int]$job.attemptCount -ge 1) "Worker attempt was not recorded"
 Assert-True ($job.attempts.Count -ge 1) "Job attempt history is empty"
 
-Write-Host "[7/11] Verifying Stage 1 and Stage 2 read models"
+Write-Host "[7/12] Verifying Stage 1 and Stage 2 read models"
 $subjects = Invoke-RestMethod `
   -Method Get `
   -Uri "$ApiBase/subjects?page=1&pageSize=5&search=Z08-SAMPLE-001&showHidden=true" `
@@ -157,7 +164,7 @@ $stage2 = Invoke-RestMethod `
 Assert-True ($stage2.clinicalFieldsReadOnly -eq $true) "Stage 2 clinical fields are not marked read-only"
 Assert-True ($stage2.stage.stageKey -eq "stage2") "Stage 2 projection is unavailable"
 
-Write-Host "[8/11] Exercising assignment, override lifecycle, and work-queue queries"
+Write-Host "[8/12] Exercising assignment, override lifecycle, and work-queue queries"
 $assignmentBody = @{
   fields = @(@{ key = "nsc"; value = "SMOKE-MONITOR" })
   reason = "Automated Stage 1 smoke verification"
@@ -215,7 +222,77 @@ $workQueue = Invoke-RestMethod `
   -Headers $headers
 Assert-True ($workQueue.data.Count -ge 1) "Central Review work-queue filters excluded the assigned subject"
 
-Write-Host "[9/11] Verifying audit collection redaction"
+Write-Host "[9/12] Exercising personal saved-filter lifecycle and pinned queries"
+$savedFilterBody = @{
+  profileKey = "subject-dashboard"
+  name = "Smoke view $($upload.id)"
+  description = "Automated Phase 3 filter verification"
+  filters = @(
+    @{ key = "subject_number"; value = "Z08-SAMPLE-001" },
+    @{ key = "site"; value = @("Z08") }
+  )
+  sortBy = "stage1DueDate"
+  sortOrder = "asc"
+  isDefault = $true
+} | ConvertTo-Json -Depth 6
+$savedFilter = Invoke-RestMethod `
+  -Method Post `
+  -Uri "$ApiBase/saved-filters" `
+  -Headers $headers `
+  -ContentType "application/json" `
+  -Body $savedFilterBody
+Assert-True ([int]$savedFilter.revision -eq 1) "Saved filter did not start at revision 1"
+Assert-True ($savedFilter.configuration.isCurrent -eq $true) "Saved filter was not pinned to the active version"
+
+$sidebar = Invoke-RestMethod `
+  -Method Get `
+  -Uri "$ApiBase/saved-filters/sidebar?profileKey=subject-dashboard" `
+  -Headers $headers
+$sidebarMatches = @($sidebar.savedFilters.data | Where-Object { $_.id -eq $savedFilter.id })
+Assert-True ($sidebarMatches.Count -eq 1) "Saved filter is missing from the sidebar contract"
+
+$savedQuery = Invoke-RestMethod `
+  -Method Post `
+  -Uri "$ApiBase/saved-filters/$($savedFilter.id)/query/subjects" `
+  -Headers $headers `
+  -ContentType "application/json" `
+  -Body (@{ page = 1; pageSize = 10 } | ConvertTo-Json)
+Assert-True ($savedQuery.data.Count -ge 1) "Saved filter query did not return the smoke subject"
+
+$savedExport = Invoke-WebRequest `
+  -UseBasicParsing `
+  -Uri "$ApiBase/saved-filters/$($savedFilter.id)/export/subjects" `
+  -Headers $headers
+Assert-True (Test-HeaderContains $savedExport "Cache-Control" "no-store") "Saved export is cacheable"
+Assert-True ($savedExport.Content -match "Z08-SAMPLE-001") "Saved export omitted the smoke subject"
+
+$updatedFilter = Invoke-RestMethod `
+  -Method Patch `
+  -Uri "$ApiBase/saved-filters/$($savedFilter.id)" `
+  -Headers $headers `
+  -ContentType "application/json" `
+  -Body (@{
+    expectedRevision = 1
+    name = "Updated smoke view $($upload.id)"
+    isDefault = $false
+  } | ConvertTo-Json)
+Assert-True ([int]$updatedFilter.revision -eq 2) "Saved filter revision did not advance"
+
+$rebase = Invoke-RestMethod `
+  -Method Post `
+  -Uri "$ApiBase/saved-filters/$($savedFilter.id)/rebase" `
+  -Headers $headers `
+  -ContentType "application/json" `
+  -Body (@{ expectedRevision = 2 } | ConvertTo-Json)
+Assert-True ($rebase.rebased -eq $false) "Current saved filter unexpectedly rebased"
+
+$deletedFilter = Invoke-RestMethod `
+  -Method Delete `
+  -Uri "$ApiBase/saved-filters/$($savedFilter.id)?expectedRevision=2" `
+  -Headers $headers
+Assert-True ($deletedFilter.deleted -eq $true) "Saved filter was not deleted"
+
+Write-Host "[10/12] Verifying audit collection redaction"
 # PowerShell 7 returns a top-level JSON array from Invoke-RestMethod as one
 # Object[] value. Wrapping the command itself in @() creates a nested array,
 # so foreach sees the collection instead of each audit record.
@@ -231,15 +308,15 @@ foreach ($entry in $auditEntries) {
   Assert-True ([bool]($entry.sensitiveDetails.redacted -eq $true)) "Audit list is missing redaction metadata"
 }
 
-Write-Host "[10/11] Verifying sensitive-response cache headers"
+Write-Host "[11/12] Verifying sensitive-response cache headers"
 $healthResponse = Invoke-WebRequest -UseBasicParsing -Uri "$ApiBase/health/live"
 Assert-True (Test-HeaderContains $healthResponse "Cache-Control" "no-store") "Cache-Control no-store is missing"
 Assert-True (Test-HeaderContains $healthResponse "X-Content-Type-Options" "nosniff") "nosniff is missing"
 
-Write-Host "[11/11] Rechecking full-system health after background work"
+Write-Host "[12/12] Rechecking full-system health after background work"
 $finalSystem = Invoke-RestMethod -Method Get -Uri "$ApiBase/health/system"
 Assert-True ($finalSystem.status -eq "operational") "System health degraded after the import"
 
-Write-Host "ZERO2 Sprint 2 UI batch 1 smoke test passed."
+Write-Host "ZERO2 Phase 3 Filter backend smoke test passed."
 Write-Host ("Batch={0}; Job={1}; Status={2}; Subject={3}" -f `
   $upload.id, $upload.jobId, $batch.status, $subjectId)
