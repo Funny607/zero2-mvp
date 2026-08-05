@@ -112,3 +112,12 @@ test('database mismatch guidance names the exact volume and requires a manual de
   assert.match(message, /permanently deletes its local database/);
   assert.match(message, /never\s+removes Docker volumes automatically/);
 });
+
+test('PowerShell smoke audit verification does not create a nested REST array', async () => {
+  const source = await readFile(join(projectRoot, 'scripts', 'smoke_test.ps1'), 'utf8');
+  assert.doesNotMatch(source, /\$auditEntries\s*=\s*@\(\s*Invoke-RestMethod/);
+  assert.match(source, /\$auditEntries\s*=\s*Invoke-RestMethod/);
+  assert.doesNotMatch(source, /Headers\[[^\]]+\]\s*-eq/);
+  assert.match(source, /Test-HeaderContains/);
+  assert.doesNotMatch(source, /foreach\s*\(\$value\s+in\s+@\(\$Response\.Headers/);
+});

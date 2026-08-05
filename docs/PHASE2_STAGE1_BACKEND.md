@@ -150,19 +150,21 @@ The normal migration service applies and backfills the new schema. Do not use
 Authoring-host verification for this release:
 
 - backend Jest: 63 suites and 294 tests passed;
-- foundation Node tests: 13 passed;
+- foundation Node tests: 14 passed;
 - backend and web production builds: passed;
 - web Vitest: 5 files and 11 tests passed;
 - ESLint and Prisma schema validation: passed;
 - complete backend and web npm audits: zero known vulnerabilities;
 - OpenAPI contains every new Stage 1 route;
-- release/version, lockfile, migration-set, and whitespace checks: passed.
+- release/version, lockfile, migration-set, and whitespace checks: passed; and
+- Windows PowerShell 7.6.3 / Docker Desktop acceptance: all 7 deployment
+  verification stages and all 11 API/worker smoke stages passed.
 
-The authoring host does not provide Docker/PostgreSQL or PowerShell. The
-updated 11-step `scripts/smoke_test.ps1` exercises the migration verifier,
-rule contract, Assignment, Override creation/history/deactivation, Subject
-history, work-queue filters, cache headers, worker/import path, and health on a
-Docker-capable Windows host.
+The 11-step `scripts/smoke_test.ps1` exercises the migration verifier, rule
+contract, Assignment, Override creation/history/deactivation, Subject history,
+work-queue filters, cache headers, worker/import path, and health. Its audit
+array and response-header checks normalize PowerShell 7.6 collection behaviour;
+the complete script passed on the Windows acceptance host on 6 August 2026.
 
 ## Approval boundary
 

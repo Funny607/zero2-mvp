@@ -67,7 +67,7 @@ the supplied Clinical One long-form data:
   counts matching.
 
 The current Stage 1 backend baseline has passed 63 backend Jest suites (294
-tests), 13 foundation-script tests, 5 frontend Vitest suites (11 tests), both
+tests), 14 foundation-script tests, 5 frontend Vitest suites (11 tests), both
 production builds, ESLint, Prisma client generation/schema validation, OpenAPI
 checks, and checked-in 25-source/30-field Clinical One mapping contract tests.
 Production and complete npm dependency audits report zero known vulnerabilities.
@@ -75,8 +75,9 @@ Coverage includes durable sync windows, scheduling claims, cursor/lease safety, 
 snapshot projection, report projection, permissions, DTOs, worker ownership,
 dependency health, import integration, sensitive-detail contracts, web API
 utilities, role mapping, and OpenAPI. The isolated Docker/PostgreSQL acceptance
-command is supplied, but must be run on a Docker-capable host before final
-host-level acceptance.
+completed successfully on Windows PowerShell 7.6.3 with Docker Desktop/WSL2:
+all 13 migrations, database invariants, the 11-step API/worker smoke path, and
+post-test service health passed.
 
 ## Included capabilities
 
