@@ -17,8 +17,7 @@ Recommended service-level tests:
   - rejects unknown field key
   - writes audit log for NSC updates
 
-- `FieldOverrideService`
-  - accepts `central_review_due_date`
-  - rejects EDC/C1 fields
-  - rejects invalid date with `BadRequestException`, not Prisma 500
-  - writes audit log
+- Retired subject-write surface
+  - exposes no due-date override service or controller method
+  - exposes no subject hide/restore service or controller method
+  - retains historical database rows only for an approved later migration

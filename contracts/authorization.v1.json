@@ -465,6 +465,23 @@
       "roles": []
     },
     {
+      "allowedRoles": [
+        "ADMIN",
+        "DATA_MANAGER",
+        "NCC_MONITOR"
+      ],
+      "authenticatedOnly": false,
+      "controller": "ExportController",
+      "handler": "selectedSubjects",
+      "method": "POST",
+      "path": "/api/v1/export/subjects/selection",
+      "permissions": [
+        "export:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
       "allowedRoles": [],
       "authenticatedOnly": false,
       "controller": "HealthController",
@@ -915,71 +932,6 @@
       "path": "/api/v1/subjects/{id}/audit",
       "permissions": [
         "subject:history:read"
-      ],
-      "public": false,
-      "roles": []
-    },
-    {
-      "allowedRoles": [
-        "ADMIN",
-        "NCC_MONITOR",
-        "AUDITOR"
-      ],
-      "authenticatedOnly": false,
-      "controller": "SubjectsController",
-      "handler": "overrideHistory",
-      "method": "GET",
-      "path": "/api/v1/subjects/{id}/field-overrides",
-      "permissions": [
-        "subject:history:read"
-      ],
-      "public": false,
-      "roles": []
-    },
-    {
-      "allowedRoles": [
-        "ADMIN",
-        "NCC_MONITOR"
-      ],
-      "authenticatedOnly": false,
-      "controller": "SubjectsController",
-      "handler": "override",
-      "method": "POST",
-      "path": "/api/v1/subjects/{id}/field-overrides",
-      "permissions": [
-        "subject:write"
-      ],
-      "public": false,
-      "roles": []
-    },
-    {
-      "allowedRoles": [
-        "ADMIN",
-        "NCC_MONITOR"
-      ],
-      "authenticatedOnly": false,
-      "controller": "SubjectsController",
-      "handler": "deactivateOverride",
-      "method": "PATCH",
-      "path": "/api/v1/subjects/{id}/field-overrides/{overrideId}/deactivate",
-      "permissions": [
-        "subject:write"
-      ],
-      "public": false,
-      "roles": []
-    },
-    {
-      "allowedRoles": [
-        "ADMIN",
-        "NCC_MONITOR"
-      ],
-      "authenticatedOnly": false,
-      "controller": "SubjectsController",
-      "handler": "hidden",
-      "method": "PATCH",
-      "path": "/api/v1/subjects/{id}/hidden",
-      "permissions": [
-        "subject:write"
       ],
       "public": false,
       "roles": []

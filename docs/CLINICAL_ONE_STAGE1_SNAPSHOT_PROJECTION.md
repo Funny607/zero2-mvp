@@ -15,12 +15,15 @@ one database transaction for that subject. The transaction:
 3. links the snapshot to that subject;
 4. updates Registration Date and the 29 C1/derived `MonitoringValue` fields;
 5. deletes any old C1/derived field no longer present in the current snapshot;
-6. reloads C1, manual, and active override values;
-7. applies the fixed precedence `C1 < MANUAL < OVERRIDE`;
+6. reloads C1 values and the manual NSC assignment;
+7. applies the fixed precedence `MANUAL > C1 > DERIVED`;
 8. replaces `SubjectFieldProjection`, updates `SubjectStageStatus`, and refreshes
    the subject's status counters and traffic light.
 
-No `ManualValue` or `FieldOverride` row is written or deleted by this service.
+No `ManualValue` or historical `FieldOverride` row is written or deleted by
+this service. Historical override rows are deliberately ignored by the current
+effective-field projection while an owner-approved retention decision is
+pending.
 An API projection also removes any old CSV `sourceRawEventId` relationship from
 the C1 value it replaces, because the API snapshot—not that CSV row—is now the
 current source.
@@ -48,8 +51,8 @@ unchanged and creates a new API subject with no local site. The snapshot retains
 The snapshot is authoritative for the mapped C1 fields. A missing or explicit
 non-present observation removes its old `MonitoringValue`; a missing
 Registration Date clears `Subject.registrationDate`. Dashboard-owned NSC and
-approved due-date overrides remain untouched and continue to win during
-effective-field projection.
+historical override rows remain untouched in storage, but only NSC participates
+in the current effective-field projection.
 
 Snapshot persistence and dashboard projection are intentionally separate
 transactions. If projection fails, the sync run fails and its incremental cursor
@@ -71,7 +74,8 @@ source data to change a second time.
 ## Verification
 
 Unit tests cover subject creation, subject-number linking, C1-ID precedence,
-identity conflicts, stale-value clearing, manual/override preservation,
+identity conflicts, stale-value clearing, manual-value preservation and legacy
+override isolation,
 presence-only enforcement, sanitized failures, module composition, and
 projection retry after an unchanged snapshot.
 

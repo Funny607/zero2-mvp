@@ -67,12 +67,14 @@ describe('application contract', () => {
     expect(
       openApi.body.paths['/api/v1/subjects/stage-definitions/stage1'],
     ).toBeDefined();
-    expect(openApi.body.paths['/api/v1/subjects/{id}/field-overrides']).toBeDefined();
+    expect(openApi.body.paths['/api/v1/subjects/{id}/field-overrides']).toBeUndefined();
     expect(
       openApi.body.paths[
         '/api/v1/subjects/{id}/field-overrides/{overrideId}/deactivate'
       ],
-    ).toBeDefined();
+    ).toBeUndefined();
+    expect(openApi.body.paths['/api/v1/subjects/{id}/hidden']).toBeUndefined();
+    expect(openApi.body.paths['/api/v1/export/subjects/selection']).toBeDefined();
     expect(openApi.body.paths['/api/v1/subjects/{id}/history']).toBeDefined();
     expect(
       openApi.body.paths['/api/v1/subjects/{id}/assignment-history'],

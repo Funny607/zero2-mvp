@@ -9,7 +9,6 @@ The test strategy follows common patterns used in similar web API/backend projec
 Use Jest/NestJS testing utilities to test isolated service logic such as:
 
 - `ManualFieldService`
-- `FieldOverrideService`
 - `MonitoringStatusService`
 - import parsing utilities
 - mapping from C1/EDC raw events into monitoring fields
@@ -20,7 +19,8 @@ Important examples:
 
 - NSC is the only dashboard-editable manual field.
 - EDC/C1 fields such as comments must be rejected for manual update.
-- Derived override fields must validate date/number/boolean values before Prisma write.
+- Due-date override and subject hide/restore methods must not exist on the
+  supported controller or service surface.
 - Status calculation is deterministic.
 
 ## 2. Integration tests
@@ -42,12 +42,17 @@ Use black-box HTTP tests against the running API:
 - role-based authorization
 - subject table/detail shape
 - manual field update contract
-- field override contract
+- retired override and hide/restore route closure
 - async import contract
 - error response contract
 - export CSV contract
 
 This pack mainly uses Python `pytest + requests` so the tests can run without modifying the NestJS source tree.
+
+The developer PostgreSQL volume is intentionally reusable. Mutable fixtures
+therefore use a test-specific subject identity, and paginated contract checks
+scope themselves to that identity. A release test must not assume that its
+record is among the first rows of a database containing earlier test runs.
 
 ## 4. Security negative tests
 
@@ -69,7 +74,8 @@ For a dashboard based on clinical/EDC data, correctness is not only "HTTP 200". 
 
 - imported subject count is visible through subject table/search
 - dashboard summary and analytics remain consistent after import
-- hidden subjects do not appear unless `showHidden=true`
+- historical hidden-row read semantics remain covered by backend unit tests;
+  the retired hide/restore write route is not used to manufacture test state
 - manual NSC assignment is visible in subject detail/table
 - audit trail records manual changes
 - export contains expected headers and imported subjects

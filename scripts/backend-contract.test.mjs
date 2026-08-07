@@ -57,7 +57,15 @@ test('checked-in authorization contract covers every role and known permission',
     'READ_ONLY',
   ]);
   const knownPermissions = new Set(Object.values(contract.rolePermissions).flat());
-  assert.equal(contract.routes.length, 70);
+  assert.equal(contract.routes.length, 67);
+  const routeKeys = new Set(
+    contract.routes.map((route) => `${route.method} ${route.path}`),
+  );
+  assert.ok(routeKeys.has('POST /api/v1/export/subjects/selection'));
+  assert.ok(!routeKeys.has('POST /api/v1/subjects/{id}/field-overrides'));
+  assert.ok(!routeKeys.has('GET /api/v1/subjects/{id}/field-overrides'));
+  assert.ok(!routeKeys.has('PATCH /api/v1/subjects/{id}/field-overrides/{overrideId}/deactivate'));
+  assert.ok(!routeKeys.has('PATCH /api/v1/subjects/{id}/hidden'));
   for (const route of contract.routes) {
     assert.match(route.path, /^\/api\/v1\//);
     assert.ok(route.public || route.authenticatedOnly || route.permissions.length > 0);

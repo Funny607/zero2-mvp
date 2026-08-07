@@ -42,7 +42,22 @@ def test_only_nsc_assignment_is_manually_editable(admin_client, monitor_client, 
 
 
 @pytest.mark.client_feedback
-def test_override_limited_to_approved_derived_fields(admin_client, imported_subject):
+def test_stage1_contract_exposes_nsc_as_the_only_local_write(admin_client):
+    response = admin_client.get("/api/subjects/stage-definitions/stage1")
+    assert response.status_code == 200, response.text
+    contract = response.json()
+    fields = {field["key"]: field for field in contract["fields"]}
+
+    assert fields["nsc"]["editable"] is True
+    assert fields["nsc"]["overrideable"] is False
+    assert fields["central_review_due_date"]["editable"] is False
+    assert fields["central_review_due_date"]["overrideable"] is False
+    assert "overrideFieldKey" not in contract["dueDateRule"]
+    assert contract["effectiveValuePrecedence"] == ["MANUAL", "C1", "DERIVED"]
+
+
+@pytest.mark.client_feedback
+def test_retired_override_and_hide_routes_are_not_exposed(admin_client, imported_subject):
     subject_id = imported_subject["id"]
 
     response = admin_client.post(
@@ -50,37 +65,16 @@ def test_override_limited_to_approved_derived_fields(admin_client, imported_subj
         json={
             "fieldKey": "central_review_due_date",
             "value": "2026-07-30",
-            "reason": "pytest approved due-date override",
+            "reason": "pytest route-closure check",
         },
     )
-    assert response.status_code in (200, 201), response.text
+    assert response.status_code == 404, response.text
 
-    response = admin_client.post(
-        f"/api/subjects/{subject_id}/field-overrides",
+    response = admin_client.patch(
+        f"/api/subjects/{subject_id}/hidden",
         json={
-            "fieldKey": "ncc_comments",
-            "value": "do not override EDC comments",
-            "reason": "pytest reject EDC override",
+            "isHidden": True,
+            "reason": "pytest route-closure check",
         },
     )
-    assert response.status_code == 400, response.text
-    problem = response.json()
-    assert problem.get("status") == 400
-    assert "fieldKey" in problem.get("detail", "")
-    assert problem.get("requestId")
-
-
-@pytest.mark.client_feedback
-def test_bad_derived_date_override_returns_400_not_500(admin_client, imported_subject):
-    subject_id = imported_subject["id"]
-
-    response = admin_client.post(
-        f"/api/subjects/{subject_id}/field-overrides",
-        json={
-            "fieldKey": "central_review_due_date",
-            "value": "not-a-date",
-            "reason": "pytest invalid date",
-        },
-    )
-    assert response.status_code == 400, response.text
-    assert response.status_code < 500
+    assert response.status_code == 404, response.text

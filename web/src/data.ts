@@ -40,6 +40,7 @@ export type Subject = {
   screeningNumber: string;
   siteCode: string;
   registrationDate: string;
+  registrationDateValue?: string | null;
   nsc: string | null;
   centralReviewDueDate: string;
   daysToDue: number;
@@ -49,6 +50,7 @@ export type Subject = {
   updatedAt: string;
   cohort: string;
   centralReviewStatus: string;
+  centralReviewSent?: boolean;
   nextAction: string;
   isNewThisWeek: boolean;
   domainStatus: Record<DomainKey, OverallStatus>;

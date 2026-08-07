@@ -3,11 +3,11 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
-  IsBoolean,
   IsDefined,
   IsIn,
   IsOptional,
   IsString,
+  IsUUID,
   Matches,
   Max,
   MaxLength,
@@ -40,6 +40,13 @@ export class SubjectListQueryDto {
   @IsOptional() sortOrder?: unknown;
 }
 
+export class ExportSubjectSelectionDto {
+  @IsArray()
+  @ArrayMaxSize(2000)
+  @IsUUID('all', { each: true })
+  subjectIds!: string[];
+}
+
 export class ManualFieldDto {
   @IsIn(['nsc'])
   key!: 'nsc';
@@ -62,48 +69,6 @@ export class UpdateManualFieldsDto {
   reason?: string;
 }
 
-export class CreateFieldOverrideDto {
-  @IsIn(['central_review_due_date'])
-  fieldKey!: 'central_review_due_date';
-
-  @IsString()
-  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
-    message: 'value must be a calendar date in YYYY-MM-DD format',
-  })
-  @MaxLength(100)
-  value!: string;
-
-  @IsString()
-  @MaxLength(2000)
-  reason!: string;
-}
-
-export class DeactivateFieldOverrideDto {
-  @IsString()
-  @MaxLength(2000)
-  reason!: string;
-}
-
-export class FieldOverrideHistoryQueryDto {
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @Max(100_000)
-  page = 1;
-
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @Max(100)
-  pageSize = 25;
-
-  @IsOptional()
-  @IsIn(['all', 'active', 'inactive'])
-  status: 'all' | 'active' | 'inactive' = 'all';
-}
-
 export class SubjectHistoryQueryDto {
   @IsOptional()
   @Type(() => Number)
@@ -123,14 +88,4 @@ export class SubjectHistoryQueryDto {
   @IsString()
   @Matches(/^[A-Z][A-Z0-9_]{0,99}$/)
   action?: string;
-}
-
-export class SetSubjectHiddenDto {
-  @IsBoolean()
-  isHidden!: boolean;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(2000)
-  reason?: string;
 }

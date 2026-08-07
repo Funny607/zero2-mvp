@@ -5,14 +5,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma, SourceType, ValueType } from '@prisma/client';
-import {
-  FieldOverrideHistoryQueryDto,
-  SubjectHistoryQueryDto,
-} from '../common/dto/subject.dto';
+import { SubjectHistoryQueryDto } from '../common/dto/subject.dto';
 import { PrismaService } from '../prisma.service';
 import {
   makeTypedValue,
-  parseDateOnlyValue,
   parseImportDateValue,
   readTypedValue,
 } from '../common/utils/value.util';
@@ -26,13 +22,10 @@ import {
   makeJsonSafeRow,
   mapC1MonitoringFields,
 } from './c1-import-mapping';
-import {
-  ParsedSubjectListQuery,
-  parseBooleanValue,
-  parseSubjectListQuery,
-} from './subject-query';
+import { ParsedSubjectListQuery, parseSubjectListQuery } from './subject-query';
 import {
   aggregateStage1Rows,
+  aggregateStage1DomainStatuses,
   calculateStage1Status,
   Stage1MappedField,
   STAGE1_C1_FIELD_KEYS,
@@ -43,6 +36,7 @@ import { buildEffectiveFieldProjection } from '../projections/effective-field.pr
 import {
   persistStage1Projection,
   STAGE1_KEY,
+  STAGE1_RULE_VERSION,
 } from '../projections/stage1-projection.persistence';
 import { auditSummary } from '../common/utils/sensitive-record.util';
 
@@ -56,10 +50,6 @@ const SUBJECT_RELATIONS = {
   },
   manualValues: {
     where: { field: { isDashboardVisible: true } },
-    include: { field: true },
-  },
-  fieldOverrides: {
-    where: { isActive: true, field: { isDashboardVisible: true } },
     include: { field: true },
   },
 } as const;
@@ -185,12 +175,21 @@ export class SubjectsService {
       subject.updatedAt,
       ...(subject.monitoringValues ?? []).map((value: any) => value.updatedAt),
       ...(subject.manualValues ?? []).map((value: any) => value.updatedAt),
-      ...(subject.fieldOverrides ?? []).map((value: any) => value.updatedAt),
     ]);
     const lastSyncedAt = latestDate([
       subject.lastSyncedAt,
       ...(subject.monitoringValues ?? []).map((value: any) => value.sourceUpdatedAt),
     ]);
+    const stage1Status = calculateStage1Status({
+      registrationDate: subject.registrationDate,
+      centralReviewDueDate: this.dateOrNull(fieldValues.central_review_due_date),
+      nscAssignment: fieldValues.nsc,
+      fieldValues,
+      asOf: subject.statusCalculatedAt ?? new Date(),
+    });
+    const domainStatuses = aggregateStage1DomainStatuses(
+      stage1Status.fieldStatuses,
+    );
 
     return {
       id: subject.id,
@@ -244,6 +243,9 @@ export class SubjectsService {
       gpsMonitoringStatus: fieldValues.gps_monitoring_status ?? null,
       diagnosisVisitVisible: fieldValues.diagnosis_visit_visible ?? false,
       centralReviewStatus: fieldValues.sample_submission_status ?? null,
+      centralReviewSent:
+        stage1Status.fieldStatuses.sample_submission_status === 'COMPLETE',
+      domainStatuses,
       overallStatus: subject.overallStatus,
       trafficLight: subject.trafficLight,
       missingCount: subject.missingCount,
@@ -300,6 +302,20 @@ export class SubjectsService {
       orderBy: parsed.orderBy,
     });
     return rows.map((subject) => this.mapSubject(subject));
+  }
+
+  async listSelectionForExport(subjectIds: string[]) {
+    const orderedIds = [...new Set(subjectIds)];
+    if (!orderedIds.length) return [];
+    const rows = await this.prisma.subject.findMany({
+      where: { id: { in: orderedIds } },
+      include: SUBJECT_RELATIONS,
+    });
+    const byId = new Map(rows.map((subject) => [subject.id, subject]));
+    return orderedIds
+      .map((id) => byId.get(id))
+      .filter((subject): subject is NonNullable<typeof subject> => Boolean(subject))
+      .map((subject) => this.mapSubject(subject));
   }
 
   private async getSubjectOrThrow(id: string, db: DatabaseClient = this.prisma) {
@@ -368,12 +384,6 @@ export class SubjectsService {
         reason: value.reason,
         updatedAt: isoOrNull(value.updatedAt),
       })),
-      overrides: (subject.fieldOverrides ?? []).map((value: any) => ({
-        key: value.field.key,
-        value: serializeValue(readTypedValue(value)),
-        reason: value.reason,
-        updatedAt: isoOrNull(value.updatedAt),
-      })),
     };
   }
 
@@ -399,6 +409,15 @@ export class SubjectsService {
         orderBy: [{ displayOrder: 'asc' }, { fieldKey: 'asc' }],
       }),
     ]);
+    if (
+      stageKey === STAGE1_KEY &&
+      stage &&
+      stage.ruleVersion !== STAGE1_RULE_VERSION
+    ) {
+      throw new ConflictException(
+        `Stage 1 projection uses retired rule version ${stage.ruleVersion}; queue a status recalculation for ${STAGE1_RULE_VERSION}`,
+      );
+    }
     return {
       stage,
       fields: fields.map((field) => ({
@@ -621,217 +640,6 @@ export class SubjectsService {
           subjectId: id,
           action: 'MANUAL_FIELD_UPDATE',
           entityType: 'ManualValue',
-          beforeJson: makeJsonSafeRow(before),
-          afterJson: makeJsonSafeRow(after),
-          reason,
-        },
-      });
-      return after;
-    }, { maxWait: 5000, timeout: 30000 });
-  }
-
-  async createOverride(id: string, body: any, user: RequestUser) {
-    if (body?.fieldKey !== 'central_review_due_date') {
-      throw new BadRequestException(
-        'This field cannot be overridden in the dashboard. C1-EDC fields must be corrected in C1-EDC.',
-      );
-    }
-    const dueDate = parseDateOnlyValue(body.value);
-    const reason = normalizeReason(body.reason, true) as string;
-
-    try {
-      return await this.prisma.$transaction(async (tx) => {
-        await this.lockSubjectForControlledWrite(tx, id);
-        const before = await this.detailWithDb(id, tx);
-        const field = await this.ensureField(
-          tx,
-          'central_review_due_date',
-          'Central Review Due Date',
-          SourceType.DERIVED,
-          ValueType.DATE,
-          false,
-          300,
-        );
-        const now = new Date();
-        await tx.fieldOverride.updateMany({
-          where: { subjectId: id, fieldId: field.id, isActive: true },
-          data: {
-            isActive: false,
-            deactivatedAt: now,
-            deactivatedById: user.id,
-            deactivationReason: 'Superseded by a new approved due-date override',
-            updatedAt: now,
-          },
-        });
-        const override = await tx.fieldOverride.create({
-          data: {
-            subjectId: id,
-            fieldId: field.id,
-            valueDate: dueDate,
-            reason,
-            updatedById: user.id,
-          },
-        });
-        await this.recalculateSubjectStatus(tx, id);
-        const after = await this.detailWithDb(id, tx);
-        await tx.auditLog.create({
-          data: {
-            actorUserId: user.id,
-            subjectId: id,
-            action: 'FIELD_OVERRIDE_CREATE',
-            entityType: 'FieldOverride',
-            entityId: override.id,
-            beforeJson: makeJsonSafeRow(before),
-            afterJson: makeJsonSafeRow(after),
-            reason,
-          },
-        });
-        return after;
-      }, { maxWait: 5000, timeout: 30000 });
-    } catch (error) {
-      if ((error as any)?.code === 'P2002') {
-        throw new ConflictException(
-          'The active due-date override changed concurrently; reload the subject and retry',
-        );
-      }
-      throw error;
-    }
-  }
-
-  async listOverrideHistory(id: string, query: FieldOverrideHistoryQueryDto) {
-    await this.getSubjectOrThrow(id);
-    const where: Prisma.FieldOverrideWhereInput = {
-      subjectId: id,
-      field: { key: 'central_review_due_date' },
-      ...(query.status === 'active' ? { isActive: true } : {}),
-      ...(query.status === 'inactive' ? { isActive: false } : {}),
-    };
-    const [total, rows] = await this.prisma.$transaction([
-      this.prisma.fieldOverride.count({ where }),
-      this.prisma.fieldOverride.findMany({
-        where,
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        skip: (query.page - 1) * query.pageSize,
-        take: query.pageSize,
-        include: {
-          field: { select: { key: true, label: true, valueType: true } },
-          updatedBy: { select: { id: true, name: true } },
-          deactivatedBy: { select: { id: true, name: true } },
-        },
-      }),
-    ]);
-    return {
-      data: rows.map((override) => ({
-        id: override.id,
-        fieldKey: override.field.key,
-        fieldLabel: override.field.label,
-        valueType: override.field.valueType,
-        value: serializeValue(readTypedValue(override)),
-        reason: override.reason,
-        isActive: override.isActive,
-        createdBy: override.updatedBy,
-        createdAt: isoOrNull(override.createdAt),
-        deactivatedAt: isoOrNull(override.deactivatedAt),
-        deactivatedBy: override.deactivatedBy,
-        deactivationReason: override.deactivationReason ?? null,
-      })),
-      pagination: {
-        page: query.page,
-        pageSize: query.pageSize,
-        total,
-        totalPages: Math.ceil(total / query.pageSize),
-      },
-    };
-  }
-
-  async deactivateOverride(
-    id: string,
-    overrideId: string,
-    body: any,
-    user: RequestUser,
-  ) {
-    const reason = normalizeReason(body?.reason, true) as string;
-    return this.prisma.$transaction(async (tx) => {
-      await this.lockSubjectForControlledWrite(tx, id);
-      const before = await this.detailWithDb(id, tx);
-      const override = await tx.fieldOverride.findFirst({
-        where: {
-          id: overrideId,
-          subjectId: id,
-          field: { key: 'central_review_due_date' },
-        },
-      });
-      if (!override) throw new NotFoundException('Due-date override not found');
-      if (!override.isActive) {
-        throw new ConflictException('Due-date override is already inactive');
-      }
-
-      const now = new Date();
-      const updated = await tx.fieldOverride.updateMany({
-        where: { id: override.id, subjectId: id, isActive: true },
-        data: {
-          isActive: false,
-          deactivatedAt: now,
-          deactivatedById: user.id,
-          deactivationReason: reason,
-          updatedAt: now,
-        },
-      });
-      if (updated.count !== 1) {
-        throw new ConflictException(
-          'Due-date override changed concurrently; reload the subject and retry',
-        );
-      }
-
-      await this.recalculateSubjectStatus(tx, id);
-      const after = await this.detailWithDb(id, tx);
-      await tx.auditLog.create({
-        data: {
-          actorUserId: user.id,
-          subjectId: id,
-          action: 'FIELD_OVERRIDE_DEACTIVATE',
-          entityType: 'FieldOverride',
-          entityId: override.id,
-          beforeJson: makeJsonSafeRow(before),
-          afterJson: makeJsonSafeRow(after),
-          reason,
-        },
-      });
-      return after;
-    }, { maxWait: 5000, timeout: 30000 });
-  }
-
-  async setHidden(id: string, body: any, user: RequestUser) {
-    const parsedHidden = parseBooleanValue(body?.isHidden, 'isHidden');
-    if (parsedHidden === undefined) throw new BadRequestException('isHidden is required');
-    const suppliedReason = normalizeReason(body?.reason);
-
-    return this.prisma.$transaction(async (tx) => {
-      await this.lockSubjectForControlledWrite(tx, id);
-      const beforeSubject = await this.getSubjectOrThrow(id, tx);
-      if (beforeSubject.isHidden === parsedHidden) {
-        return this.mapSubject(beforeSubject);
-      }
-      if (!suppliedReason) throw new BadRequestException('reason is required');
-      const reason = suppliedReason;
-      const updated = await tx.subject.update({
-        where: { id },
-        data: {
-          isHidden: parsedHidden,
-          hiddenReason: parsedHidden ? reason : null,
-          updatedAt: new Date(),
-        },
-        include: SUBJECT_RELATIONS,
-      });
-      const before = this.mapSubject(beforeSubject);
-      const after = this.mapSubject(updated);
-      await tx.auditLog.create({
-        data: {
-          actorUserId: user.id,
-          subjectId: id,
-          action: parsedHidden ? 'SUBJECT_HIDE' : 'SUBJECT_UNHIDE',
-          entityType: 'Subject',
-          entityId: id,
           beforeJson: makeJsonSafeRow(before),
           afterJson: makeJsonSafeRow(after),
           reason,

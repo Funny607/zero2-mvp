@@ -11,7 +11,7 @@ def test_imported_data_visible_in_table_detail_export_and_audit(admin_client, ma
     response = upload_csv(admin_client, csv_path)
     assert response.status_code in (200, 201), response.text
 
-    table = admin_client.get(f"/api/subjects?page=1&pageSize=10&search={prefix}&showHidden=true")
+    table = admin_client.get(f"/api/subjects?page=1&pageSize=10&search={prefix}")
     assert table.status_code == 200, table.text
     rows = table.json()["data"]
     assert len(rows) >= 2
@@ -55,30 +55,3 @@ def test_dashboard_and_analytics_are_consistent_shapes(admin_client):
 
     counted_statuses = sum(item["_count"]["overallStatus"] for item in analytics_body.get("statuses", []))
     assert counted_statuses <= analytics_body["total"]
-
-
-@pytest.mark.data_quality
-def test_hidden_subject_visibility_rule(admin_client, imported_subject):
-    subject_id = imported_subject["id"]
-    subject_number = imported_subject["subjectNumber"]
-
-    response = admin_client.patch(
-        f"/api/subjects/{subject_id}/hidden",
-        json={"isHidden": True, "reason": "pytest hidden visibility rule"},
-    )
-    assert response.status_code == 200, response.text
-
-    hidden_off = admin_client.get(f"/api/subjects?page=1&pageSize=10&search={subject_number}")
-    assert hidden_off.status_code == 200, hidden_off.text
-    assert all(row["id"] != subject_id for row in hidden_off.json()["data"])
-
-    hidden_on = admin_client.get(f"/api/subjects?page=1&pageSize=10&search={subject_number}&showHidden=true")
-    assert hidden_on.status_code == 200, hidden_on.text
-    assert any(row["id"] == subject_id for row in hidden_on.json()["data"])
-
-    # Restore for later tests.
-    response = admin_client.patch(
-        f"/api/subjects/{subject_id}/hidden",
-        json={"isHidden": False, "reason": "pytest restore hidden subject"},
-    )
-    assert response.status_code == 200, response.text

@@ -37,6 +37,53 @@ export type Stage1StatusResult = {
   fieldStatuses: Record<string, Stage1FieldStatus>;
 };
 
+export type Stage1DomainKey =
+  | 'registration'
+  | 'consent'
+  | 'careTeam'
+  | 'patientEvents'
+  | 'cohort'
+  | 'samples'
+  | 'documents'
+  | 'centralReview';
+
+export const STAGE1_DOMAIN_FIELD_KEYS: Record<Stage1DomainKey, readonly string[]> = {
+  registration: ['registration_date', 'registration_monitoring_status'],
+  consent: [
+    'main_consent_type',
+    'main_consent_monitoring_status',
+    'main_consent_delegated',
+    'germline_consent_type',
+    'germline_consent_monitoring_status',
+    'germline_consent_delegated',
+  ],
+  careTeam: [
+    'current_oncologist_recorded',
+    'oncologist_email_recorded',
+    'patient_state_recorded',
+    'patient_postcode_recorded',
+  ],
+  patientEvents: ['patient_events_monitoring_status'],
+  cohort: [
+    'cohort_at_registration',
+    'cohort_at_registration_verification_status',
+    'post_registration_cohort_status',
+    'confirmed_cohort',
+    'confirmed_cohort_verification_status',
+    'central_review_cohort',
+    'diagnosis_visit_visible',
+  ],
+  samples: [
+    'tumour_collection_date',
+    'tumour_link_verification_status',
+    'germline_collection_date',
+    'germline_link_verification_status',
+    'final_sample_received_date',
+  ],
+  documents: ['essential_documents_status', 'gps_monitoring_status'],
+  centralReview: ['nsc', 'sample_submission_status'],
+};
+
 export const STAGE1_BUSINESS_TIME_ZONE = 'Australia/Sydney';
 export const STAGE1_DUE_DATE_OFFSET_DAYS = 14;
 export const STAGE1_STATUS_PRIORITY = [
@@ -53,6 +100,27 @@ export const STAGE1_TRAFFIC_LIGHT_BY_STATUS: Record<OverallStatus, TrafficLight>
   [OverallStatus.COMPLETE]: TrafficLight.GREEN,
   [OverallStatus.NOT_APPLICABLE]: TrafficLight.GREY,
 };
+
+/**
+ * Produces the canonical domain-level status consumed by dashboard clients.
+ * Raw C1 values such as "Yes", "Pending" and "Verified" must never be
+ * interpreted as aggregate statuses by the UI.
+ */
+export function aggregateStage1DomainStatuses(
+  fieldStatuses: Record<string, Stage1FieldStatus>,
+): Record<Stage1DomainKey, Stage1FieldStatus> {
+  return Object.fromEntries(
+    Object.entries(STAGE1_DOMAIN_FIELD_KEYS).map(([domain, keys]) => {
+      const statuses = keys
+        .map((key) => fieldStatuses[key])
+        .filter((status): status is Stage1FieldStatus => Boolean(status));
+      const aggregate = STAGE1_STATUS_PRIORITY.find((status) =>
+        statuses.includes(status),
+      ) ?? 'NOT_APPLICABLE';
+      return [domain, aggregate];
+    }),
+  ) as Record<Stage1DomainKey, Stage1FieldStatus>;
+}
 
 export const STAGE1_FIELD_DEFINITIONS: Stage1FieldDefinition[] = [
   { key: 'registration_monitoring_status', label: 'Registration Visit Monitoring Status', valueType: ValueType.STATUS, displayOrder: 20, required: true, classification: 'STATUS' },

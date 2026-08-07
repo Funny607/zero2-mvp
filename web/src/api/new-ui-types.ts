@@ -40,6 +40,9 @@ export type ApiSubject = Record<string, unknown> & {
   nscAssignment?: string | null;
   centralReviewDueDate?: string | null;
   centralReviewStatus?: string | null;
+  centralReviewSent?: boolean;
+  domainStatuses?: Record<string, string>;
+  domainStatus?: Record<string, string>;
   overallStatus?: string;
   trafficLight?: string;
   missingCount?: number;
@@ -76,7 +79,6 @@ export type ApiSubjectDetail = {
   fields?: ApiEffectiveField[];
   monitoringValues?: ApiEffectiveField[];
   manualFields?: unknown[];
-  overrides?: unknown[];
 };
 
 export type ApiDashboardSummary = {
@@ -87,6 +89,28 @@ export type ApiDashboardSummary = {
   overdue: number;
   notApplicable: number;
   lastSyncAt?: string | null;
+};
+
+export type ApiStage1FieldDefinition = {
+  key: string;
+  label: string;
+  valueType: string;
+  displayOrder: number;
+  required: boolean;
+  sourceType: string;
+  completionRule: string;
+  editable: boolean;
+  overrideable: boolean;
+  applicability?: Record<string, unknown>;
+};
+
+export type ApiStage1Contract = {
+  stageKey: string;
+  ruleVersion: string;
+  approvalStatus: string;
+  approvalNote?: string | null;
+  businessTimeZone?: string;
+  fields: ApiStage1FieldDefinition[];
 };
 
 export type ApiSavedCriterion = { key: string; value: unknown };

@@ -14,7 +14,7 @@ import {
 import { EffectiveFieldProjection } from './effective-field.projection';
 
 export const STAGE1_KEY = 'stage1';
-export const STAGE1_RULE_VERSION = 'stage1-v1';
+export const STAGE1_RULE_VERSION = 'stage1-v2';
 
 type DatabaseClient = PrismaService | Prisma.TransactionClient;
 

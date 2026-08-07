@@ -31,12 +31,19 @@ describe('SubjectsService projection', () => {
       isHidden: false,
       hiddenReason: null,
       lastSyncedAt: new Date('2026-06-15T06:00:00.000Z'),
+      statusCalculatedAt: new Date('2026-03-21T00:00:00.000Z'),
       createdAt: new Date('2026-06-15T06:00:00.000Z'),
       updatedAt: new Date('2026-06-15T06:00:00.000Z'),
       monitoringValues: [
         {
           field: field('ncc_comments', 'TEXT', 20),
           valueText: 'C1 comment',
+          updatedAt: new Date('2026-06-15T06:01:00.000Z'),
+          sourceUpdatedAt: new Date('2026-06-14T00:00:00.000Z'),
+        },
+        {
+          field: field('sample_submission_status', 'STATUS', 310),
+          valueText: 'Yes',
           updatedAt: new Date('2026-06-15T06:01:00.000Z'),
           sourceUpdatedAt: new Date('2026-06-14T00:00:00.000Z'),
         },
@@ -57,11 +64,39 @@ describe('SubjectsService projection', () => {
     expect(projected.nscAssignment).toBe('MW');
     expect(projected.nccComments).toBe('C1 comment');
     expect(projected.centralReviewDueDate).toBe('2026-04-03T00:00:00.000Z');
+    expect(projected.centralReviewSent).toBe(true);
+    expect(projected.domainStatuses.centralReview).toBe('COMPLETE');
     expect(projected.updatedAt).toBe('2026-06-15T06:02:00.000Z');
     expect(projected.lastSyncedAt).toBe('2026-06-15T06:00:00.000Z');
   });
 
-  it('gives an active override precedence over the derived due date', () => {
+  it('exports an explicit subject selection in the caller-provided order', async () => {
+    const prisma = {
+      subject: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: 'subject-1' },
+          { id: 'subject-2' },
+        ]),
+      },
+    };
+    const selectionService = new SubjectsService(prisma as any);
+    jest.spyOn(selectionService, 'mapSubject').mockImplementation((subject: any) => ({ id: subject.id }) as any);
+
+    const result = await selectionService.listSelectionForExport([
+      'subject-2',
+      'subject-1',
+      'subject-2',
+    ]);
+
+    expect(prisma.subject.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: { in: ['subject-2', 'subject-1'] } },
+      }),
+    );
+    expect(result).toEqual([{ id: 'subject-2' }, { id: 'subject-1' }]);
+  });
+
+  it('ignores a legacy active override and derives the due date from registration', () => {
     const fields = service.projectEffectiveFields({
       registrationDate: new Date('2026-03-20T00:00:00.000Z'),
       updatedAt: new Date('2026-03-20T00:00:00.000Z'),
@@ -79,8 +114,8 @@ describe('SubjectsService projection', () => {
     expect(fields.filter((item) => item.key === 'central_review_due_date')).toHaveLength(1);
     expect(fields.find((item) => item.key === 'central_review_due_date')).toEqual(
       expect.objectContaining({
-        origin: 'OVERRIDE',
-        value: '2026-04-10T00:00:00.000Z',
+        origin: 'DERIVED',
+        value: '2026-04-03T00:00:00.000Z',
       }),
     );
   });

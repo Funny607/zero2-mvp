@@ -30,4 +30,24 @@ describe('subject CSV export', () => {
     expect(csv).not.toContain('fieldValues');
     expect(csv).not.toContain('sensitive@example.test');
   });
+
+  it('exports only the selected subjects in the displayed order', async () => {
+    const subjectsService = {
+      listSelectionForExport: jest.fn().mockResolvedValue([
+        { zeroId: 'Z08-0002' },
+        { zeroId: 'Z08-0001' },
+      ]),
+    };
+    const controller = new ExportController(subjectsService as any);
+
+    const csv = await controller.selectedSubjects({
+      subjectIds: ['00000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-000000000001'],
+    });
+
+    expect(subjectsService.listSelectionForExport).toHaveBeenCalledWith([
+      '00000000-0000-4000-8000-000000000002',
+      '00000000-0000-4000-8000-000000000001',
+    ]);
+    expect(csv.indexOf('Z08-0002')).toBeLessThan(csv.indexOf('Z08-0001'));
+  });
 });

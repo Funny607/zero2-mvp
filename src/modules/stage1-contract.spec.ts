@@ -11,7 +11,7 @@ describe('Stage 1 public rule contract', () => {
     expect(contract).toEqual(
       expect.objectContaining({
         stageKey: 'stage1',
-        ruleVersion: 'stage1-v1',
+        ruleVersion: 'stage1-v2',
         approvalStatus: 'PROVISIONAL',
         businessTimeZone: 'Australia/Sydney',
         dueDateRule: expect.objectContaining({
@@ -20,7 +20,7 @@ describe('Stage 1 public rule contract', () => {
           inputFormat: 'YYYY-MM-DD',
           overdueWhen: 'BUSINESS_DATE_AFTER_DUE_DATE',
         }),
-        effectiveValuePrecedence: ['OVERRIDE', 'MANUAL', 'C1', 'DERIVED'],
+        effectiveValuePrecedence: ['MANUAL', 'C1', 'DERIVED'],
         statusPriority: [
           OverallStatus.OVERDUE,
           OverallStatus.MISSING,
@@ -49,9 +49,10 @@ describe('Stage 1 public rule contract', () => {
       expect.objectContaining({
         sourceType: SourceType.DERIVED,
         editable: false,
-        overrideable: true,
+        overrideable: false,
       }),
     );
+    expect(contract.dueDateRule).not.toHaveProperty('overrideFieldKey');
     expect(fields.central_review_cohort.applicability).toEqual({
       type: 'CONDITIONAL',
       fieldKey: 'diagnosis_visit_visible',

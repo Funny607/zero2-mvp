@@ -38,4 +38,42 @@ describe('integrated ZERO2 API client', () => {
     const [, request] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(new Headers(request.headers).get('Authorization')).toBe('Bearer test-token');
   });
+
+  it('loads every subject page instead of silently stopping at 100 records', async () => {
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      const page = new URL(url, 'http://zero2.test').searchParams.get('page');
+      const body = page === '2'
+        ? { data: [{ id: 'subject-101' }], pagination: { page: 2, pageSize: 100, total: 101, totalPages: 2 } }
+        : { data: Array.from({ length: 100 }, (_, index) => ({ id: `subject-${index + 1}` })), pagination: { page: 1, pageSize: 100, total: 101, totalPages: 2 } };
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await api.allSubjects({ sort: 'centralReviewDueDate:asc' });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(result.data).toHaveLength(101);
+    expect(result.data.at(-1)?.id).toBe('subject-101');
+    expect(String(fetchMock.mock.calls[1][0])).toContain('page=2');
+  });
+
+  it('posts the exact displayed subject selection for full CSV export', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('\uFEFFzeroId\r\nZ08-0001', {
+      status: 200,
+      headers: { 'Content-Type': 'text/csv' },
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn().mockReturnValue('blob:zero2-export') });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+
+    await api.exportSubjectSelection(['00000000-0000-4000-8000-000000000001']);
+
+    const [url, request] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('/api/v1/export/subjects/selection');
+    expect(request.method).toBe('POST');
+    expect(JSON.parse(String(request.body))).toEqual({
+      subjectIds: ['00000000-0000-4000-8000-000000000001'],
+    });
+  });
 });

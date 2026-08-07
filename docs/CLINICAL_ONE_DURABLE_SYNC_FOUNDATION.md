@@ -74,7 +74,8 @@ The persistence layer currently enforces these privacy rules:
 - JSON values are rejected in this foundation batch.
 - only one typed value column can be populated for a present observation;
 - a cleared observation has `isPresent=false` and no stored value;
-- manual values, including NSC and due-date overrides, are never read, deleted, or updated by snapshot persistence.
+- manual NSC values and historical override rows are never deleted or updated
+  by snapshot persistence; only NSC participates in the current projection.
 
 ## Idempotency and recovery
 
@@ -86,8 +87,9 @@ The persistence layer currently enforces these privacy rules:
 - Repeating an overlapping older window cannot move a newer cursor backwards.
 - Repeating the same subject snapshot updates capture metadata but does not rewrite observations.
 - A changed or empty snapshot replaces the old observation set, so cleared Clinical One values do not survive accidentally.
-- A projection replaces only mapped C1/derived monitoring values; manual values
-  and active overrides are preserved and retain precedence.
+- A projection replaces only mapped C1/derived monitoring values; manual NSC is
+  preserved and retains precedence, while legacy override rows remain stored
+  but are ignored.
 - A failed projection is retried even when the already-persisted snapshot is
   checksum-identical.
 - Worker failure and stale-job recovery release any owned cursor lease.
@@ -148,7 +150,8 @@ The unit tests cover:
 - privacy-field rejection and presence-only transforms;
 - manual-value isolation;
 - identity conflict handling, C1-ID precedence, and safe creation/linking;
-- stale C1-value clearing plus manual/override precedence;
+- stale C1-value clearing plus manual NSC precedence and legacy override
+  isolation;
 - unchanged-snapshot reprojection and cursor protection;
 - sanitized per-attempt errors when discovery, snapshot, persistence,
   projection, heartbeat, or the overall run fails.

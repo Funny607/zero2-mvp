@@ -15,18 +15,18 @@ was not accepted as the specification for the replacement UI.
 The audit deliberately preserves the original Stage 1 contract:
 
 - NSC Assignment is the only normal manual monitoring field.
-- An approved Central Review Due Date override remains supported and audited.
-- Subject hide/restore remains non-destructive and audited.
-- Hidden-state filters, dashboard exclusions, analytics, and exports retain
-  their documented behaviour.
-- The default Central Review Due Date remains Registration Date plus 14
-  calendar days, with an active approved override taking precedence.
+- Central Review Due Date is derived from Registration Date plus 14 calendar
+  days and cannot be overridden through the supported API.
+- NSC Assignment is the only supported local subject write.
+- Historical hidden flags and override rows remain stored for audit/migration,
+  but their write routes are closed and legacy overrides no longer affect the
+  Stage 1 read model.
 - Status priority remains
   `OVERDUE > MISSING > PENDING > COMPLETE > NOT_APPLICABLE`.
 - Stage 2 remains read-only `stage2-draft-v1`; the audit did not promote draft
   fields or rules into an approved production contract.
 
-Historical hidden flags and override rows therefore require a business-owned
+Historical hidden flags and override rows still require a business-owned
 retention/migration decision before any future destructive schema change. This
 release performs no destructive migration.
 
@@ -55,8 +55,9 @@ release performs no destructive migration.
 
 ## Verification evidence
 
-- Backend Jest: 61 suites, 281 tests passed.
-- Web Vitest: 5 files, 11 tests passed.
+- Backend Jest: 65 suites, 325 tests passed.
+- Foundation and frozen-contract tests: 35 tests passed.
+- Web Vitest: 3 files, 12 tests passed.
 - NestJS production build: passed.
 - TypeScript/Vite production build: passed.
 - ESLint: passed.

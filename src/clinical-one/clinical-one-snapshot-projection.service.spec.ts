@@ -259,7 +259,7 @@ describe('ClinicalOneSnapshotProjectionService', () => {
     );
   });
 
-  it('links an existing subject by subject number and preserves manual and override precedence', async () => {
+  it('links an existing subject by subject number, preserves NSC, and ignores legacy overrides', async () => {
     const existing = {
       id: 'subject-existing',
       subjectNumber: 'Z08-0001',
@@ -334,8 +334,8 @@ describe('ClinicalOneSnapshotProjectionService', () => {
         (field) => field.key === 'central_review_due_date',
       ),
     ).toMatchObject({
-      value: '2026-07-20T00:00:00.000Z',
-      origin: 'OVERRIDE',
+      value: '2026-07-15T00:00:00.000Z',
+      origin: 'DERIVED',
     });
   });
 
