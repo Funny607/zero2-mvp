@@ -47,7 +47,6 @@ zero2_extended_test_pack/
   nestjs-unit-examples/
     README.md
     manual-field.service.spec.ts
-    field-override.service.spec.ts
 ```
 
 ## Prerequisites
@@ -152,6 +151,9 @@ $env:ZERO2_DURATION="2m"
 ## Notes
 
 - These tests create test subjects with prefixes such as `PYTEST-`, `ASYNC-`, `DQ-`, and `CONC-`, plus non-clinical configuration profiles prefixed `pytest-`.
+- The developer database may be preserved between runs. Each mutable fixture
+  receives a test-specific subject number, and assertions that need a specific
+  row use that unique number instead of assuming it appears on the first page.
 - The import tests use the retained CSV upload endpoint as a test/backup/EDC-export import path.
 - The Python tests focus on correctness and regression protection.
 - The k6 test focuses on performance thresholds and request latency/error rate.

@@ -37,9 +37,10 @@ function serializeValue(value: unknown): unknown {
 
 /**
  * Resolves one effective value per field with the fixed precedence used by
- * the current Stage 1 contract: C1 projection < manual value < active
- * approved override. This pure function is shared by API mapping, persisted
- * projections, and scheduled status recalculation.
+ * the current Stage 1 contract: C1 projection < approved manual NSC value.
+ * Historical override rows are retained in storage for audit/migration but do
+ * not affect the current read model. This pure function is shared by API
+ * mapping, persisted projections, and scheduled status recalculation.
  */
 export function buildEffectiveFieldProjection(
   subject: any,
@@ -71,22 +72,6 @@ export function buildEffectiveFieldProjection(
       displayOrder: value.field.displayOrder,
       updatedAt: isoOrNull(value.updatedAt),
       sourceUpdatedAt: null,
-    });
-  }
-
-  for (const value of subject.fieldOverrides ?? []) {
-    fields.set(value.field.key, {
-      key: value.field.key,
-      label: value.field.label,
-      sourceType: 'OVERRIDE',
-      declaredSourceType: value.field.sourceType,
-      origin: 'OVERRIDE',
-      valueType: value.field.valueType,
-      value: serializeValue(readTypedValue(value)),
-      displayOrder: value.field.displayOrder,
-      updatedAt: isoOrNull(value.updatedAt),
-      sourceUpdatedAt: null,
-      reason: value.reason,
     });
   }
 

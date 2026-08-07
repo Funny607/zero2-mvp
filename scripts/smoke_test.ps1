@@ -152,7 +152,7 @@ $stage1Definition = Invoke-RestMethod `
   -Method Get `
   -Uri "$ApiBase/subjects/stage-definitions/stage1" `
   -Headers $headers
-Assert-True ($stage1Definition.ruleVersion -eq "stage1-v1") "Stage 1 rule version is unavailable"
+Assert-True ($stage1Definition.ruleVersion -eq "stage1-v2") "Stage 1 rule version is unavailable"
 Assert-True ($stage1Definition.approvalStatus -eq "PROVISIONAL") "Stage 1 approval boundary is missing"
 Assert-True ([int]$stage1Definition.dueDateRule.offsetCalendarDays -eq 14) "Stage 1 due-date rule changed"
 $priority = @($stage1Definition.statusPriority) -join ","
@@ -164,7 +164,7 @@ $stage2 = Invoke-RestMethod `
 Assert-True ($stage2.clinicalFieldsReadOnly -eq $true) "Stage 2 clinical fields are not marked read-only"
 Assert-True ($stage2.stage.stageKey -eq "stage2") "Stage 2 projection is unavailable"
 
-Write-Host "[8/12] Exercising assignment, override lifecycle, and work-queue queries"
+Write-Host "[8/12] Exercising NSC assignment and work-queue queries"
 $assignmentBody = @{
   fields = @(@{ key = "nsc"; value = "SMOKE-MONITOR" })
   reason = "Automated Stage 1 smoke verification"
@@ -175,36 +175,6 @@ $null = Invoke-RestMethod `
   -Headers $headers `
   -ContentType "application/json" `
   -Body $assignmentBody
-
-$overrideBody = @{
-  fieldKey = "central_review_due_date"
-  value = "2099-12-31"
-  reason = "Automated override lifecycle verification"
-} | ConvertTo-Json
-$null = Invoke-RestMethod `
-  -Method Post `
-  -Uri "$ApiBase/subjects/$subjectId/field-overrides" `
-  -Headers $headers `
-  -ContentType "application/json" `
-  -Body $overrideBody
-$overrideHistory = Invoke-RestMethod `
-  -Method Get `
-  -Uri "$ApiBase/subjects/$subjectId/field-overrides?status=active&page=1&pageSize=10" `
-  -Headers $headers
-Assert-True ($overrideHistory.data.Count -eq 1) "Exactly one active override was not enforced"
-$overrideId = $overrideHistory.data[0].id
-$deactivateBody = @{ reason = "Automated override deactivation verification" } | ConvertTo-Json
-$null = Invoke-RestMethod `
-  -Method Patch `
-  -Uri "$ApiBase/subjects/$subjectId/field-overrides/$overrideId/deactivate" `
-  -Headers $headers `
-  -ContentType "application/json" `
-  -Body $deactivateBody
-$activeAfterDeactivate = Invoke-RestMethod `
-  -Method Get `
-  -Uri "$ApiBase/subjects/$subjectId/field-overrides?status=active&page=1&pageSize=10" `
-  -Headers $headers
-Assert-True ([int]$activeAfterDeactivate.pagination.total -eq 0) "Deactivated override remained active"
 
 $assignmentHistory = Invoke-RestMethod `
   -Method Get `

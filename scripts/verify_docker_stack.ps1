@@ -28,6 +28,51 @@ function Get-ServiceContainerId {
   return $containerId
 }
 
+function Get-DatabaseVolumeName {
+  try {
+    $containerId = (& docker compose ps --all --quiet db).Trim()
+    if (($LASTEXITCODE -ne 0) -or (-not $containerId)) { return "" }
+    $volumeName = (& docker inspect --format `
+      '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Name}}{{end}}{{end}}' `
+      $containerId).Trim()
+    if (($LASTEXITCODE -ne 0) -or ($volumeName -notmatch '^[A-Za-z0-9][A-Za-z0-9_.-]*$')) {
+      return ""
+    }
+    return $volumeName
+  } catch {
+    return ""
+  }
+}
+
+function Write-DatabaseCredentialMismatchDiagnosis {
+  param([string]$LogText)
+  if ($LogText -notmatch '(?i)(\bP1000\b|password authentication failed)') { return }
+
+  $volumeName = Get-DatabaseVolumeName
+  if ($volumeName) {
+    $removalCommand = "docker volume rm `"$volumeName`""
+  } else {
+    $removalCommand = "docker volume ls  # identify the ZERO2 PostgreSQL volume first"
+  }
+
+  Write-Warning @"
+Database credential mismatch detected.
+The existing PostgreSQL volume was initialized with a different password. Changing
+POSTGRES_PASSWORD in .env does not update the password stored inside that database.
+
+To preserve the database, restore the previous .env (or its matching database password),
+then rerun this verification.
+
+Only if this is disposable local test data, stop the stack and manually recreate the volume:
+  npm run dev:down
+  $removalCommand
+  pwsh -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify_docker_stack.ps1 -RunExtendedTests -WaitTimeoutSeconds $WaitTimeoutSeconds
+
+WARNING: removing that volume permanently deletes its local database. This verifier never
+removes Docker volumes automatically.
+"@
+}
+
 function Assert-OneShotSucceeded {
   param([string]$Service)
   $containerId = Get-ServiceContainerId $Service
@@ -160,9 +205,12 @@ try {
 
   Write-Host "ZERO2 Phase 3 Filter backend Docker verification passed."
 } catch {
+  $failure = $_
   Write-Warning "Phase 3 verification failed. Recent service logs follow."
-  & docker compose logs --tail 200 db storage-init migrate api worker web
-  throw
+  $logLines = @(& docker compose logs --tail 200 db storage-init migrate api worker web 2>&1)
+  $logLines | ForEach-Object { Write-Host $_ }
+  Write-DatabaseCredentialMismatchDiagnosis ($logLines | Out-String)
+  throw $failure
 } finally {
   if ($StopAfter) {
     Write-Host "Stopping containers while preserving named volumes"

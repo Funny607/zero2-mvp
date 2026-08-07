@@ -39,21 +39,27 @@ function projectedValue(record: ApiSubject, ...keys: string[]) {
   return '';
 }
 
-function domainStatuses(record: ApiSubject, overall: OverallStatus): Record<DomainKey, OverallStatus> {
-  const pick = (...keys: string[]) => {
-    const value = projectedValue(record, ...keys);
-    return value ? asStatus(value, overall) : overall === 'COMPLETE' ? 'COMPLETE' : overall;
-  };
+function domainStatuses(record: ApiSubject): Record<DomainKey, OverallStatus> {
+  const canonical = record.domainStatuses ?? record.domainStatus;
+  const pick = (key: DomainKey) => asStatus(canonical?.[key], 'PENDING');
   return {
-    registration: pick('registrationMonitoringStatus', 'registration_monitoring_status'),
-    consent: pick('mainConsentMonitoringStatus', 'main_consent_monitoring_status'),
-    careTeam: pick('careTeamStatus', 'care_team_status'),
-    patientEvents: pick('patientEventsMonitoringStatus', 'patient_events_monitoring_status'),
-    cohort: pick('confirmedCohortVerificationStatus', 'confirmed_cohort_verification_status'),
-    samples: pick('sampleMonitoringStatus', 'final_sample_received_status'),
-    documents: pick('essentialDocumentsStatus', 'essential_documents_status'),
-    centralReview: pick('centralReviewMonitoringStatus', 'central_review_monitoring_status'),
+    registration: pick('registration'),
+    consent: pick('consent'),
+    careTeam: pick('careTeam'),
+    patientEvents: pick('patientEvents'),
+    cohort: pick('cohort'),
+    samples: pick('samples'),
+    documents: pick('documents'),
+    centralReview: pick('centralReview'),
   };
+}
+
+function centralReviewSent(record: ApiSubject) {
+  if (typeof record.centralReviewSent === 'boolean') return record.centralReviewSent;
+  const token = projectedValue(record, 'centralReviewStatus', 'central_review_status')
+    .trim()
+    .toLowerCase();
+  return ['yes', 'true', 'complete', 'completed', 'verified', 'ok', 'sent', 'received', 'sent for central review'].includes(token);
 }
 
 export function subjectFromApi(record: ApiSubject): Subject {
@@ -64,9 +70,15 @@ export function subjectFromApi(record: ApiSubject): Subject {
   const overdue = Number(record.overdueCount ?? 0);
   const total = complete + missing + pending + overdue;
   const nsc = record.nsc ?? record.nscAssignment ?? null;
-  const centralReviewStatus = projectedValue(record, 'centralReviewStatus', 'central_review_status') || (overall === 'COMPLETE' ? 'Sent for central review' : 'Not sent');
+  const reviewSent = centralReviewSent(record);
+  const rawCentralReviewStatus = projectedValue(record, 'centralReviewStatus', 'central_review_status');
+  const centralReviewStatus = reviewSent ? 'Sent for central review' : rawCentralReviewStatus || 'Not sent';
   const cohort = projectedValue(record, 'confirmedCohort', 'confirmed_cohort', 'cohortAtRegistration') || 'Awaiting assignment';
   const dueDate = record.centralReviewDueDate ?? null;
+  const registrationTimestamp = typeof record.registrationDate === 'string'
+    ? new Date(record.registrationDate).getTime()
+    : Number.NaN;
+  const ageInMilliseconds = Date.now() - registrationTimestamp;
   return {
     id: record.id,
     subjectNumber: record.subjectNumber ?? record.zeroId ?? record.id,
@@ -74,6 +86,7 @@ export function subjectFromApi(record: ApiSubject): Subject {
     screeningNumber: record.screeningNumber ?? '—',
     siteCode: record.siteCode ?? record.site ?? '—',
     registrationDate: formatDate(record.registrationDate),
+    registrationDateValue: typeof record.registrationDate === 'string' ? record.registrationDate : null,
     nsc,
     centralReviewDueDate: formatDate(dueDate),
     daysToDue: daysUntil(dueDate),
@@ -83,9 +96,10 @@ export function subjectFromApi(record: ApiSubject): Subject {
     updatedAt: formatDateTime(record.updatedAt),
     cohort,
     centralReviewStatus,
+    centralReviewSent: reviewSent,
     nextAction: overall === 'COMPLETE' ? 'No outstanding action' : !nsc ? 'Assign NSC and review missing data' : overdue > 0 ? 'Resolve overdue monitoring fields' : missing > 0 ? 'Complete missing monitoring fields' : 'Complete pending monitoring review',
-    isNewThisWeek: typeof record.registrationDate === 'string' ? Date.now() - new Date(record.registrationDate).getTime() <= 7 * 86_400_000 : false,
-    domainStatus: domainStatuses(record, overall),
+    isNewThisWeek: Number.isFinite(ageInMilliseconds) && ageInMilliseconds >= 0 && ageInMilliseconds <= 7 * 86_400_000,
+    domainStatus: domainStatuses(record),
   };
 }
 
@@ -112,14 +126,14 @@ export function fieldsFromApi(detail: ApiSubjectDetail): ClinicalField[] {
   });
 }
 
-function domainForField(key: string): DomainKey {
+export function domainForField(key: string): DomainKey {
+  if (['nsc', 'central_review_due_date', 'ncc_comments', 'sample_submission_status'].includes(key)) return 'centralReview';
   if (key.includes('consent')) return 'consent';
   if (key.includes('cohort') || key.includes('diagnosis')) return 'cohort';
   if (key.includes('sample') || key.includes('tumour') || key.includes('germline_collection')) return 'samples';
-  if (key.includes('document') || key.includes('psychosocial')) return 'documents';
+  if (key.includes('document') || key.includes('psychosocial') || key.startsWith('gps_')) return 'documents';
   if (key.includes('oncologist') || key.includes('postcode') || key.includes('state')) return 'careTeam';
   if (key.includes('patient_event')) return 'patientEvents';
-  if (key.includes('review') || key === 'nsc') return 'centralReview';
   return 'registration';
 }
 

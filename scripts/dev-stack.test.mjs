@@ -113,6 +113,19 @@ test('database mismatch guidance names the exact volume and requires a manual de
   assert.match(message, /never\s+removes Docker volumes automatically/);
 });
 
+test('PowerShell Docker verification diagnoses credential mismatch without deleting data', async () => {
+  const source = await readFile(
+    join(projectRoot, 'scripts', 'verify_docker_stack.ps1'),
+    'utf8',
+  );
+  assert.match(source, /Write-DatabaseCredentialMismatchDiagnosis/);
+  assert.match(source, /\\bP1000\\b\|password authentication failed/);
+  assert.match(source, /Get-DatabaseVolumeName/);
+  assert.match(source, /docker volume rm/);
+  assert.match(source, /never\s*\r?\nremoves Docker volumes automatically/);
+  assert.doesNotMatch(source, /&\s*docker\s+volume\s+rm/i);
+});
+
 test('PowerShell smoke audit verification does not create a nested REST array', async () => {
   const source = await readFile(join(projectRoot, 'scripts', 'smoke_test.ps1'), 'utf8');
   assert.doesNotMatch(source, /\$auditEntries\s*=\s*@\(\s*Invoke-RestMethod/);
@@ -223,6 +236,78 @@ test('extended PowerShell tests pass platform-native paths to external Python', 
     orchestrator,
     /\$ProjectRoot\\zero2_extended_test_pack\\run_extended_tests\.ps1/,
   );
+});
+
+test('extended acceptance keeps retired subject write routes closed', async () => {
+  const source = await readFile(
+    join(
+      projectRoot,
+      'zero2_extended_test_pack',
+      'tests',
+      'api',
+      'test_client_feedback_rules.py',
+    ),
+    'utf8',
+  );
+  assert.match(source, /field-overrides/);
+  assert.match(source, /\/hidden/);
+  assert.match(source, /status_code == 404/g);
+  assert.match(source, /"overrideable"\] is False/);
+  assert.doesNotMatch(source, /status_code in \(200, 201\)/);
+
+  const dataQualitySource = await readFile(
+    join(
+      projectRoot,
+      'zero2_extended_test_pack',
+      'tests',
+      'data',
+      'test_data_quality.py',
+    ),
+    'utf8',
+  );
+  assert.doesNotMatch(dataQualitySource, /\/hidden/);
+  assert.doesNotMatch(dataQualitySource, /isHidden/);
+});
+
+test('extended subject contracts isolate fixtures and scope paginated assertions', async () => {
+  const fixtureSource = await readFile(
+    join(projectRoot, 'zero2_extended_test_pack', 'tests', 'conftest.py'),
+    'utf8',
+  );
+  assert.match(fixtureSource, /request\.node\.nodeid/);
+  assert.match(fixtureSource, /hashlib\.sha256/);
+
+  const contractSource = await readFile(
+    join(
+      projectRoot,
+      'zero2_extended_test_pack',
+      'tests',
+      'api',
+      'test_api_contract.py',
+    ),
+    'utf8',
+  );
+  const tableStart = contractSource.indexOf('def test_subject_table_contract');
+  const filterStart = contractSource.indexOf('def test_subject_table_filters_and_sort_contract');
+  const detailStart = contractSource.indexOf('def test_subject_detail_contract');
+  assert.ok(tableStart >= 0 && filterStart > tableStart && detailStart > filterStart);
+  const tableContract = contractSource.slice(tableStart, filterStart);
+  const filterContract = contractSource.slice(filterStart, detailStart);
+  assert.match(tableContract, /"search": imported_subject\["subjectNumber"\]/);
+  assert.match(filterContract, /"search": imported_subject\["subjectNumber"\]/);
+  assert.match(filterContract, /params=\{/);
+  assert.doesNotMatch(filterContract, /page=1&pageSize=10/);
+});
+
+test('security baseline supports verified source archives without Git metadata', async () => {
+  const source = await readFile(
+    join(projectRoot, 'scripts', 'verify-security-baseline.mjs'),
+    'utf8',
+  );
+  assert.match(source, /existsSync\(join\(PROJECT_ROOT, '\.git'\)\)/);
+  assert.match(source, /return archiveSourceFiles\(\)/);
+  assert.match(source, /ARCHIVE_IGNORED_DIRECTORIES/);
+  assert.match(source, /real-data\|private-data\|sensitive-data/);
 });
 
 test('dependency policy pins every js-yaml line to a patched release', async () => {

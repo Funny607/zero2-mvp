@@ -10,9 +10,10 @@ StoredFile + BackgroundJob + JobAttempt
 RawC1Event ← RawEventObservation → ImportBatch
         ↓ replay and map
       Subject
-        ├─ MonitoringValue + ManualValue + FieldOverride
+        ├─ MonitoringValue + ManualValue
         │       ↓ effective-value precedence + Stage 1 rules
         │  SubjectFieldProjection + SubjectStageStatus(stage1)
+        ├─ FieldOverride (legacy read-only storage; excluded from projection)
         ├─ ReportInstance → ReportFieldValue
         │       └─ SubjectStageStatus(stage2)
         └─ AuditLog
@@ -38,18 +39,19 @@ batch 2 imports.
 
 `SubjectFieldProjection` records one current value per subject, stage, and
 field. Values remain typed in separate text/date/number/boolean/JSON columns;
-`origin` identifies C1, manual, override, or derived provenance, while
+`origin` identifies C1, manual, or derived provenance, while
 `ruleVersion` identifies the calculation contract. `SubjectStageStatus`
 records the corresponding aggregate result and counters. Batch 3 writes both
 inside the same transaction and keeps the earlier `Subject` aggregate columns
 as a compatibility projection for existing list/reporting endpoints.
 
-The effective precedence is monitoring C1 value, then an approved dashboard
-manual value, then an active approved override. This does not make C1 data
-editable: NSC Assignment is the only manual subject field, and the existing
-Central Review Due Date override is separately audited. The currently
-unconfirmed project rules are not exposed as editable configuration; the
-`stage1-v1` marker makes their later controlled replacement explicit.
+The effective precedence is manual NSC, then monitoring C1 values, then a
+derived fallback. This does not make C1 data editable: NSC Assignment is the
+only manual subject field. Historical Central Review Due Date override rows are
+retained for audit/migration but are not loaded into the effective projection.
+The currently unconfirmed project rules are not exposed as editable
+configuration; the `stage1-v2` marker makes their later controlled replacement
+explicit.
 
 Batch 4 adds a separate middleware-configuration layer:
 

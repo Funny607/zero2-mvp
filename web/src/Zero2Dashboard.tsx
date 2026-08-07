@@ -52,14 +52,9 @@ import {
   type SetStateAction,
 } from 'react';
 import {
-  auditEvents,
-  backgroundJobs,
   clinicalDomainDefinitions,
   clinicalMonitoringFields,
   clinicalSections,
-  importBatches,
-  subjects as initialSubjects,
-  systemChecks,
   type BackgroundJob,
   type ClinicalField,
   type DomainKey,
@@ -69,8 +64,6 @@ import {
 } from './data';
 import {
   activeFilterVersion,
-  cloneFilterProfiles,
-  initialFilterProfiles,
   nextFilterChecksum,
   type FilterDefinition,
   type FilterOperator,
@@ -78,16 +71,16 @@ import {
   type FilterSourceKind,
   type FilterValueType,
 } from './filterConfig';
-import { ApiError, api, setAccessToken } from './api/new-ui-client';
+import { ApiError, api, getAccessToken, setAccessToken } from './api/new-ui-client';
 import {
   configurationProfileFromApi,
+  domainForField,
   fieldsFromApi,
   formatDateTime,
   importBatchFromApi,
   jobFromApi,
   subjectFromApi,
 } from './api/adapters';
-import { demoUser } from './api/demo';
 import type {
   ApiAuditEntry,
   ApiC1Run,
@@ -96,6 +89,7 @@ import type {
   ApiHealth,
   ApiReportList,
   ApiSavedCriterion,
+  ApiStage1Contract,
   ApiSubjectDetail,
   ApiUser,
 } from './api/new-ui-types';
@@ -113,6 +107,11 @@ type SubjectFilterSeed = {
   newThisWeek?: boolean;
   profileKey?: string;
   configuredValues?: Record<string, string>;
+};
+type ConfiguredSubjectResult = {
+  profileKey: string;
+  criteriaKey: string;
+  data: Subject[];
 };
 
 const statusOrder: OverallStatus[] = ['OVERDUE', 'MISSING', 'PENDING', 'COMPLETE', 'NOT_APPLICABLE'];
@@ -132,7 +131,7 @@ function humanize(value: string) {
 }
 
 function syncIsRunnable(status?: ApiC1Status | null) {
-  return status?.readiness?.runnable ?? status?.readiness?.ready ?? true;
+  return status?.readiness?.runnable ?? status?.readiness?.ready ?? false;
 }
 
 function syncReadinessReasons(status?: ApiC1Status | null) {
@@ -214,6 +213,10 @@ function LoginPage({ onSignIn }: { onSignIn: (email: string, password: string) =
   );
 }
 
+function SessionRestorePage() {
+  return <main className="login-page" aria-busy="true"><section className="login-intro"><p className="eyebrow">ZERO2 Monitoring Dashboard</p><h1>Restoring your secure workspace.</h1><p>The existing browser session is being verified with the backend.</p></section><section className="login-card"><div><p className="eyebrow">Secure access</p><h2>Checking session…</h2><p>No clinical data is displayed until the token and current role are verified.</p></div></section></main>;
+}
+
 type NavigationItem = { key: Exclude<View, 'subject'>; label: string; icon: LucideIcon };
 
 const clinicalNavigation: NavigationItem[] = [
@@ -237,11 +240,11 @@ function NavigationButton({ item, active, onSelect }: { item: NavigationItem; ac
   return <button type="button" aria-current={active ? 'page' : undefined} className={`nav-item nav-item--nested ${active ? 'nav-item--active' : ''}`} onClick={onSelect}><Icon size={18} /><span>{item.label}</span></button>;
 }
 
-function AppShell({ view, subjectParent, user, demoMode, busy, onNavigate, onLogout, children }: { view: View; subjectParent: 'subjects' | 'clinical'; user: ApiUser; demoMode: boolean; busy: boolean; onNavigate: (view: Exclude<View, 'subject'>) => void; onLogout: () => void; children: ReactNode }) {
+function AppShell({ view, subjectParent, user, busy, onNavigate, onLogout, children }: { view: View; subjectParent: 'subjects' | 'clinical'; user: ApiUser; busy: boolean; onNavigate: (view: Exclude<View, 'subject'>) => void; onLogout: () => void; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const activeView = view === 'subject' ? subjectParent : view;
   const allowed = (item: NavigationItem) => {
-    if (demoMode || item.key === 'system') return true;
+    if (item.key === 'system') return true;
     if (['clinical', 'subjects', 'provenance'].includes(item.key)) return user.permissions.includes('subject:read');
     if (item.key === 'filters' || item.key === 'configuration') return user.permissions.includes('config:read');
     if (item.key === 'sync') return user.permissions.includes('sync:read');
@@ -276,7 +279,7 @@ function AppShell({ view, subjectParent, user, demoMode, busy, onNavigate, onLog
             </div>
           </section>
         </nav>
-        <div className="sidebar__security"><ShieldCheck size={18} /><span>{busy ? 'Refreshing protected workspace…' : demoMode ? 'Synthetic demo · no clinical data' : 'Live backend · permission controlled'}</span></div>
+        <div className="sidebar__security"><ShieldCheck size={18} /><span>{busy ? 'Refreshing protected workspace…' : 'Live backend · permission controlled'}</span></div>
         <footer className="sidebar__user">
           <div className="avatar" aria-hidden="true">{initials || 'Z'}</div>
           <div><strong>{user.name || user.email}</strong><span>{humanize(user.role)}</span></div>
@@ -295,7 +298,7 @@ function MetricCard({ label, value, caption, tone, onClick }: { label: string; v
 function DashboardPage({ subjects, summary, onOpenSubjects, onOpenSubject, onOpenJobs, onRefresh }: { subjects: Subject[]; summary?: ApiDashboardSummary | null; onOpenSubjects: (seed?: SubjectFilterSeed) => void; onOpenSubject: (subject: Subject) => void; onOpenJobs: () => void; onRefresh: () => void }) {
   const overdue = subjects.filter((subject) => subject.overallStatus === 'OVERDUE');
   const newSubjects = subjects.filter((subject) => subject.isNewThisWeek);
-  const pendingReview = subjects.filter((subject) => subject.centralReviewStatus !== 'Sent for central review');
+  const pendingReview = subjects.filter((subject) => subject.centralReviewSent !== true);
   const attention = subjects.filter((subject) => subject.overallStatus !== 'COMPLETE').sort((a, b) => a.daysToDue - b.daysToDue).slice(0, 6);
   const domainIssues = clinicalDomainDefinitions.map((domain) => ({
     ...domain,
@@ -318,8 +321,8 @@ function DashboardPage({ subjects, summary, onOpenSubjects, onOpenSubject, onOpe
 
       <Card className="data-freshness-banner">
         <div className="data-freshness-banner__icon"><Database size={21} /></div>
-        <div><span className="eyebrow">Clinical One data</span><h2>Latest successful sync: {summary?.lastSyncAt ? formatDateTime(summary.lastSyncAt) : '05 Aug 2026, 5:42 pm AEST'}</h2><p>{summary ? `${summary.totalSubjects} visible subjects available in the monitoring projection` : '12 subjects checked · 4 mapped values updated · no unmapped values retained'}</p></div>
-        <div className="button-row"><StatusBadge status="Operational" /><button type="button" className="button button--ghost" onClick={onOpenJobs}>View sync activity <ArrowRight size={16} /></button></div>
+        <div><span className="eyebrow">Clinical One data</span><h2>Latest successful sync: {summary?.lastSyncAt ? formatDateTime(summary.lastSyncAt) : 'Not yet recorded'}</h2><p>{summary ? `${summary.totalSubjects} visible subjects available in the monitoring projection` : 'Dashboard summary is unavailable.'}</p></div>
+        <div className="button-row"><StatusBadge status={summary?.lastSyncAt ? 'Operational' : 'Unavailable'} /><button type="button" className="button button--ghost" onClick={onOpenJobs}>View sync activity <ArrowRight size={16} /></button></div>
       </Card>
 
       <div className="dashboard-clinical-grid">
@@ -352,8 +355,8 @@ function dueCaption(subject: Subject) {
   return `Due in ${subject.daysToDue} days`;
 }
 
-function ClinicalOnePage({ subjects, onOpenSubjects, onOpenProvenance, onOpenSync, onOpenSubject }: { subjects: Subject[]; onOpenSubjects: (seed?: SubjectFilterSeed) => void; onOpenProvenance: () => void; onOpenSync: () => void; onOpenSubject: (subject: Subject) => void }) {
-  const outstanding = subjects.filter((subject) => subject.centralReviewStatus !== 'Sent for central review');
+function ClinicalOnePage({ subjects, contract, c1Status, onOpenSubjects, onOpenProvenance, onOpenSync, onOpenSubject }: { subjects: Subject[]; contract?: ApiStage1Contract | null; c1Status?: ApiC1Status | null; onOpenSubjects: (seed?: SubjectFilterSeed) => void; onOpenProvenance: () => void; onOpenSync: () => void; onOpenSubject: (subject: Subject) => void }) {
+  const outstanding = subjects.filter((subject) => subject.centralReviewSent !== true);
   const overdue = subjects.filter((subject) => subject.overallStatus === 'OVERDUE');
   const unassigned = subjects.filter((subject) => !subject.nsc);
   const domainIssues = clinicalDomainDefinitions.map((domain) => ({
@@ -361,12 +364,15 @@ function ClinicalOnePage({ subjects, onOpenSubjects, onOpenProvenance, onOpenSyn
     issueCount: subjects.filter((subject) => !['COMPLETE', 'NOT_APPLICABLE'].includes(subject.domainStatus[domain.key])).length,
   }));
   const recentlyUpdated = [...subjects].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 5);
+  const approvalStatus = contract?.approvalStatus ?? 'UNAVAILABLE';
+  const mappingStatus = c1Status?.readiness?.mappingStatus ?? 'UNAVAILABLE';
+  const integrationStatus = c1Status ? (syncIsRunnable(c1Status) ? 'Operational' : 'Blocked') : 'Unavailable';
 
   return <div className="page">
-    <PageHeader eyebrow="Clinical data workspace" title="Clinical One" description="Review mapped clinical data, central-review readiness, field provenance and synchronisation from one dedicated area." actions={<div className="button-row"><StatusBadge status="Operational" /><button type="button" className="button button--primary" onClick={onOpenSync}><RefreshCw size={17} /> Open synchronisation</button></div>} />
+    <PageHeader eyebrow="Clinical data workspace" title="Clinical One" description="Review mapped clinical data, central-review readiness, field provenance and synchronisation from one dedicated area." actions={<div className="button-row"><StatusBadge status={integrationStatus} /><button type="button" className="button button--primary" onClick={onOpenSync}><RefreshCw size={17} /> Open synchronisation</button></div>} />
     <Card className="clinical-one-hero-card">
-      <div className="clinical-one-hero-card__identity"><div className="clinical-one-hero-card__icon"><Database size={24} /></div><div><span className="eyebrow">Source of truth</span><h2>Oracle Clinical One</h2><p>Approved subject, visit, form, question and verification data is mapped into ZERO2 as read-only monitoring outcomes.</p></div></div>
-      <div className="clinical-data-flow" aria-label="Clinical One data flow"><span>Clinical One</span><ArrowRight size={17} /><span>Approved mapping</span><ArrowRight size={17} /><span>ZERO2 monitoring</span></div>
+      <div className="clinical-one-hero-card__identity"><div className="clinical-one-hero-card__icon"><Database size={24} /></div><div><span className="eyebrow">Source of truth</span><h2>Oracle Clinical One</h2><p>Subject, visit, form, question and verification data is mapped into ZERO2 as read-only monitoring outcomes under the {humanize(approvalStatus).toLowerCase()} Stage 1 contract.</p></div></div>
+      <div className="clinical-data-flow" aria-label="Clinical One data flow"><span>Clinical One</span><ArrowRight size={17} /><span>{humanize(mappingStatus)} mapping</span><ArrowRight size={17} /><span>ZERO2 monitoring</span></div>
     </Card>
     <section className="clinical-one-metric-grid" aria-label="Clinical One summary">
       <MetricCard label="Mapped subjects" value={subjects.length} caption="Open subject monitoring" tone="neutral" onClick={() => onOpenSubjects()} />
@@ -396,28 +402,51 @@ function ClinicalOnePage({ subjects, onOpenSubjects, onOpenProvenance, onOpenSyn
   </div>;
 }
 
-function FieldProvenancePage({ subjects }: { subjects: Subject[] }) {
-  const fields = clinicalMonitoringFields(subjects[0] ?? initialSubjects[0]);
+function FieldProvenancePage({ subjects, contract }: { subjects: Subject[]; contract?: ApiStage1Contract | null }) {
+  const sampleFields = subjects[0] ? clinicalMonitoringFields(subjects[0]) : [];
+  const metadataByKey = new Map(sampleFields.map((field) => [field.key, field]));
+  const fields: ClinicalField[] = (contract?.fields ?? []).map((definition) => {
+    const metadata = metadataByKey.get(definition.key);
+    const sourceType = definition.sourceType.toUpperCase();
+    const origin: ClinicalField['origin'] = sourceType === 'MANUAL' ? 'Dashboard' : sourceType === 'DERIVED' ? 'Calculated' : 'Clinical One';
+    return {
+      key: definition.key,
+      domain: metadata?.domain ?? domainForField(definition.key),
+      label: definition.label,
+      value: '',
+      origin,
+      status: 'NOT_APPLICABLE',
+      sourcePath: metadata?.sourcePath ?? 'Backend Stage 1 contract',
+      sourceUpdatedAt: '',
+      rule: metadata?.rule ?? `Completion rule: ${humanize(definition.completionRule)}`,
+      blinded: metadata?.blinded ?? ['patient_state_recorded', 'patient_postcode_recorded', 'current_oncologist_recorded', 'oncologist_email_recorded'].includes(definition.key),
+    };
+  });
+  const totalCount = fields.length;
+  const dashboardCount = fields.filter((field) => field.origin === 'Dashboard').length;
+  const dueRuleCount = fields.some((field) => field.key === 'central_review_due_date') ? 1 : 0;
+  const mappedCount = Math.max(totalCount - dashboardCount - dueRuleCount, 0);
+  const approvalStatus = contract?.approvalStatus ?? 'UNAVAILABLE';
   const [query, setQuery] = useState('');
   const [domain, setDomain] = useState<DomainKey | ''>('');
   const [origin, setOrigin] = useState<ClinicalField['origin'] | ''>('');
   const domainLabels = Object.fromEntries(clinicalDomainDefinitions.map((item) => [item.key, item.label])) as Record<DomainKey, string>;
   const filtered = fields.filter((field) => `${field.label} ${field.key} ${field.sourcePath} ${field.rule ?? ''}`.toLowerCase().includes(query.toLowerCase()) && (!domain || field.domain === domain) && (!origin || field.origin === origin));
   return <div className="page page--wide">
-    <PageHeader eyebrow="Clinical One" title="Field provenance" description="The approved central-review mapping catalogue: clinical domain, ownership, source location, repeat-selection rule and privacy treatment." />
-    <section className="mapping-summary-grid"><Card><span>Clinical One and derived</span><strong>30</strong><small>Mapped source outcomes</small></Card><Card><span>Dashboard owned</span><strong>1</strong><small>NSC assignment only</small></Card><Card><span>Calculated due rule</span><strong>1</strong><small>Registration + 14 days</small></Card><Card><span>Total monitoring outcomes</span><strong>32</strong><small>Current central-review scope</small></Card></section>
-    <div className="inline-alert field-catalogue-note"><Info size={18} /><div><strong>This page describes the mapping, not patient values.</strong><p>Patient state, postcode and contact values remain blinded; source data is read-only.</p></div></div>
+    <PageHeader eyebrow="Clinical One" title="Field provenance" description={`The ${humanize(approvalStatus).toLowerCase()} central-review contract: clinical domain, ownership, source location, selection rule and privacy treatment.`} />
+    <section className="mapping-summary-grid"><Card><span>Clinical One and derived</span><strong>{mappedCount}</strong><small>Mapped source outcomes</small></Card><Card><span>Dashboard owned</span><strong>{dashboardCount}</strong><small>NSC assignment only</small></Card><Card><span>Calculated due rule</span><strong>{dueRuleCount}</strong><small>Registration + 14 days</small></Card><Card><span>Total monitoring outcomes</span><strong>{totalCount}</strong><small>Current central-review scope</small></Card></section>
+    <div className="inline-alert field-catalogue-note"><Info size={18} /><div><strong>{humanize(approvalStatus)} Stage 1 contract</strong><p>{contract?.approvalNote || 'The backend contract is unavailable. No field catalogue is assumed.'} Patient state, postcode and contact values remain blinded; source data is read-only.</p></div></div>
     <section className="filter-panel provenance-filter-panel"><label className="search-field">Search field catalogue<div><Search size={18} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Field, key, source form or rule" /></div></label><label>Clinical domain<select value={domain} onChange={(event) => setDomain(event.target.value as DomainKey | '')}><option value="">All domains</option>{clinicalDomainDefinitions.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select></label><label>Owner<select value={origin} onChange={(event) => setOrigin(event.target.value as ClinicalField['origin'] | '')}><option value="">All owners</option><option value="Clinical One">Clinical One</option><option value="Calculated">Calculated</option><option value="Dashboard">Dashboard</option></select></label></section>
-    <section className="table-card"><div className="table-card__header"><div><h2>Approved field catalogue</h2><p>{filtered.length} of 32 monitoring outcomes</p></div></div><div className="table-scroll"><table className="field-catalogue-table"><thead><tr><th>Clinical domain</th><th>Monitoring field</th><th>Owner</th><th>Clinical One source or calculation</th><th>Selection / derivation rule</th><th>Privacy</th></tr></thead><tbody>{filtered.map((field) => <tr key={field.key}><td>{domainLabels[field.domain]}</td><td><strong>{field.label}</strong><small>{field.key}</small></td><td><span className={`origin-chip origin-chip--${field.origin.toLowerCase().replaceAll(' ', '-')}`}>{field.origin}</span></td><td>{field.sourcePath}</td><td>{field.rule ?? 'Direct mapped value'}</td><td>{field.blinded ? <span className="blinded-label"><EyeOff size={14} /> Presence only</span> : 'Standard mapped value'}</td></tr>)}</tbody></table></div></section>
+    <section className="table-card"><div className="table-card__header"><div><h2>{humanize(approvalStatus)} field catalogue</h2><p>{filtered.length} of {totalCount} monitoring outcomes</p></div></div><div className="table-scroll"><table className="field-catalogue-table"><thead><tr><th>Clinical domain</th><th>Monitoring field</th><th>Owner</th><th>Clinical One source or calculation</th><th>Selection / derivation rule</th><th>Privacy</th></tr></thead><tbody>{filtered.map((field) => <tr key={field.key}><td>{domainLabels[field.domain]}</td><td><strong>{field.label}</strong><small>{field.key}</small></td><td><span className={`origin-chip origin-chip--${field.origin.toLowerCase().replaceAll(' ', '-')}`}>{field.origin}</span></td><td>{field.sourcePath}</td><td>{field.rule ?? 'Direct mapped value'}</td><td>{field.blinded ? <span className="blinded-label"><EyeOff size={14} /> Presence only</span> : 'Standard mapped value'}</td></tr>)}</tbody></table></div></section>
   </div>;
 }
 
-function ClinicalSyncPage({ jobs, status, runs, canTrigger, canViewJobs, canManageSchedule, onSync, onRetry, onReprocess, onOpenJobs, onRefresh, onSchedule }: { jobs: BackgroundJob[]; status?: ApiC1Status | null; runs?: ApiC1Run[]; canTrigger: boolean; canViewJobs: boolean; canManageSchedule: boolean; onSync: (execution: 'FULL' | 'INCREMENTAL') => void; onRetry: (id: string) => void; onReprocess: (id: string) => void; onOpenJobs: () => void; onRefresh: () => void; onSchedule: (enabled: boolean, intervalMinutes: number) => void }) {
+function ClinicalSyncPage({ jobs, status, contract, runs, canTrigger, canViewJobs, canManageSchedule, onSync, onRetry, onReprocess, onOpenJobs, onRefresh, onSchedule }: { jobs: BackgroundJob[]; status?: ApiC1Status | null; contract?: ApiStage1Contract | null; runs?: ApiC1Run[]; canTrigger: boolean; canViewJobs: boolean; canManageSchedule: boolean; onSync: (execution: 'FULL' | 'INCREMENTAL') => void; onRetry: (id: string) => void; onReprocess: (id: string) => void; onOpenJobs: () => void; onRefresh: () => void; onSchedule: (enabled: boolean, intervalMinutes: number) => void }) {
   const syncJobs = jobs.filter((job) => job.type === 'C1_INCREMENTAL_SYNC');
   const configuration = status?.configuration;
   const schedule = configuration?.schedule ?? status?.schedule;
   const [interval, setInterval] = useState(String(schedule?.intervalMinutes ?? 60));
-  const scheduleEnabled = schedule?.enabled ?? true;
+  const scheduleEnabled = schedule?.enabled ?? false;
   const latest = status?.latestSuccessfulRun ?? status?.latestRun;
   const cursorValue = status?.cursor?.lastSuccessfulWindowEnd ?? status?.cursor?.value;
   const source = configuration?.source ?? status?.source;
@@ -425,19 +454,23 @@ function ClinicalSyncPage({ jobs, status, runs, canTrigger, canViewJobs, canMana
   const mappingVersion = configuration?.mappingVersion ?? status?.selectedMappingVersion;
   const runnable = syncIsRunnable(status);
   const readinessReasons = syncReadinessReasons(status);
-  const subjectsChecked = latest?.processedSubjects ?? latest?.subjectsProcessed ?? 12;
-  const mappedValuesUpdated = latest?.changedSnapshots ?? 4;
+  const subjectsChecked = latest?.processedSubjects ?? latest?.subjectsProcessed ?? 0;
+  const mappedValuesUpdated = latest?.changedSnapshots ?? 0;
   const newSubjectsDetected = latest?.discoveredSubjects ?? 0;
+  const contractFields = contract?.fields ?? [];
+  const dashboardOwnedCount = contractFields.filter((field) => field.sourceType === 'MANUAL').length;
+  const dueRuleCount = contractFields.some((field) => field.key === 'central_review_due_date') ? 1 : 0;
+  const mappedFieldCount = Math.max(contractFields.length - dashboardOwnedCount - dueRuleCount, 0);
   return <div className="page">
     <PageHeader eyebrow="Clinical One" title="Synchronisation" description="Monitor the one-way Clinical One data refresh, new-subject detection and mapped-value processing." actions={<button type="button" className="button button--secondary" onClick={onRefresh}><RefreshCw size={17} /> Refresh status</button>} />
     <Card className="sync-command-card">
-      <div className="sync-command-card__heading"><div className="sync-command-card__icon"><RefreshCw size={22} /></div><div><span className="eyebrow">Automatic data refresh</span><h2>Clinical One synchronisation</h2><p>{status ? `${source ?? 'Configured'} source · ${mode ?? 'TEST'} mode · mapping ${mappingVersion ?? 'not selected'}` : 'Runs every hour and maps approved subject, visit, form, question and verification data into ZERO2.'}</p></div><StatusBadge status={runnable ? 'Operational' : 'Blocked'} /></div>
+      <div className="sync-command-card__heading"><div className="sync-command-card__icon"><RefreshCw size={22} /></div><div><span className="eyebrow">Automatic data refresh</span><h2>Clinical One synchronisation</h2><p>{status ? `${source ?? 'Configured'} source · ${mode ?? 'TEST'} mode · mapping ${mappingVersion ?? 'not selected'}` : 'Sync status has not been loaded.'}</p></div><StatusBadge status={runnable ? 'Operational' : 'Blocked'} /></div>
       {!runnable ? <div className="inline-alert inline-alert--error sync-readiness-alert" role="alert"><AlertTriangle size={18} /><div><strong>Synchronisation is not ready to run</strong><p>Resolve the active backend or mapping configuration blockers before triggering another run.</p>{readinessReasons.length ? <ul>{readinessReasons.map((reason) => <li key={reason}>{humanize(reason)}</li>)}</ul> : null}</div></div> : null}
-      <div className="sync-stat-grid"><div><span>Last successful run</span><strong>{latest?.finishedAt ? formatDateTime(latest.finishedAt) : status ? 'No completed run' : '05 Aug 2026, 5:42 pm AEST'}</strong><small>{latest?.execution ? humanize(latest.execution) : 'Hourly refresh'}</small></div><div><span>Subjects checked</span><strong>{subjectsChecked}</strong><small>{latest?.failedSubjects ?? latest?.subjectsFailed ?? 0} failed</small></div><div><span>Mapped values updated</span><strong>{mappedValuesUpdated}</strong><small>{latest?.unchangedSnapshots ?? Math.max(subjectsChecked - mappedValuesUpdated, 0)} unchanged</small></div><div><span>New subjects detected</span><strong>{newSubjectsDetected}</strong><small>{cursorValue ? `Cursor ${formatDateTime(cursorValue)}` : `${scheduleEnabled ? `Every ${schedule?.intervalMinutes ?? interval} minutes` : 'Schedule disabled'}`}</small></div></div>
-      <div className="card-actions">{canTrigger ? <><button type="button" className="button button--primary" onClick={() => onSync('INCREMENTAL')}><RefreshCw size={16} /> Incremental sync</button><button type="button" className="button button--secondary" onClick={() => onSync('FULL')}><Database size={16} /> Full sync</button></> : null}{canViewJobs ? <button type="button" className="button button--secondary" onClick={onOpenJobs}><BriefcaseBusiness size={16} /> Open all background jobs</button> : null}</div>
+      <div className="sync-stat-grid"><div><span>Last successful run</span><strong>{latest?.finishedAt ? formatDateTime(latest.finishedAt) : 'No completed run'}</strong><small>{latest?.execution ? humanize(latest.execution) : 'No run metadata'}</small></div><div><span>Subjects checked</span><strong>{subjectsChecked}</strong><small>{latest?.failedSubjects ?? latest?.subjectsFailed ?? 0} failed</small></div><div><span>Mapped values updated</span><strong>{mappedValuesUpdated}</strong><small>{latest?.unchangedSnapshots ?? Math.max(subjectsChecked - mappedValuesUpdated, 0)} unchanged</small></div><div><span>New subjects detected</span><strong>{newSubjectsDetected}</strong><small>{cursorValue ? `Cursor ${formatDateTime(cursorValue)}` : `${scheduleEnabled ? `Every ${schedule?.intervalMinutes ?? interval} minutes` : 'Schedule disabled'}`}</small></div></div>
+      <div className="card-actions">{canTrigger ? <><button type="button" className="button button--primary" onClick={() => onSync('INCREMENTAL')} disabled={!runnable}><RefreshCw size={16} /> Incremental sync</button><button type="button" className="button button--secondary" onClick={() => onSync('FULL')} disabled={!runnable}><Database size={16} /> Full sync</button></> : null}{canViewJobs ? <button type="button" className="button button--secondary" onClick={onOpenJobs}><BriefcaseBusiness size={16} /> Open all background jobs</button> : null}</div>
     </Card>
-    <div className="clinical-sync-grid"><Card><div className="card-heading"><div><h2>Mapped data coverage</h2><p>Current clinical contract used by the interface.</p></div></div><DefinitionList items={[{ label: 'Monitoring outcomes', value: '32' }, { label: 'Clinical One / derived', value: '30' }, { label: 'Dashboard-owned', value: '1 — NSC assignment' }, { label: 'Calculated', value: '1 — central review due date' }, { label: 'Direction', value: 'Clinical One → ZERO2' }, { label: 'Patient location', value: 'Presence only / blinded' }]} /></Card><Card><div className="card-heading"><div><h2>Automatic schedule</h2><p>Persistent schedule used by competing workers.</p></div></div><div className="form-stack"><label>Interval (minutes)<input type="number" min="1" max="1440" value={interval} onChange={(event) => setInterval(event.target.value)} disabled={!canManageSchedule} /></label><div className="inline-alert"><Info size={17} /><div><strong>{scheduleEnabled ? 'Schedule enabled' : 'Schedule disabled'}</strong><p>Overlap and initial lookback remain controlled by the approved backend profile.</p></div></div>{canManageSchedule ? <div className="button-row"><button type="button" className="button button--primary" onClick={() => onSchedule(true, Number(interval))}>Save and enable</button><button type="button" className="button button--ghost" onClick={() => onSchedule(false, Number(interval))}>Disable</button></div> : null}</div></Card></div>
-    <section className="table-card section-gap"><div className="table-card__header"><div><h2>Clinical One sync history</h2><p>{runs ? `${runs.length} durable runs` : `${syncJobs.length} recorded synchronisation jobs`}</p></div></div><div className="table-scroll"><table><thead><tr><th>Run</th><th>Execution</th><th>Status</th><th>Window / subjects</th><th>Started</th><th>Finished</th><th>Action</th></tr></thead><tbody>{runs ? runs.map((run) => <tr key={run.id}><td><strong>{run.source ?? 'Clinical One'}</strong><small>{run.id}</small></td><td>{humanize(run.execution ?? 'incremental')}</td><td><StatusBadge status={run.status ?? 'PENDING'} /></td><td>{run.windowStart ? `${formatDateTime(run.windowStart)} – ${formatDateTime(run.windowEnd)}` : `${run.processedSubjects ?? run.subjectsProcessed ?? 0} processed`}</td><td>{formatDateTime(run.startedAt)}</td><td>{run.finishedAt ? formatDateTime(run.finishedAt) : 'In progress'}</td><td>{canTrigger ? <div className="button-row">{run.status === 'FAILED' ? <button type="button" className="button button--secondary button--small" onClick={() => onRetry(run.id)}><RefreshCw size={14} /> Retry</button> : null}{run.execution !== 'FULL' && ['SUCCESS', 'PARTIAL_SUCCESS', 'FAILED'].includes(run.status ?? '') ? <button type="button" className="button button--ghost button--small" onClick={() => onReprocess(run.id)}><RotateCcw size={14} /> Reprocess</button> : null}</div> : '—'}</td></tr>) : syncJobs.map((job) => <tr key={job.id}><td><strong>{job.label}</strong><small>{job.id}</small></td><td>Incremental</td><td><StatusBadge status={job.status} /></td><td>{job.progressProcessed} of {job.progressTotal}</td><td>{job.startedAt ?? '—'}</td><td>{job.finishedAt ?? 'In progress'}</td><td>—</td></tr>)}</tbody></table></div></section>
+    <div className="clinical-sync-grid"><Card><div className="card-heading"><div><h2>Mapped data coverage</h2><p>Current backend contract used by the interface.</p></div><StatusBadge status={contract?.approvalStatus ?? 'Unavailable'} /></div><DefinitionList items={[{ label: 'Monitoring outcomes', value: contractFields.length || 'Unavailable' }, { label: 'Clinical One / derived', value: mappedFieldCount }, { label: 'Dashboard-owned', value: `${dashboardOwnedCount} — NSC assignment` }, { label: 'Calculated due rule', value: dueRuleCount }, { label: 'Contract approval', value: humanize(contract?.approvalStatus ?? 'UNAVAILABLE') }, { label: 'Mapping status', value: humanize(status?.readiness?.mappingStatus ?? 'UNAVAILABLE') }, { label: 'Direction', value: 'Clinical One → ZERO2' }, { label: 'Patient location', value: 'Presence only / blinded' }]} /></Card><Card><div className="card-heading"><div><h2>Automatic schedule</h2><p>Persistent schedule used by competing workers.</p></div></div><div className="form-stack"><label>Interval (minutes)<input type="number" min="1" max="1440" value={interval} onChange={(event) => setInterval(event.target.value)} disabled={!canManageSchedule || !runnable} /></label><div className="inline-alert"><Info size={17} /><div><strong>{scheduleEnabled ? 'Schedule enabled' : 'Schedule disabled'}</strong><p>Overlap and initial lookback remain controlled by the selected backend profile.</p></div></div>{canManageSchedule ? <div className="button-row"><button type="button" className="button button--primary" onClick={() => onSchedule(true, Number(interval))} disabled={!runnable}>Save and enable</button><button type="button" className="button button--ghost" onClick={() => onSchedule(false, Number(interval))}>Disable</button></div> : null}</div></Card></div>
+    <section className="table-card section-gap"><div className="table-card__header"><div><h2>Clinical One sync history</h2><p>{runs ? `${runs.length} durable runs` : `${syncJobs.length} recorded synchronisation jobs`}</p></div></div><div className="table-scroll"><table><thead><tr><th>Run</th><th>Execution</th><th>Status</th><th>Window / subjects</th><th>Started</th><th>Finished</th><th>Action</th></tr></thead><tbody>{runs ? runs.map((run) => <tr key={run.id}><td><strong>{run.source ?? 'Clinical One'}</strong><small>{run.id}</small></td><td>{humanize(run.execution ?? 'incremental')}</td><td><StatusBadge status={run.status ?? 'PENDING'} /></td><td>{run.windowStart ? `${formatDateTime(run.windowStart)} – ${formatDateTime(run.windowEnd)}` : `${run.processedSubjects ?? run.subjectsProcessed ?? 0} processed`}</td><td>{formatDateTime(run.startedAt)}</td><td>{run.finishedAt ? formatDateTime(run.finishedAt) : 'In progress'}</td><td>{canTrigger ? <div className="button-row">{run.status === 'FAILED' ? <button type="button" className="button button--secondary button--small" onClick={() => onRetry(run.id)} disabled={!runnable}><RefreshCw size={14} /> Retry</button> : null}{run.execution !== 'FULL' && ['SUCCESS', 'PARTIAL_SUCCESS', 'FAILED'].includes(run.status ?? '') ? <button type="button" className="button button--ghost button--small" onClick={() => onReprocess(run.id)} disabled={!runnable}><RotateCcw size={14} /> Reprocess</button> : null}</div> : '—'}</td></tr>) : syncJobs.map((job) => <tr key={job.id}><td><strong>{job.label}</strong><small>{job.id}</small></td><td>Incremental</td><td><StatusBadge status={job.status} /></td><td>{job.progressProcessed} of {job.progressTotal}</td><td>{job.startedAt ?? '—'}</td><td>{job.finishedAt ?? 'In progress'}</td><td>—</td></tr>)}</tbody></table></div></section>
   </div>;
 }
 
@@ -787,13 +820,15 @@ async function loadFilterProfilesFromApi() {
   return hydrated.map(configurationProfileFromApi);
 }
 
-function SubjectsPage({ subjects, seed, profiles, onRunConfiguredFilter, onOpenSubject, onExport }: {
+function SubjectsPage({ subjects, configuredResult, seed, profiles, canExport, onRunConfiguredFilter, onOpenSubject, onExport }: {
   subjects: Subject[];
+  configuredResult?: ConfiguredSubjectResult | null;
   seed: SubjectFilterSeed;
   profiles: FilterProfile[];
+  canExport: boolean;
   onRunConfiguredFilter: (criteria: SubjectFilterSeed) => void;
   onOpenSubject: (subject: Subject) => void;
-  onExport: () => void;
+  onExport: (subjects: Subject[]) => void;
 }) {
   const [query, setQuery] = useState(seed.query ?? '');
   const [site, setSite] = useState(seed.site ?? '');
@@ -812,16 +847,28 @@ function SubjectsPage({ subjects, seed, profiles, onRunConfiguredFilter, onOpenS
     () => configuredVersion?.filters.filter((filter) => filter.isEnabled).sort((left, right) => left.displayOrder - right.displayOrder) ?? [],
     [configuredVersion],
   );
+  const currentCriteria: SubjectFilterSeed = { query: query || undefined, site: site || undefined, status: status || undefined, due: due || undefined, domain: domain || undefined, nsc: nsc || undefined, newThisWeek: registrationWindow === 'NEW_THIS_WEEK' || undefined, profileKey: profileKey || undefined, configuredValues: Object.values(configuredValues).some(Boolean) ? configuredValues : undefined };
+  const criteriaKey = profileKey ? JSON.stringify(criteriaToApiFilters(currentCriteria)) : '';
+  const configuredQueryApplied = Boolean(
+    profileKey
+      && configuredResult?.profileKey === profileKey
+      && configuredResult.criteriaKey === criteriaKey,
+  );
+  const sourceSubjects = configuredQueryApplied ? configuredResult!.data : subjects;
 
-  const filtered = useMemo(() => subjects.filter((subject) => {
+  const filtered = useMemo(() => sourceSubjects.filter((subject) => {
     const standardMatch = subjectMatchesFilters(subject, { query, site, status, due, domain, nsc, newThisWeek: registrationWindow === 'NEW_THIS_WEEK' });
-    return standardMatch && configuredFilters.every((filter) => configuredFilterMatches(subject, filter, configuredValues));
+    return standardMatch;
   }).sort((left, right) => {
-    const a = left[sortBy];
-    const b = right[sortBy];
+    const a = sortBy === 'registrationDate'
+      ? Date.parse(left.registrationDateValue ?? left.registrationDate) || 0
+      : left[sortBy];
+    const b = sortBy === 'registrationDate'
+      ? Date.parse(right.registrationDateValue ?? right.registrationDate) || 0
+      : right[sortBy];
     const comparison = typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b), 'en-AU', { numeric: true });
     return ascending ? comparison : -comparison;
-  }), [ascending, configuredFilters, configuredValues, domain, due, nsc, query, registrationWindow, site, sortBy, status, subjects]);
+  }), [ascending, domain, due, nsc, query, registrationWindow, site, sortBy, sourceSubjects, status]);
 
   const sort = (field: SubjectSort) => {
     if (field === sortBy) setAscending((current) => !current);
@@ -830,10 +877,9 @@ function SubjectsPage({ subjects, seed, profiles, onRunConfiguredFilter, onOpenS
   const clear = () => { setQuery(''); setSite(''); setStatus(''); setDue(''); setDomain(''); setNsc(''); setRegistrationWindow(''); setConfiguredValues({}); };
   const activeFilters = Boolean(query || site || status || due || domain || nsc || registrationWindow || Object.values(configuredValues).some(Boolean));
   const selectProfile = (nextKey: string) => { clear(); setProfileKey(nextKey); };
-  const currentCriteria: SubjectFilterSeed = { query: query || undefined, site: site || undefined, status: status || undefined, due: due || undefined, domain: domain || undefined, nsc: nsc || undefined, newThisWeek: registrationWindow === 'NEW_THIS_WEEK' || undefined, profileKey: profileKey || undefined, configuredValues: Object.values(configuredValues).some(Boolean) ? configuredValues : undefined };
   return (
     <div className="page page--wide">
-      <PageHeader eyebrow="Central review monitoring" title="Subjects" description="Use the clinical monitoring matrix to find exactly which tracker domain needs action." actions={<button type="button" className="button button--secondary" onClick={onExport}><Download size={17} /> Export current results</button>} />
+      <PageHeader eyebrow="Central review monitoring" title="Subjects" description="Use the clinical monitoring matrix to find exactly which tracker domain needs action." actions={canExport ? <button type="button" className="button button--secondary" onClick={() => onExport(filtered)}><Download size={17} /> Export current results</button> : undefined} />
       <section className="profile-selector" aria-label="Subject filter source">
         <ListFilter size={19} aria-hidden="true" />
         <label>Filter source<select value={profileKey} onChange={(event) => selectProfile(event.target.value)}><option value="">Standard subject search</option>{profiles.map((profile) => { const active = activeFilterVersion(profile); return <option key={profile.key} value={profile.key} disabled={!active}>{profile.name}{active ? ` · active v${active.versionNumber}` : ' · no active version'}</option>; })}</select></label>
@@ -852,7 +898,7 @@ function SubjectsPage({ subjects, seed, profiles, onRunConfiguredFilter, onOpenS
       {profileKey && configuredVersion ? <ConfiguredSubjectFilterPanel filters={configuredFilters} values={configuredValues} onChange={(key, value) => setConfiguredValues((current) => ({ ...current, [key]: value }))} onClear={clear} onRun={() => onRunConfiguredFilter(currentCriteria)} hasValues={activeFilters} /> : null}
       {profileKey && !configuredVersion ? <div className="inline-alert inline-alert--warning"><AlertTriangle size={18} /><div><strong>No active filter version</strong><p>Return to Filters, validate a draft and activate it before using this profile.</p></div></div> : null}
       <section className="table-card" aria-labelledby="subject-matrix-title">
-        <div className="table-card__header"><div><h2 id="subject-matrix-title">Clinical monitoring matrix</h2><p>{filtered.length} subjects · status columns correspond to the central-review tracker domains</p></div><div className="matrix-legend"><StatusBadge status="COMPLETE" compact /><StatusBadge status="PENDING" compact /><StatusBadge status="MISSING" compact /><StatusBadge status="OVERDUE" compact /></div></div>
+        <div className="table-card__header"><div><h2 id="subject-matrix-title">Clinical monitoring matrix</h2><p>{filtered.length} subjects{profileKey && !configuredQueryApplied ? ' · run the configured query to apply the selected values' : ' · status columns correspond to the central-review tracker domains'}</p></div><div className="matrix-legend"><StatusBadge status="COMPLETE" compact /><StatusBadge status="PENDING" compact /><StatusBadge status="MISSING" compact /><StatusBadge status="OVERDUE" compact /></div></div>
         <div className="table-scroll"><table className="monitoring-matrix"><thead><tr><SortableHeader label="Subject" field="subjectNumber" active={sortBy} ascending={ascending} onSort={sort} /><SortableHeader label="Site" field="siteCode" active={sortBy} ascending={ascending} onSort={sort} /><SortableHeader label="Registered" field="registrationDate" active={sortBy} ascending={ascending} onSort={sort} /><th>NSC</th>{clinicalDomainDefinitions.map((item) => <th key={item.key}>{item.shortLabel}</th>)}<SortableHeader label="Review due" field="daysToDue" active={sortBy} ascending={ascending} onSort={sort} /><SortableHeader label="Overall" field="overallStatus" active={sortBy} ascending={ascending} onSort={sort} /><th>Last sync</th></tr></thead><tbody>
           {filtered.map((subject) => <tr key={subject.id}><td className="matrix-subject"><button type="button" className="table-primary-link table-button" onClick={() => onOpenSubject(subject)}>{subject.subjectNumber}</button><small>{subject.clinicalOneId}</small></td><td>{subject.siteCode}</td><td>{subject.registrationDate}</td><td>{subject.nsc ?? <span className="missing-value">Unassigned</span>}</td>{clinicalDomainDefinitions.map((item) => <td key={item.key}><DomainStatusCell label={item.label} status={subject.domainStatus[item.key]} /></td>)}<td>{subject.centralReviewDueDate}<small className={subject.daysToDue < 0 && subject.overallStatus !== 'COMPLETE' ? 'text-error' : ''}>{dueCaption(subject)}</small></td><td><StatusBadge status={subject.overallStatus} compact /></td><td>{subject.lastSyncedAt}<small>{subject.nextAction}</small></td></tr>)}
           {filtered.length === 0 ? <tr><td colSpan={15}><div className="state-panel state-panel--empty"><Search size={24} /><div><strong>No subjects match these filters</strong><p>Clear or change filters to see monitoring records.</p></div><button type="button" className="button button--secondary" onClick={clear}>Clear filters</button></div></td></tr> : null}
@@ -885,39 +931,6 @@ function ConfiguredSubjectFilterControl({ filter, values, onChange }: { filter: 
   return <label className="configured-filter">{filter.label}{description}<input type={inputType} value={raw} onChange={(event) => onChange(filter.key, event.target.value)} placeholder={filter.operator === 'IN' ? 'Comma-separated values' : undefined} /></label>;
 }
 
-function configuredFilterMatches(subject: Subject, filter: FilterDefinition, values: Record<string, string>) {
-  if (filter.operator === 'BETWEEN') {
-    const from = values[`${filter.key}_from`];
-    const to = values[`${filter.key}_to`];
-    if (!from || !to) return true;
-    const current = comparableFilterValue(subjectFilterValue(subject, filter.fieldKey), filter.valueType);
-    return current >= comparableFilterValue(from, filter.valueType) && current <= comparableFilterValue(to, filter.valueType);
-  }
-  const raw = values[filter.key]?.trim();
-  if (!raw) return true;
-  const source = subjectFilterValue(subject, filter.fieldKey);
-  if (filter.operator === 'IN') return raw.split(',').map((value) => value.trim().toLowerCase()).includes(source.toLowerCase());
-  if (filter.operator === 'CONTAINS') return source.toLowerCase().includes(raw.toLowerCase());
-  if (filter.operator === 'EQUALS') return source.toLowerCase() === raw.toLowerCase();
-  const current = comparableFilterValue(source, filter.valueType);
-  const target = comparableFilterValue(raw, filter.valueType);
-  if (filter.operator === 'GTE') return current >= target;
-  if (filter.operator === 'LTE') return current <= target;
-  return true;
-}
-
-function comparableFilterValue(value: string, type: FilterValueType) {
-  if (type === 'DATE') return Date.parse(value) || 0;
-  if (type === 'NUMBER') return Number(value) || 0;
-  return value.toLowerCase();
-}
-
-function subjectFilterValue(subject: Subject, fieldKey: string) {
-  const trafficLight = subject.overallStatus === 'COMPLETE' ? 'GREEN' : subject.overallStatus === 'PENDING' ? 'AMBER' : subject.overallStatus === 'NOT_APPLICABLE' ? 'GREY' : 'RED';
-  const values: Record<string, string> = { subject_number: subject.subjectNumber, site: subject.siteCode, overall_status: subject.overallStatus, traffic_light: trafficLight, registration_date: subject.registrationDate, nsc: subject.nsc ?? '', confirmed_cohort: subject.cohort, central_review_due_date: subject.centralReviewDueDate, is_hidden: 'false' };
-  return values[fieldKey] ?? '';
-}
-
 function SortableHeader({ label, field, active, ascending, onSort }: { label: string; field: SubjectSort; active: SubjectSort; ascending: boolean; onSort: (field: SubjectSort) => void }) {
   return <th><button type="button" className="sort-button" onClick={() => onSort(field)}>{label}{active === field ? ascending ? <ArrowUp size={14} /> : <ArrowDown size={14} /> : null}</button></th>;
 }
@@ -932,7 +945,7 @@ function DefinitionList({ items }: { items: Array<{ label: string; value: ReactN
 }
 
 function SubjectDetailPage({ subject, fields: providedFields, reports, audit, tab, canEditNsc, canRebuildReports, onTab, onBack, onAssignNsc, onRebuildReports }: { subject: Subject; fields?: ClinicalField[]; reports?: ApiReportList | null; audit?: ApiAuditEntry[]; tab: SubjectTab; canEditNsc: boolean; canRebuildReports: boolean; onTab: (tab: SubjectTab) => void; onBack: () => void; onAssignNsc: () => void; onRebuildReports: () => void }) {
-  const fields = providedFields?.length ? providedFields : clinicalMonitoringFields(subject);
+  const fields = providedFields ?? [];
   const fieldMap = new Map(fields.map((field) => [field.key, field]));
   const issues = fields.filter((field) => ['MISSING', 'OVERDUE', 'PENDING'].includes(field.status));
   return (
@@ -972,7 +985,7 @@ function SubjectDetailPage({ subject, fields: providedFields, reports, audit, ta
             </nav>
           </aside>
           <div className="clinical-sections">
-            {clinicalSections.map((section) => <ClinicalSection key={section.key} section={section} fields={section.fieldKeys.map((key) => fieldMap.get(key)).filter((field): field is ClinicalField => Boolean(field))} canEditNsc={canEditNsc} onAssignNsc={onAssignNsc} />)}
+            {providedFields ? clinicalSections.map((section) => <ClinicalSection key={section.key} section={section} fields={section.fieldKeys.map((key) => fieldMap.get(key)).filter((field): field is ClinicalField => Boolean(field))} canEditNsc={canEditNsc} onAssignNsc={onAssignNsc} />) : <div className="state-panel state-panel--empty"><FileWarning size={23} /><div><strong>Monitoring details unavailable</strong><p>The backend did not return this subject’s current field projection.</p></div></div>}
           </div>
         </div> : null}
         {tab === 'reports' ? <Stage2ReportsPanel reports={reports} canRebuild={canRebuildReports} onRebuild={onRebuildReports} /> : null}
@@ -1008,7 +1021,7 @@ function Stage2ReportsPanel({ reports, canRebuild, onRebuild }: { reports?: ApiR
   const data = reports?.data ?? [];
   return <div className="stack">
     <div className="inline-alert"><LockKeyhole size={18} /><div><strong>Clinical report fields are read-only</strong><p>Stage 2 is projected from retained Clinical One events. ZERO2 does not create, edit, override or delete report values.</p></div></div>
-    <section className="table-card"><div className="table-card__header"><div><h2>Tracked clinical reports</h2><p>{reports ? reports.emptyState === 'NOT_APPLICABLE' ? 'No report tracking applies to this subject.' : `${reports.subjectReportCount ?? data.length} report instances` : 'Demo report projection is not loaded.'}</p></div>{canRebuild ? <button type="button" className="button button--secondary" onClick={onRebuild}><RefreshCw size={16} /> Rebuild projection</button> : null}</div>
+    <section className="table-card"><div className="table-card__header"><div><h2>Tracked clinical reports</h2><p>{reports ? reports.emptyState === 'NOT_APPLICABLE' ? 'No report tracking applies to this subject.' : `${reports.subjectReportCount ?? data.length} report instances` : 'The report projection is unavailable.'}</p></div>{canRebuild ? <button type="button" className="button button--secondary" onClick={onRebuild}><RefreshCw size={16} /> Rebuild projection</button> : null}</div>
       <div className="table-scroll"><table><thead><tr><th>Report type</th><th>Issue date</th><th>Sent to site</th><th>Follow-up</th><th>Status</th><th>Revision</th></tr></thead><tbody>
         {data.map((report) => <tr key={report.id}><td><strong>{report.reportType || 'Clinical report'}</strong><small>{report.id}</small></td><td>{report.issueDate ? formatDateTime(report.issueDate) : '—'}</td><td>{report.sentToSiteDate ? formatDateTime(report.sentToSiteDate) : '—'}</td><td>{report.pendingFollowUp ? <span className="text-error">Pending</span> : 'No'}</td><td><StatusBadge status={report.overallStatus || 'PENDING'} compact /></td><td>{report.revision ?? 1}</td></tr>)}
         {!data.length ? <tr><td colSpan={6}><div className="state-panel state-panel--empty"><FileJson size={23} /><div><strong>No Stage 2 reports</strong><p>{reports?.emptyState === 'NOT_APPLICABLE' ? 'Report tracking is not applicable to this subject.' : 'No report instances are available in the current projection.'}</p></div></div></td></tr> : null}
@@ -1018,8 +1031,8 @@ function Stage2ReportsPanel({ reports, canRebuild, onRebuild }: { reports?: ApiR
 }
 
 function SubjectAudit({ subject, entries }: { subject: Subject; entries?: ApiAuditEntry[] }) {
-  if (entries) return <section className="table-card"><div className="table-card__header"><div><h2>Subject audit history</h2><p>{entries.length} retained, redacted lifecycle entries.</p></div></div><div className="audit-list">{entries.map((entry) => <article key={entry.id} className="audit-entry"><div className="audit-entry__summary"><div><strong>{humanize(entry.action ?? 'subject activity')}</strong><span>{entry.actorEmail || entry.actorUserId || 'System'} · {formatDateTime(entry.createdAt)}</span></div><p>{entry.reason || `${entry.entityType || 'Subject'} ${entry.entityId || subject.subjectNumber}`}</p></div></article>)}</div></section>;
-  return <section className="table-card"><div className="table-card__header"><div><h2>Subject audit history</h2><p>Clinical One refreshes, status calculations and the dashboard-owned NSC value.</p></div></div><div className="audit-list">{auditEvents.slice(0, 4).map((entry, index) => <article key={entry.id} className="audit-entry"><div className="audit-entry__summary"><div><strong>{index === 1 ? 'NSC assignment reviewed' : entry.action}</strong><span>{entry.actor} · {entry.createdAt}</span></div><p>{index === 1 ? `Current assignment: ${subject.nsc ?? 'Not assigned'}` : entry.detail}</p></div></article>)}</div></section>;
+  if (entries) return <section className="table-card"><div className="table-card__header"><div><h2>Subject audit history</h2><p>{entries.length} retained, redacted lifecycle entries.</p></div></div>{entries.length ? <div className="audit-list">{entries.map((entry) => <article key={entry.id} className="audit-entry"><div className="audit-entry__summary"><div><strong>{humanize(entry.action ?? 'subject activity')}</strong><span>{entry.actorEmail || entry.actorUserId || 'System'} · {formatDateTime(entry.createdAt)}</span></div><p>{entry.reason || `${entry.entityType || 'Subject'} ${entry.entityId || subject.subjectNumber}`}</p></div></article>)}</div> : <div className="state-panel state-panel--empty"><ClipboardList size={23} /><div><strong>No subject audit entries</strong><p>No retained audit activity is available for this subject.</p></div></div>}</section>;
+  return <section className="table-card"><div className="table-card__header"><div><h2>Subject audit history</h2><p>Clinical One refreshes, status calculations and the dashboard-owned NSC value.</p></div></div><div className="state-panel state-panel--empty"><FileWarning size={23} /><div><strong>Audit history unavailable</strong><p>The audit endpoint did not return data for this subject.</p></div></div></section>;
 }
 
 function ImportsPage({ batches, onQueue, onOpenJobs, onRefresh }: { batches: ImportBatch[]; onQueue: (file: File) => void; onOpenJobs: () => void; onRefresh: () => void }) {
@@ -1073,19 +1086,22 @@ function JobsPage({ jobs, canRecalculate, onOpenJob, onRetry, onRecalculate, onR
   </div>;
 }
 
-function ConfigurationPage({ status, canManageSchedule, onSaveSchedule }: { status?: ApiC1Status | null; canManageSchedule: boolean; onSaveSchedule: (enabled: boolean, intervalMinutes: number) => void }) {
+function ConfigurationPage({ status, contract, canManageSchedule, onSaveSchedule }: { status?: ApiC1Status | null; contract?: ApiStage1Contract | null; canManageSchedule: boolean; onSaveSchedule: (enabled: boolean, intervalMinutes: number) => void }) {
   const schedule = status?.configuration?.schedule ?? status?.schedule;
   const [interval, setInterval] = useState(String(schedule?.intervalMinutes ?? 60));
+  const runnable = syncIsRunnable(status);
+  const contractStatus = contract?.approvalStatus ?? 'UNAVAILABLE';
+  const c1FieldCount = (contract?.fields ?? []).filter((field) => field.sourceType !== 'MANUAL' && field.key !== 'central_review_due_date').length;
   return <div className="page">
-    <PageHeader eyebrow="Monitoring rules" title="Configuration" description="Review the approved data ownership, privacy, due-date and synchronisation rules used by the dashboard." />
+    <PageHeader eyebrow="Monitoring rules" title="Configuration" description={`Review the ${humanize(contractStatus).toLowerCase()} data ownership, privacy, due-date and synchronisation rules reported by the backend.`} />
     <div className="configuration-clinical-grid">
-      <Card className="configuration-rule-card"><div className="rule-icon rule-icon--blue"><Database size={20} /></div><h2>Clinical One ownership</h2><p>Clinical One remains the source of truth. The dashboard receives mapped values in one direction.</p><ul><li>30 Clinical One or Clinical One-derived monitoring outcomes</li><li>Comments and review status are read-only</li><li>Verification state is shown instead of deprecated CRF flags</li></ul></Card>
+      <Card className="configuration-rule-card"><div className="rule-icon rule-icon--blue"><Database size={20} /></div><h2>Clinical One ownership</h2><p>Clinical One remains the source of truth. The dashboard receives mapped values in one direction.</p><ul><li>{c1FieldCount} Clinical One or Clinical One-derived monitoring outcomes</li><li>Comments and review status are read-only</li><li>Contract status: {humanize(contractStatus)}</li></ul></Card>
       <Card className="configuration-rule-card"><div className="rule-icon rule-icon--green"><Pencil size={20} /></div><h2>Dashboard-owned value</h2><p>NSC assignment is the only clinical monitoring value users can change in ZERO2.</p><ul><li>Role-controlled editing</li><li>Every change is audited</li><li>No field override workflow</li></ul></Card>
       <Card className="configuration-rule-card"><div className="rule-icon rule-icon--amber"><CalendarClock size={20} /></div><h2>Central review due date</h2><p>Calculated from the Clinical One registration timestamp.</p><div className="formula-box"><span>Registration date</span><b>+</b><span>14 calendar days</span><b>=</b><strong>Review due</strong></div><small>No manual override is available.</small></Card>
       <Card className="configuration-rule-card"><div className="rule-icon rule-icon--grey"><EyeOff size={20} /></div><h2>Blinded information</h2><p>Care-team and patient-location monitoring is reduced to presence checks.</p><ul><li>State or country value hidden</li><li>Postcode value hidden</li><li>Oncologist contact value hidden</li></ul></Card>
     </div>
     <div className="configuration-lower-grid">
-      <Card><div className="card-heading"><div><h2>Synchronisation schedule</h2><p>Automatic Clinical One refresh with manual refresh available to authorised roles.</p></div><StatusBadge status={!syncIsRunnable(status) ? 'Blocked' : schedule?.enabled === false ? 'Disabled' : 'Operational'} /></div><div className="form-grid"><label>Refresh interval<select value={interval} onChange={(event) => setInterval(event.target.value)} disabled={!canManageSchedule}><option value="60">Every hour</option><option value="30">Every 30 minutes</option><option value="10">Every 10 minutes</option></select></label><label>Timezone<input value="Australia/Melbourne" disabled /></label></div><div className="card-actions">{canManageSchedule ? <><button type="button" className="button button--primary" onClick={() => onSaveSchedule(true, Number(interval))}><CheckCircle2 size={16} /> Save and enable</button><button type="button" className="button button--ghost" onClick={() => onSaveSchedule(false, Number(interval))}>Disable schedule</button></> : <span className="label-hint">Schedule management requires the sync:manage permission.</span>}</div></Card>
+      <Card><div className="card-heading"><div><h2>Synchronisation schedule</h2><p>Automatic Clinical One refresh with manual refresh available to authorised roles.</p></div><StatusBadge status={!runnable ? 'Blocked' : schedule?.enabled === false ? 'Disabled' : 'Operational'} /></div><div className="form-grid"><label>Refresh interval<select value={interval} onChange={(event) => setInterval(event.target.value)} disabled={!canManageSchedule || !runnable}><option value="60">Every hour</option><option value="30">Every 30 minutes</option><option value="10">Every 10 minutes</option></select></label><label>Timezone<input value="Australia/Melbourne" disabled /></label></div><div className="card-actions">{canManageSchedule ? <><button type="button" className="button button--primary" onClick={() => onSaveSchedule(true, Number(interval))} disabled={!runnable}><CheckCircle2 size={16} /> Save and enable</button><button type="button" className="button button--ghost" onClick={() => onSaveSchedule(false, Number(interval))}>Disable schedule</button></> : <span className="label-hint">Schedule management requires the sync:manage permission.</span>}</div></Card>
       <Card><div className="card-heading"><div><h2>Monitoring status meanings</h2><p>Consistent outcomes used across the dashboard and tracker export.</p></div></div><div className="status-rule-list"><div><StatusBadge status="COMPLETE" /><span>Required data and monitoring outcome are complete.</span></div><div><StatusBadge status="PENDING" /><span>Work has started but is not ready for central review.</span></div><div><StatusBadge status="MISSING" /><span>A required source value or verification outcome is absent.</span></div><div><StatusBadge status="OVERDUE" /><span>The calculated review due date has passed with outstanding work.</span></div><div><StatusBadge status="NOT_APPLICABLE" /><span>The conditional requirement does not apply.</span></div></div></Card>
     </div>
   </div>;
@@ -1094,7 +1110,7 @@ function ConfigurationPage({ status, canManageSchedule, onSaveSchedule }: { stat
 function AuditPage({ entries, onRefresh }: { entries?: ApiAuditEntry[]; onRefresh: () => void }) {
   const [query, setQuery] = useState('');
   const [activityType, setActivityType] = useState('');
-  const items = entries?.map((entry) => ({ id: entry.id, action: humanize(entry.action ?? 'activity'), actor: entry.actorEmail || entry.actorUserId || 'System', entity: entry.entityId || entry.entityType || 'ZERO2', createdAt: formatDateTime(entry.createdAt), detail: entry.reason || (entry.sensitiveDetails?.available ? 'Sensitive snapshots retained and redacted in this list.' : 'Protected audit event.'), type: (entry.action ?? '').includes('SYNC') ? 'sync' : entry.actorUserId ? 'user' : 'system' })) ?? auditEvents.map((entry) => ({ ...entry, type: entry.actor === 'Clinical One sync' ? 'sync' : entry.actor === 'System' ? 'system' : 'user' }));
+  const items = entries?.map((entry) => ({ id: entry.id, action: humanize(entry.action ?? 'activity'), actor: entry.actorEmail || entry.actorUserId || 'System', entity: entry.entityId || entry.entityType || 'ZERO2', createdAt: formatDateTime(entry.createdAt), detail: entry.reason || (entry.sensitiveDetails?.available ? 'Sensitive snapshots retained and redacted in this list.' : 'Protected audit event.'), type: (entry.action ?? '').includes('SYNC') ? 'sync' : entry.actorUserId ? 'user' : 'system' })) ?? [];
   const filtered = items.filter((event) => {
     return `${event.action} ${event.actor} ${event.entity}`.toLowerCase().includes(query.toLowerCase()) && (!activityType || activityType === event.type);
   });
@@ -1112,10 +1128,12 @@ function AuditPage({ entries, onRefresh }: { entries?: ApiAuditEntry[]; onRefres
   return <div className="page"><PageHeader eyebrow="Governance" title="Audit" description="Review NSC changes, Clinical One refreshes and calculated status changes." actions={<div className="button-row"><button type="button" className="button button--secondary" onClick={exportVisible}><Download size={17} /> Export visible CSV</button><button type="button" className="button button--secondary" onClick={onRefresh}><RefreshCw size={17} /> Refresh audit</button></div>} /><section className="filter-panel filter-panel--compact"><label className="search-field">Search activity<div><Search size={18} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Action, user or subject" /></div></label><label>Activity type<select value={activityType} onChange={(event) => setActivityType(event.target.value)}><option value="">All activity</option><option value="user">User action</option><option value="sync">Clinical One sync</option><option value="system">System event</option></select></label></section><div className="inline-alert"><ShieldCheck size={18} /><div><strong>Audit snapshots are redacted by default</strong><p>Sensitive before/after details require a deliberate, separately authorised reveal and are never loaded into this list.</p></div></div><section className="table-card"><div className="table-card__header"><div><h2>Recent activity</h2><p>{filtered.length} audit entries</p></div></div><div className="audit-list">{filtered.map((entry) => <article key={entry.id} className="audit-entry"><div className="audit-entry__summary"><div><strong>{entry.action}</strong><span>{entry.actor} · {entry.createdAt}</span></div><p>{entry.entity} · {entry.detail}</p></div></article>)}</div></section></div>;
 }
 
-function SystemPage({ health, c1Status, auditEntries, onRefresh }: { health?: ApiHealth | null; c1Status?: ApiC1Status | null; auditEntries?: ApiAuditEntry[]; onRefresh: () => void }) {
+function SystemPage({ health, c1Status, contract, auditEntries, onRefresh }: { health?: ApiHealth | null; c1Status?: ApiC1Status | null; contract?: ApiStage1Contract | null; auditEntries?: ApiAuditEntry[]; onRefresh: () => void }) {
   const healthOperational = !health || ['operational', 'ok', 'healthy'].includes(health.status.toLowerCase());
   const c1Runnable = syncIsRunnable(c1Status);
   const mappingVersion = c1Status?.configuration?.mappingVersion ?? c1Status?.selectedMappingVersion;
+  const mappingStatus = c1Status?.readiness?.mappingStatus ?? 'UNAVAILABLE';
+  const contractStatus = contract?.approvalStatus ?? 'UNAVAILABLE';
   const latestSync = c1Status?.latestSuccessfulRun?.finishedAt;
   const latestAudit = auditEntries?.[0]?.createdAt;
   const checks = health ? [
@@ -1124,12 +1142,13 @@ function SystemPage({ health, c1Status, auditEntries, onRefresh }: { health?: Ap
     { name: 'Upload storage', detail: `Persisted storage is ${health.storage ?? 'unknown'}`, status: health.storage === 'writable' ? 'Operational' : 'Degraded', checked: 'Just now' },
     { name: 'Background processing', detail: `${health.activeWorkers ?? 0} active worker${health.activeWorkers === 1 ? '' : 's'}`, status: health.worker === 'reachable' ? 'Operational' : 'Degraded', checked: 'Just now' },
     ...(c1Status ? [
-      { name: 'Clinical One connection', detail: c1Runnable ? 'Configuration is ready for approved requests' : 'Configuration has active blockers', status: c1Runnable ? 'Operational' : 'Degraded', checked: 'Just now' },
+      { name: 'Clinical One connection', detail: c1Runnable ? 'Configuration is ready to run' : 'Configuration has active blockers', status: c1Runnable ? 'Operational' : 'Degraded', checked: 'Just now' },
       { name: 'Data freshness', detail: latestSync ? `Latest successful sync ${formatDateTime(latestSync)}` : 'No successful run has been recorded', status: latestSync ? 'Operational' : 'Degraded', checked: 'Just now' },
-      { name: 'Mapping contract', detail: mappingVersion ? `Mapping ${mappingVersion} selected` : 'No mapping version selected', status: mappingVersion ? 'Operational' : 'Degraded', checked: 'Just now' },
+      { name: 'Clinical One mapping', detail: mappingVersion ? `${mappingVersion} · ${humanize(mappingStatus)}` : 'No mapping version selected', status: mappingStatus === 'PUBLISHED' ? 'Operational' : 'Degraded', checked: 'Just now' },
     ] : []),
+    { name: 'Stage 1 contract', detail: contract ? `${contract.ruleVersion} · ${humanize(contractStatus)}` : 'Stage 1 contract unavailable', status: contractStatus === 'APPROVED' ? 'Operational' : 'Degraded', checked: 'Just now' },
     ...(auditEntries ? [{ name: 'Audit recording', detail: latestAudit ? `Latest event ${formatDateTime(latestAudit)}` : 'No audit events loaded', status: latestAudit ? 'Operational' : 'Degraded', checked: 'Just now' }] : []),
-  ] : systemChecks;
+  ] : [{ name: 'Application API', detail: 'System health has not been loaded', status: 'Degraded', checked: 'Not available' }];
   const operational = checks.every((check) => check.status === 'Operational');
   return <div className="page"><PageHeader eyebrow="Service status" title="System health" description="View application, Clinical One, mapping, audit and processing availability." actions={<button type="button" className="button button--secondary" onClick={onRefresh}><RefreshCw size={17} /> Refresh status</button>} /><Card className="health-overview"><div><span className="eyebrow">Overall status</span><h2>{operational ? 'All monitored services operational' : 'One or more services need attention'}</h2><p>Last checked {new Date().toLocaleString('en-AU')}</p></div><StatusBadge status={operational ? 'Operational' : 'Degraded'} /></Card><section className="health-grid">{checks.map((check) => <Card key={check.name} className="health-card"><div><Activity size={20} /><span><strong>{check.name}</strong><small>{check.detail}</small></span></div><StatusBadge status={check.status} /><small>Checked {check.checked}</small></Card>)}</section></div>;
 }
@@ -1166,22 +1185,25 @@ function NscModal({ subject, onClose, onSave }: { subject: Subject; onClose: () 
 
 export default function App() {
   const [signedIn, setSignedIn] = useState(false);
-  const [demoMode, setDemoMode] = useState(false);
-  const [user, setUser] = useState<ApiUser>(demoUser);
+  const [sessionChecked, setSessionChecked] = useState(() => !getAccessToken());
+  const sessionRestore = useRef<Promise<void> | null>(null);
+  const [user, setUser] = useState<ApiUser>({ id: '', email: '', role: 'VIEWER', permissions: [] });
   const [busy, setBusy] = useState(false);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const [view, setView] = useState<View>('dashboard');
   const [subjectParent, setSubjectParent] = useState<'subjects' | 'clinical'>('subjects');
-  const [subjects, setSubjects] = useState<Subject[]>(initialSubjects);
-  const [selectedId, setSelectedId] = useState(initialSubjects[0].id);
+  const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [configuredSubjectResult, setConfiguredSubjectResult] = useState<ConfiguredSubjectResult | null>(null);
+  const [selectedId, setSelectedId] = useState('');
   const [subjectTab, setSubjectTab] = useState<SubjectTab>('monitoring');
   const [filterSeed, setFilterSeed] = useState<SubjectFilterSeed>({});
-  const [filterProfiles, setFilterProfiles] = useState<FilterProfile[]>(() => cloneFilterProfiles(initialFilterProfiles));
+  const [filterProfiles, setFilterProfiles] = useState<FilterProfile[]>([]);
   const [nscOpen, setNscOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
-  const [batches, setBatches] = useState<ImportBatch[]>(() => importBatches.map((batch) => ({ ...batch })));
-  const [jobs, setJobs] = useState<BackgroundJob[]>(() => backgroundJobs.map((job) => ({ ...job, attempts: job.attempts.map((attempt) => ({ ...attempt })) })));
+  const [batches, setBatches] = useState<ImportBatch[]>([]);
+  const [jobs, setJobs] = useState<BackgroundJob[]>([]);
   const [dashboardSummary, setDashboardSummary] = useState<ApiDashboardSummary | null>(null);
+  const [stage1Contract, setStage1Contract] = useState<ApiStage1Contract | null>(null);
   const [subjectDetails, setSubjectDetails] = useState<Record<string, ApiSubjectDetail>>({});
   const [subjectReports, setSubjectReports] = useState<Record<string, ApiReportList>>({});
   const [subjectAudits, setSubjectAudits] = useState<Record<string, ApiAuditEntry[]>>({});
@@ -1189,14 +1211,38 @@ export default function App() {
   const [health, setHealth] = useState<ApiHealth | null>(null);
   const [c1Status, setC1Status] = useState<ApiC1Status | null>(null);
   const [c1Runs, setC1Runs] = useState<ApiC1Run[] | undefined>(undefined);
-  const selectedSubject = subjects.find((subject) => subject.id === selectedId) ?? subjects[0] ?? initialSubjects[0];
+  const selectedSubject = configuredSubjectResult?.data.find((subject) => subject.id === selectedId)
+    ?? subjects.find((subject) => subject.id === selectedId)
+    ?? subjects[0];
   const notify = (message: string) => { setToast(message); window.setTimeout(() => setToast(null), 3200); };
-  const hasPermission = (permission: ApiUser['permissions'][number]) => demoMode || user.permissions.includes(permission);
+  const hasPermission = (permission: ApiUser['permissions'][number]) => user.permissions.includes(permission);
+  const clearWorkspaceState = () => {
+    setSubjects([]);
+    setConfiguredSubjectResult(null);
+    setSelectedId('');
+    setSubjectDetails({});
+    setSubjectReports({});
+    setSubjectAudits({});
+    setFilterProfiles([]);
+    setBatches([]);
+    setJobs([]);
+    setDashboardSummary(null);
+    setStage1Contract(null);
+    setAuditEntries(undefined);
+    setHealth(null);
+    setC1Status(null);
+    setC1Runs(undefined);
+  };
+  const endSession = () => {
+    setAccessToken(null);
+    setSignedIn(false);
+    setUser({ id: '', email: '', role: 'VIEWER', permissions: [] });
+    clearWorkspaceState();
+    setView('dashboard');
+  };
   const reportError = (failure: unknown) => {
     if (failure instanceof ApiError && failure.status === 401) {
-      setAccessToken(null);
-      setDemoMode(false);
-      setSignedIn(false);
+      endSession();
     }
     const message = failure instanceof ApiError
       ? `${failure.message}${failure.requestId ? ` Support reference: ${failure.requestId}.` : ''}`
@@ -1217,7 +1263,7 @@ export default function App() {
     setSubjectTab('monitoring');
     setView('subject');
     window.scrollTo({ top: 0, behavior: 'smooth' });
-    if (!demoMode) void runAction(async () => {
+    void runAction(async () => {
       const detail = await api.subject(subject.id);
       setSubjectDetails((current) => ({ ...current, [subject.id]: detail }));
       const optional = await Promise.allSettled([
@@ -1237,10 +1283,12 @@ export default function App() {
     });
   };
   const loadLiveData = async (activeUser: ApiUser) => {
-    const [summary, subjectList, systemHealth] = await Promise.all([api.dashboard(), api.subjects({ page: 1, pageSize: 100, sort: 'centralReviewDueDate:asc' }), api.health()]);
+    clearWorkspaceState();
+    const [summary, subjectList, systemHealth, contract] = await Promise.all([api.dashboard(), api.allSubjects({ sort: 'centralReviewDueDate:asc' }), api.health(), api.stage1Contract()]);
     setDashboardSummary(summary);
     setSubjects(subjectList.data.map(subjectFromApi));
     setHealth(systemHealth);
+    setStage1Contract(contract);
     if (subjectList.data.length) setSelectedId(subjectList.data[0].id);
 
     const permissions = new Set(activeUser.permissions);
@@ -1257,13 +1305,13 @@ export default function App() {
     }
     const results = await Promise.allSettled(optionalTasks);
     const rejected = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
+    if (rejected?.reason instanceof ApiError && rejected.reason.status === 401) throw rejected.reason;
     if (rejected) reportError(rejected.reason);
   };
   const handleLiveSignIn = async (email: string, password: string) => {
     const result = await api.login(email, password);
     setAccessToken(result.accessToken);
     setUser(result.user);
-    setDemoMode(false);
     try {
       await loadLiveData(result.user);
       setSignedIn(true);
@@ -1272,9 +1320,31 @@ export default function App() {
       throw failure;
     }
   };
-  const refreshLiveWorkspace = () => demoMode ? notify('Demo data refreshed.') : void runAction(async () => { await loadLiveData(user); notify('Workspace refreshed from the backend.'); });
+  useEffect(() => {
+    if (sessionChecked) return;
+    if (!getAccessToken()) {
+      setSessionChecked(true);
+      return;
+    }
+    if (!sessionRestore.current) {
+      setBusy(true);
+      sessionRestore.current = (async () => {
+        try {
+          const identity = await api.me();
+          setUser(identity.user);
+          await loadLiveData(identity.user);
+          setSignedIn(true);
+        } catch {
+          endSession();
+        } finally {
+          setBusy(false);
+          setSessionChecked(true);
+        }
+      })();
+    }
+  }, [sessionChecked]);
+  const refreshLiveWorkspace = () => void runAction(async () => { await loadLiveData(user); notify('Workspace refreshed from the backend.'); });
   const refreshImports = () => {
-    if (demoMode) { notify('Demo import history refreshed.'); return; }
     void runAction(async () => {
       const [items, response] = await Promise.all([api.importBatches(), api.jobs()]);
       setBatches(items.map(importBatchFromApi));
@@ -1283,11 +1353,9 @@ export default function App() {
     });
   };
   const refreshJobs = () => {
-    if (demoMode) { notify('Demo background jobs refreshed.'); return; }
     void runAction(async () => { const response = await api.jobs(); setJobs((Array.isArray(response) ? response : response.data).map(jobFromApi)); notify('Background jobs refreshed.'); });
   };
   const openJobDetails = (id: string) => {
-    if (demoMode) return;
     void runAction(async () => { const detail = jobFromApi(await api.job(id)); setJobs((current) => current.map((job) => job.id === id ? detail : job)); });
   };
   const upsertImportBatch = (next: ImportBatch) => setBatches((current) => [next, ...current.filter((item) => item.id !== next.id)]);
@@ -1305,10 +1373,13 @@ export default function App() {
           if (mapped.status === 'SUCCESS' || mapped.status === 'PARTIAL_SUCCESS') {
             const [summaryResult, subjectsResult] = await Promise.allSettled([
               api.dashboard(),
-              api.subjects({ page: 1, pageSize: 100, sort: 'centralReviewDueDate:asc' }),
+              api.allSubjects({ sort: 'centralReviewDueDate:asc' }),
             ]);
             if (summaryResult.status === 'fulfilled') setDashboardSummary(summaryResult.value);
-            if (subjectsResult.status === 'fulfilled') setSubjects(subjectsResult.value.data.map(subjectFromApi));
+            if (subjectsResult.status === 'fulfilled') {
+              setSubjects(subjectsResult.value.data.map(subjectFromApi));
+              setConfiguredSubjectResult(null);
+            }
           }
           notify(mapped.status === 'SUCCESS'
             ? 'CSV import completed successfully.'
@@ -1325,71 +1396,62 @@ export default function App() {
     }
   };
   const queueImport = (file: File) => {
-    if (!demoMode) {
-      void runAction(async () => {
-        const batch = await api.importBaseline(file);
-        if (batch.accepted !== true || batch.mode !== 'ASYNC' || !isUuid(batch.id) || !isUuid(batch.jobId)) {
-          throw new Error('The backend did not return a valid asynchronous import acknowledgement.');
-        }
-        const mapped = importBatchFromApi(batch);
-        upsertImportBatch(mapped);
-        upsertBackgroundJob({
-          id: batch.jobId,
-          label: batch.fileName || file.name,
-          type: 'IMPORT_CSV',
-          status: 'PENDING',
-          progressProcessed: 0,
-          progressTotal: 0,
-          attemptCount: 0,
-          maxAttempts: 3,
-          createdAt: mapped.startedAt,
-          startedAt: null,
-          finishedAt: null,
-          heartbeatAt: null,
-          attempts: [],
-        });
-        notify('Backend accepted the CSV and created a durable background job.');
-        void monitorImport(batch.id, batch.jobId);
+    void runAction(async () => {
+      const batch = await api.importBaseline(file);
+      if (batch.accepted !== true || batch.mode !== 'ASYNC' || !isUuid(batch.id) || !isUuid(batch.jobId)) {
+        throw new Error('The backend did not return a valid asynchronous import acknowledgement.');
+      }
+      const mapped = importBatchFromApi(batch);
+      upsertImportBatch(mapped);
+      upsertBackgroundJob({
+        id: batch.jobId,
+        label: batch.fileName || file.name,
+        type: 'IMPORT_CSV',
+        status: 'PENDING',
+        progressProcessed: 0,
+        progressTotal: 0,
+        attemptCount: 0,
+        maxAttempts: 3,
+        createdAt: mapped.startedAt,
+        startedAt: null,
+        finishedAt: null,
+        heartbeatAt: null,
+        attempts: [],
       });
-      return;
-    }
-    const stamp = Date.now().toString().slice(-6);
-    setBatches((current) => [{ id: `IMP-NEW-${stamp}`, fileName: file.name, status: 'RUNNING', totalRows: 428, insertedRows: 0, updatedRows: 0, failedRows: 0, processedRows: 84, startedAt: '05 Aug 2026, 5:48 pm AEST', finishedAt: null }, ...current]);
-    notify('Import accepted and queued for processing.');
+      notify('Backend accepted the CSV and created a durable background job.');
+      void monitorImport(batch.id, batch.jobId);
+    });
   };
   const retryJob = (id: string) => {
-    if (!demoMode) { void runAction(async () => { const job = await api.retryJob(id); setJobs((current) => current.map((item) => item.id === id ? jobFromApi(job) : item)); notify('Job queued for retry.'); }); return; }
-    setJobs((current) => current.map((job) => job.id === id ? { ...job, status: 'PENDING', progressProcessed: 0, lastError: undefined } : job)); notify('Job queued for retry.');
+    void runAction(async () => { const job = await api.retryJob(id); setJobs((current) => current.map((item) => item.id === id ? jobFromApi(job) : item)); notify('Job queued for retry.'); });
   };
-  const queueJob = (type: 'RECALCULATE_STATUS' | 'C1_INCREMENTAL_SYNC') => {
-    if (!demoMode && type === 'RECALCULATE_STATUS') { void runAction(async () => { const job = await api.recalculate(); setJobs((current) => [jobFromApi(job), ...current]); notify('Monitoring recalculation queued.'); }); return; }
-    const stamp = Date.now().toString().slice(-6);
-    const label = type === 'C1_INCREMENTAL_SYNC' ? 'Clinical One manual refresh' : 'Clinical monitoring recalculation';
-    setJobs((current) => [{ id: `JOB-NEW-${stamp}`, label, type, status: 'RUNNING', progressProcessed: 0, progressTotal: subjects.length, attemptCount: 1, maxAttempts: 3, createdAt: '05 Aug 2026, 5:48 pm AEST', startedAt: '05 Aug 2026, 5:48 pm AEST', finishedAt: null, heartbeatAt: '05 Aug 2026, 5:48 pm AEST', attempts: [{ number: 1, status: 'RUNNING', worker: 'worker-01', startedAt: '05 Aug 2026, 5:48 pm AEST' }] }, ...current]);
-    notify(type === 'C1_INCREMENTAL_SYNC' ? 'Clinical One refresh queued.' : 'Monitoring recalculation queued.');
-  };
+  const queueRecalculation = () => void runAction(async () => { const job = await api.recalculate(); setJobs((current) => [jobFromApi(job), ...current]); notify('Monitoring recalculation queued.'); });
   const saveNsc = (value: string, reason: string) => {
     setNscOpen(false);
-    if (!demoMode) { void runAction(async () => { const detail = await api.updateNsc(selectedId, value || null, reason); const updated = subjectFromApi(detail.subject); setSubjects((current) => current.map((subject) => subject.id === selectedId ? updated : subject)); setSubjectDetails((current) => ({ ...current, [selectedId]: detail })); notify('NSC assignment and audit history updated.'); }); return; }
-    setSubjects((current) => current.map((subject) => subject.id === selectedId ? { ...subject, nsc: value } : subject)); notify(reason ? 'NSC assignment and audit reason saved.' : 'NSC assignment updated.');
+    void runAction(async () => { const detail = await api.updateNsc(selectedId, value || null, reason); const updated = subjectFromApi(detail.subject); setSubjects((current) => current.map((subject) => subject.id === selectedId ? updated : subject)); setConfiguredSubjectResult((current) => current ? { ...current, data: current.data.map((subject) => subject.id === selectedId ? updated : subject) } : null); setSubjectDetails((current) => ({ ...current, [selectedId]: detail })); notify('NSC assignment and audit history updated.'); });
+  };
+  const syncActionAllowed = () => {
+    if (syncIsRunnable(c1Status)) return true;
+    reportError(new Error('Clinical One synchronisation is blocked by the current backend or mapping status.'));
+    return false;
   };
   const triggerSync = (execution: 'FULL' | 'INCREMENTAL') => {
-    if (demoMode) { queueJob('C1_INCREMENTAL_SYNC'); return; }
+    if (!syncActionAllowed()) return;
     void runAction(async () => { const result = await api.triggerC1(execution); if (result.run) setC1Runs((current) => [result.run!, ...(current ?? [])]); if (hasPermission('import:manage')) setJobs((current) => [jobFromApi(result.job), ...current]); notify(`${humanize(execution)} Clinical One sync queued.`); });
   };
-  const reprocessSync = (id: string) => { if (demoMode) { notify('Demo reprocess queued.'); return; } void runAction(async () => { const result = await api.reprocessC1(id); if (result.run) setC1Runs((current) => [result.run!, ...(current ?? [])]); if (hasPermission('import:manage')) setJobs((current) => [jobFromApi(result.job), ...current]); notify('Source window queued for reprocessing.'); }); };
-  const retrySync = (id: string) => { if (demoMode) { notify('Demo retry queued.'); return; } void runAction(async () => { const result = await api.retryC1(id); if (result.run) setC1Runs((current) => current?.map((run) => run.id === result.run!.id ? result.run! : run) ?? [result.run!]); if (hasPermission('import:manage')) setJobs((current) => [jobFromApi(result.job), ...current]); notify('Failed Clinical One run queued for retry.'); }); };
-  const updateSchedule = (enabled: boolean, intervalMinutes: number) => { if (demoMode) { notify(`Demo schedule ${enabled ? 'enabled' : 'disabled'}.`); return; } void runAction(async () => { const schedule = c1Status?.configuration?.schedule ?? c1Status?.schedule; await api.updateC1Schedule({ enabled, intervalMinutes, overlapSeconds: schedule?.overlapSeconds ?? 60, initialLookbackMinutes: schedule?.initialLookbackMinutes ?? 60 }); setC1Status(await api.c1Status()); notify('Clinical One schedule saved.'); }); };
+  const reprocessSync = (id: string) => { if (!syncActionAllowed()) return; void runAction(async () => { const result = await api.reprocessC1(id); if (result.run) setC1Runs((current) => [result.run!, ...(current ?? [])]); if (hasPermission('import:manage')) setJobs((current) => [jobFromApi(result.job), ...current]); notify('Source window queued for reprocessing.'); }); };
+  const retrySync = (id: string) => { if (!syncActionAllowed()) return; void runAction(async () => { const result = await api.retryC1(id); if (result.run) setC1Runs((current) => current?.map((run) => run.id === result.run!.id ? result.run! : run) ?? [result.run!]); if (hasPermission('import:manage')) setJobs((current) => [jobFromApi(result.job), ...current]); notify('Failed Clinical One run queued for retry.'); }); };
+  const updateSchedule = (enabled: boolean, intervalMinutes: number) => { if (enabled && !syncActionAllowed()) return; void runAction(async () => { const schedule = c1Status?.configuration?.schedule ?? c1Status?.schedule; await api.updateC1Schedule({ enabled, intervalMinutes, overlapSeconds: schedule?.overlapSeconds ?? 60, initialLookbackMinutes: schedule?.initialLookbackMinutes ?? 60 }); setC1Status(await api.c1Status()); notify('Clinical One schedule saved.'); }); };
   const applyConfiguredFilterResults = (criteria: SubjectFilterSeed) => {
-    if (demoMode) { notify('Configured demo query applied.'); return; }
     if (!criteria.profileKey) { reportError(new Error('Select a configured profile before running the query.')); return; }
     const filters = criteriaToApiFilters(criteria);
     if (!filters.length) { reportError(new Error('Choose at least one configured value before running the query.')); return; }
-    void runAction(async () => { const response = await api.queryConfigurationSubjects(criteria.profileKey!, filters); setSubjects(response.data.map(subjectFromApi)); notify(`Active ${criteria.profileKey} configuration query applied.`); });
+    const criteriaKey = JSON.stringify(filters);
+    void runAction(async () => { const response = await api.queryAllConfigurationSubjects(criteria.profileKey!, filters); setConfiguredSubjectResult({ profileKey: criteria.profileKey!, criteriaKey, data: response.data.map(subjectFromApi) }); notify(`Active ${criteria.profileKey} configuration query applied.`); });
   };
-  const rebuildReports = () => { if (demoMode) { notify('Demo Stage 2 projection rebuilt.'); return; } void runAction(async () => { await api.rebuildReports(selectedId); const reports = await api.reports(selectedId); setSubjectReports((current) => ({ ...current, [selectedId]: reports })); notify('Stage 2 report projection rebuilt.'); }); };
-  const refreshAudit = () => { if (demoMode) { notify('Demo audit refreshed.'); return; } void runAction(async () => { setAuditEntries(await api.audit()); notify('Audit history refreshed.'); }); };
-  const refreshHealth = () => { if (demoMode) { notify('Demo system status refreshed.'); return; } void runAction(async () => { setHealth(await api.health()); notify('System status refreshed.'); }); };
+  const rebuildReports = () => { void runAction(async () => { await api.rebuildReports(selectedId); const reports = await api.reports(selectedId); setSubjectReports((current) => ({ ...current, [selectedId]: reports })); notify('Stage 2 report projection rebuilt.'); }); };
+  const refreshAudit = () => { void runAction(async () => { setAuditEntries(await api.audit()); notify('Audit history refreshed.'); }); };
+  const refreshHealth = () => { void runAction(async () => { setHealth(await api.health()); notify('System status refreshed.'); }); };
   const refreshConfigurationProfiles = async () => {
     setFilterProfiles(await loadFilterProfilesFromApi());
   };
@@ -1406,7 +1468,7 @@ export default function App() {
     isEnabled: definition.isEnabled,
     displayOrder: definition.displayOrder,
   });
-  const liveFilterActions: FilterLiveActions | undefined = !demoMode && hasPermission('config:manage') ? {
+  const liveFilterActions: FilterLiveActions | undefined = hasPermission('config:manage') ? {
     createProfile: (profile) => void runAction(async () => { await api.createProfile({ key: profile.key, name: profile.name, description: profile.description }); await refreshConfigurationProfiles(); notify('Filter profile created as draft version 1.'); }),
     importProfile: (profile) => void runAction(async () => { const version = profile.versions[0]; await api.importConfiguration({ schemaVersion: version.schemaVersion, profile: { key: profile.key, name: profile.name, description: profile.description }, filters: version.filters.map(filterBody) }); await refreshConfigurationProfiles(); notify('Configuration imported as a draft.'); }),
     saveFilter: (profileKey, versionNumber, definition, originalKey) => void runAction(async () => { if (originalKey) await api.updateConfigurationFilter(profileKey, versionNumber, originalKey, filterBody(definition)); else await api.addConfigurationFilter(profileKey, versionNumber, filterBody(definition)); await refreshConfigurationProfiles(); notify(originalKey ? 'Draft filter updated.' : 'Draft filter added.'); }),
@@ -1418,24 +1480,25 @@ export default function App() {
     exportVersion: (profileKey, versionNumber) => void runAction(async () => { await api.exportConfiguration(profileKey, versionNumber); notify(`Version ${versionNumber} exported.`); }),
   } : undefined;
 
+  if (!sessionChecked) return <SessionRestorePage />;
   if (!signedIn) return <LoginPage onSignIn={handleLiveSignIn} />;
   const selectedDetail = subjectDetails[selectedId];
   const selectedFields = selectedDetail ? fieldsFromApi(selectedDetail) : undefined;
-  return <AppShell view={view} subjectParent={subjectParent} user={user} demoMode={demoMode} busy={busy} onNavigate={(next) => { if (next === 'subjects') setFilterSeed({}); navigate(next); }} onLogout={() => { setAccessToken(null); setDemoMode(false); setSignedIn(false); setView('dashboard'); }}>
+  return <AppShell view={view} subjectParent={subjectParent} user={user} busy={busy} onNavigate={(next) => { if (next === 'subjects') setFilterSeed({}); navigate(next); }} onLogout={endSession}>
     {workspaceError ? <div className="workspace-alert" role="alert"><AlertTriangle size={19} /><div><strong>Backend request did not complete</strong><p>{workspaceError}</p></div><button type="button" className="icon-button" aria-label="Dismiss" onClick={() => setWorkspaceError(null)}><X size={17} /></button></div> : null}
     {view === 'dashboard' ? <DashboardPage subjects={subjects} summary={dashboardSummary} onOpenSubjects={openSubjects} onOpenSubject={openSubject} onOpenJobs={() => navigate('sync')} onRefresh={refreshLiveWorkspace} /> : null}
-    {view === 'clinical' ? <ClinicalOnePage subjects={subjects} onOpenSubjects={openSubjects} onOpenProvenance={() => navigate('provenance')} onOpenSync={() => navigate('sync')} onOpenSubject={(subject) => openSubject(subject, 'clinical')} /> : null}
-    {view === 'subjects' ? <SubjectsPage key={JSON.stringify(filterSeed)} subjects={subjects} seed={filterSeed} profiles={filterProfiles} onRunConfiguredFilter={applyConfiguredFilterResults} onOpenSubject={openSubject} onExport={() => demoMode ? notify('Demo subject export prepared.') : void runAction(async () => { await api.exportSubjects(); notify('Subject export downloaded.'); })} /> : null}
+    {view === 'clinical' ? <ClinicalOnePage subjects={subjects} contract={stage1Contract} c1Status={c1Status} onOpenSubjects={openSubjects} onOpenProvenance={() => navigate('provenance')} onOpenSync={() => navigate('sync')} onOpenSubject={(subject) => openSubject(subject, 'clinical')} /> : null}
+    {view === 'subjects' ? <SubjectsPage key={JSON.stringify(filterSeed)} subjects={subjects} configuredResult={configuredSubjectResult} seed={filterSeed} profiles={filterProfiles} canExport={hasPermission('export:read')} onRunConfiguredFilter={applyConfiguredFilterResults} onOpenSubject={openSubject} onExport={(current) => void runAction(async () => { await api.exportSubjectSelection(current.map((subject) => subject.id)); notify(`${current.length} current subject result${current.length === 1 ? '' : 's'} exported.`); })} /> : null}
     {view === 'filters' ? <FiltersPage profiles={filterProfiles} setProfiles={setFilterProfiles} canManage={hasPermission('config:manage')} liveActions={liveFilterActions} onApply={openSubjects} onNotify={notify} /> : null}
-    {view === 'provenance' ? <FieldProvenancePage subjects={subjects} /> : null}
-    {view === 'sync' ? <ClinicalSyncPage jobs={jobs} status={c1Status} runs={c1Runs} canTrigger={hasPermission('sync:trigger')} canViewJobs={hasPermission('import:manage')} canManageSchedule={hasPermission('sync:manage')} onSync={triggerSync} onRetry={retrySync} onReprocess={reprocessSync} onOpenJobs={() => navigate('jobs')} onRefresh={refreshLiveWorkspace} onSchedule={updateSchedule} /> : null}
-    {view === 'subject' ? <SubjectDetailPage subject={selectedSubject} fields={selectedFields} reports={subjectReports[selectedId]} audit={subjectAudits[selectedId]} tab={subjectTab} canEditNsc={hasPermission('subject:write')} canRebuildReports={hasPermission('report:manage')} onTab={setSubjectTab} onBack={() => navigate(subjectParent)} onAssignNsc={() => setNscOpen(true)} onRebuildReports={rebuildReports} /> : null}
-    {view === 'imports' ? <ImportsPage batches={batches} onQueue={queueImport} onOpenJobs={() => { navigate('jobs'); if (!demoMode) refreshJobs(); }} onRefresh={refreshImports} /> : null}
-    {view === 'jobs' ? <JobsPage jobs={jobs} canRecalculate={hasPermission('status:manage')} onOpenJob={openJobDetails} onRetry={retryJob} onRecalculate={() => queueJob('RECALCULATE_STATUS')} onRefresh={refreshJobs} /> : null}
-    {view === 'configuration' ? <ConfigurationPage status={c1Status} canManageSchedule={hasPermission('sync:manage')} onSaveSchedule={updateSchedule} /> : null}
+    {view === 'provenance' ? <FieldProvenancePage subjects={subjects} contract={stage1Contract} /> : null}
+    {view === 'sync' ? <ClinicalSyncPage jobs={jobs} status={c1Status} contract={stage1Contract} runs={c1Runs} canTrigger={hasPermission('sync:trigger')} canViewJobs={hasPermission('import:manage')} canManageSchedule={hasPermission('sync:manage')} onSync={triggerSync} onRetry={retrySync} onReprocess={reprocessSync} onOpenJobs={() => navigate('jobs')} onRefresh={refreshLiveWorkspace} onSchedule={updateSchedule} /> : null}
+    {view === 'subject' && selectedSubject ? <SubjectDetailPage subject={selectedSubject} fields={selectedFields} reports={subjectReports[selectedId]} audit={subjectAudits[selectedId]} tab={subjectTab} canEditNsc={hasPermission('subject:write')} canRebuildReports={hasPermission('report:manage')} onTab={setSubjectTab} onBack={() => navigate(subjectParent)} onAssignNsc={() => setNscOpen(true)} onRebuildReports={rebuildReports} /> : null}
+    {view === 'imports' ? <ImportsPage batches={batches} onQueue={queueImport} onOpenJobs={() => { navigate('jobs'); refreshJobs(); }} onRefresh={refreshImports} /> : null}
+    {view === 'jobs' ? <JobsPage jobs={jobs} canRecalculate={hasPermission('status:manage')} onOpenJob={openJobDetails} onRetry={retryJob} onRecalculate={queueRecalculation} onRefresh={refreshJobs} /> : null}
+    {view === 'configuration' ? <ConfigurationPage status={c1Status} contract={stage1Contract} canManageSchedule={hasPermission('sync:manage')} onSaveSchedule={updateSchedule} /> : null}
     {view === 'audit' ? <AuditPage entries={auditEntries} onRefresh={refreshAudit} /> : null}
-    {view === 'system' ? <SystemPage health={health} c1Status={c1Status} auditEntries={auditEntries} onRefresh={refreshHealth} /> : null}
-    {nscOpen ? <NscModal subject={selectedSubject} onClose={() => setNscOpen(false)} onSave={saveNsc} /> : null}
+    {view === 'system' ? <SystemPage health={health} c1Status={c1Status} contract={stage1Contract} auditEntries={auditEntries} onRefresh={refreshHealth} /> : null}
+    {nscOpen && selectedSubject ? <NscModal subject={selectedSubject} onClose={() => setNscOpen(false)} onSave={saveNsc} /> : null}
     {toast ? <div className="toast-region"><div className="toast toast--success" role="status"><CheckCircle2 size={19} /><span>{toast}</span></div></div> : null}
   </AppShell>;
 }

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -14,7 +15,65 @@ function projectPath(path) {
   return relative(PROJECT_ROOT, path).replaceAll('\\', '/');
 }
 
-function trackedAndCandidateFiles() {
+const ARCHIVE_IGNORED_DIRECTORIES = new Set([
+  '.git',
+  '.idea',
+  '.pytest_cache',
+  '.venv-zero2-tests',
+  '.vscode',
+  'build',
+  'coverage',
+  'data',
+  'dist',
+  'e2e-output',
+  'node_modules',
+  'release',
+  'reports',
+  'stress-output',
+  'test-output',
+]);
+
+function ignoredArchiveFile(path) {
+  const name = path.split('/').at(-1) ?? path;
+  if (name === '.env.example') return false;
+  return (
+    /^\.env(?:\.|$)/.test(name) ||
+    /\.(?:log|pyc|tsbuildinfo)$/i.test(name) ||
+    /\.(?:zip|7z|rar|tar|gz)$/i.test(name) ||
+    /\.(?:db|sqlite|sqlite3)$/i.test(name) ||
+    name === '.DS_Store' ||
+    name === 'Thumbs.db'
+  );
+}
+
+async function archiveSourceFiles(directory = PROJECT_ROOT, prefix = '') {
+  const files = [];
+  const entries = await readdir(directory, { withFileTypes: true });
+  entries.sort((left, right) => left.name.localeCompare(right.name));
+  for (const entry of entries) {
+    const path = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) {
+      if (
+        ARCHIVE_IGNORED_DIRECTORIES.has(entry.name) ||
+        entry.name === '__pycache__' ||
+        entry.name.startsWith('pytest-temp-')
+      ) {
+        continue;
+      }
+      files.push(...await archiveSourceFiles(join(directory, entry.name), path));
+      continue;
+    }
+    if ((entry.isFile() || entry.isSymbolicLink()) && !ignoredArchiveFile(path)) {
+      files.push(path);
+    }
+  }
+  return files;
+}
+
+async function trackedAndCandidateFiles() {
+  if (!existsSync(join(PROJECT_ROOT, '.git'))) {
+    return archiveSourceFiles();
+  }
   const output = execFileSync(
     'git',
     ['ls-files', '--cached', '--others', '--exclude-standard', '-z'],
@@ -24,13 +83,14 @@ function trackedAndCandidateFiles() {
 }
 
 async function verifyRepositoryHygiene() {
-  const files = trackedAndCandidateFiles();
+  const files = await trackedAndCandidateFiles();
   const unsafePaths = files.filter((path) => {
     const normalized = path.replaceAll('\\', '/');
     if (/(^|\/)\.env\.example$/.test(normalized)) return false;
     return (
       /(^|\/)\.env(?:\.|$)/.test(normalized) ||
       /(^|\/)(node_modules|dist|data\/uploads)(\/|$)/.test(normalized) ||
+      /(^|\/)(real-data|private-data|sensitive-data)(\/|$)/.test(normalized) ||
       /(^|\/)(Subject Data|clinical-one-export|c1-export)/i.test(normalized) ||
       /\.(?:dump|backup|p12|pfx|pem|key)$/i.test(normalized)
     );
@@ -126,7 +186,7 @@ async function verifyFrozenContracts() {
   assert.equal(manifest.applicationVersion, packageJson.version);
   assert.equal(packageLock.version, packageJson.version);
   assert.equal(packageLock.packages[''].version, packageJson.version);
-  assert.equal(authorization.routes.length, 70);
+  assert.equal(authorization.routes.length, 67);
   assert.equal(Object.keys(authorization.rolePermissions).length, 5);
 
   const operationIds = new Set();

@@ -14,6 +14,7 @@ import type {
   ApiSavedCriterion,
   ApiSavedFilter,
   ApiSavedFilterSidebar,
+  ApiStage1Contract,
   ApiSubjectDetail,
   ApiSubjectList,
   ApiUser,
@@ -93,11 +94,12 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}, accept
   return body as T;
 }
 
-export async function apiDownload(path: string, fallbackName: string) {
-  const headers = new Headers();
+export async function apiDownload(path: string, fallbackName: string, init: RequestInit = {}) {
+  const headers = new Headers(init.headers);
   const token = getAccessToken();
   if (token) headers.set('Authorization', `Bearer ${token}`);
-  const response = await fetch(`${getApiBaseUrl()}${path}`, { headers, cache: 'no-store' });
+  if (init.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+  const response = await fetch(`${getApiBaseUrl()}${path}`, { ...init, headers, cache: 'no-store' });
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     throw new ApiError(problemMessage(body, `${response.status} ${response.statusText}`), response.status, body, requestIdentifier(response, body));
@@ -113,11 +115,41 @@ export async function apiDownload(path: string, fallbackName: string) {
   URL.revokeObjectURL(url);
 }
 
+async function collectSubjectPages<T extends ApiSubjectList>(
+  loadPage: (page: number, pageSize: number) => Promise<T>,
+): Promise<T> {
+  const pageSize = 100;
+  const first = await loadPage(1, pageSize);
+  if (first.pagination.totalPages > 1_000) {
+    throw new ApiError('The subject result is too large to load safely.', 0);
+  }
+  const records = [...first.data];
+  for (let page = 2; page <= first.pagination.totalPages; page += 1) {
+    const next = await loadPage(page, pageSize);
+    records.push(...next.data);
+  }
+  const unique = [...new Map(records.map((subject) => [subject.id, subject])).values()];
+  return {
+    ...first,
+    data: unique,
+    pagination: {
+      page: 1,
+      pageSize: unique.length,
+      total: first.pagination.total,
+      totalPages: 1,
+    },
+  };
+}
+
 export const api = {
   login: (email: string, password: string) => apiRequest<{ accessToken: string; user: ApiUser }>('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
   me: () => apiRequest<{ user: ApiUser }>('/auth/me'),
   dashboard: () => apiRequest<ApiDashboardSummary>('/dashboard/summary'),
+  stage1Contract: () => apiRequest<ApiStage1Contract>('/subjects/stage-definitions/stage1'),
   subjects: (query: Record<string, string | number | boolean | null | undefined> = {}) => apiRequest<ApiSubjectList>(`/subjects${queryString(query)}`),
+  allSubjects: (query: Record<string, string | number | boolean | null | undefined> = {}) => collectSubjectPages(
+    (page, pageSize) => apiRequest<ApiSubjectList>(`/subjects${queryString({ ...query, page, pageSize })}`),
+  ),
   subject: (id: string) => apiRequest<ApiSubjectDetail>(`/subjects/${id}`),
   updateNsc: (id: string, value: string | null, reason?: string) => apiRequest<ApiSubjectDetail>(`/subjects/${id}/manual-fields`, { method: 'PATCH', body: JSON.stringify({ fields: [{ key: 'nsc', value }], reason: reason || undefined }) }),
   subjectHistory: (id: string) => apiRequest<{ data?: ApiAuditEntry[] } | ApiAuditEntry[]>(`/subjects/${id}/history?page=1&pageSize=100`),
@@ -131,6 +163,7 @@ export const api = {
   querySavedFilter: (id: string) => apiRequest<ApiSubjectList>(`/saved-filters/${id}/query/subjects`, { method: 'POST', body: JSON.stringify({ page: 1, pageSize: 100 }) }),
   exportSavedFilter: (id: string) => apiDownload(`/saved-filters/${id}/export/subjects`, 'zero2-saved-filter-subjects.csv'),
   exportSubjects: (query: Record<string, string | number | boolean | null | undefined> = {}) => apiDownload(`/export/subjects${queryString(query)}`, 'zero2-subjects.csv'),
+  exportSubjectSelection: (subjectIds: string[]) => apiDownload('/export/subjects/selection', 'zero2-subjects.csv', { method: 'POST', body: JSON.stringify({ subjectIds }) }),
   configurations: () => apiRequest<ApiConfigurationProfile[]>('/configurations'),
   configuration: (key: string) => apiRequest<ApiConfigurationProfile>(`/configurations/${encodeURIComponent(key)}`),
   configurationVersion: (key: string, version: number) => apiRequest<ApiConfigurationVersion>(`/configurations/${encodeURIComponent(key)}/versions/${version}`),
@@ -144,6 +177,9 @@ export const api = {
   updateConfigurationFilter: (key: string, version: number, filterKey: string, filter: Partial<ApiConfigurationFilter>) => apiRequest<ApiConfigurationVersion>(`/configurations/${encodeURIComponent(key)}/versions/${version}/filters/${encodeURIComponent(filterKey)}`, { method: 'PATCH', body: JSON.stringify(filter) }),
   deleteConfigurationFilter: (key: string, version: number, filterKey: string) => apiRequest<ApiConfigurationVersion>(`/configurations/${encodeURIComponent(key)}/versions/${version}/filters/${encodeURIComponent(filterKey)}`, { method: 'DELETE' }),
   queryConfigurationSubjects: (key: string, filters: ApiSavedCriterion[], query: { page?: number; pageSize?: number; sortBy?: string; sortOrder?: 'asc' | 'desc' } = {}) => apiRequest<ApiSubjectList & { configuration?: { profileKey: string; versionNumber: number; checksum: string } }>(`/configurations/${encodeURIComponent(key)}/query/subjects`, { method: 'POST', body: JSON.stringify({ filters, page: query.page ?? 1, pageSize: query.pageSize ?? 100, sortBy: query.sortBy ?? 'subjectNumber', sortOrder: query.sortOrder ?? 'asc' }) }),
+  queryAllConfigurationSubjects: (key: string, filters: ApiSavedCriterion[], query: { sortBy?: string; sortOrder?: 'asc' | 'desc' } = {}) => collectSubjectPages(
+    (page, pageSize) => apiRequest<ApiSubjectList & { configuration?: { profileKey: string; versionNumber: number; checksum: string } }>(`/configurations/${encodeURIComponent(key)}/query/subjects`, { method: 'POST', body: JSON.stringify({ filters, page, pageSize, sortBy: query.sortBy ?? 'subjectNumber', sortOrder: query.sortOrder ?? 'asc' }) }),
+  ),
   exportConfiguration: (key: string, version?: number) => apiDownload(`/configurations/${encodeURIComponent(key)}/export${queryString({ version })}`, `${key}.json`),
   importBaseline: (file: File) => { const form = new FormData(); form.append('file', file); return apiRequest<ApiImportBatch>('/import/baseline', { method: 'POST', body: form }); },
   importBatches: () => apiRequest<ApiImportBatch[]>('/import/batches'),

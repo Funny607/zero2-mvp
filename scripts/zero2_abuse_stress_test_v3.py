@@ -284,14 +284,21 @@ def main() -> int:
             ("manual_unknown", "PATCH", f"/api/subjects/{subject_id}/manual-fields", {"fields": [{"key": "unknown", "value": "x"}], "reason": "bad"}),
             ("manual_readonly", "PATCH", f"/api/subjects/{subject_id}/manual-fields", {"fields": [{"key": "ncc_comments", "value": "x"}], "reason": "bad"}),
             ("manual_xss", "PATCH", f"/api/subjects/{subject_id}/manual-fields", {"fields": [{"key": "nsc", "value": "<script>alert(1)</script>"}], "reason": "xss-like"}),
-            ("override_bad_date", "POST", f"/api/subjects/{subject_id}/field-overrides", {"fieldKey": "central_review_due_date", "value": "not-a-date", "reason": "bad"}),
-            ("override_edc_field", "POST", f"/api/subjects/{subject_id}/field-overrides", {"fieldKey": "ncc_comments", "value": "bad", "reason": "bad"}),
-            ("hidden_bad", "PATCH", f"/api/subjects/{subject_id}/hidden", {"isHidden": "maybe", "reason": "bad"}),
         ]
         for name, method, path, payload in invalid_calls:
             status, body, raw = api.request(method, path, json=payload, timeout=60)
             assert_no_severe(name, status, body, raw)
         print("[OK] Invalid payload/resource tests returned controlled non-5xx responses")
+
+        retired_calls = [
+            ("override_route", "POST", f"/api/subjects/{subject_id}/field-overrides", {"fieldKey": "central_review_due_date", "value": "2026-08-15", "reason": "route closure"}),
+            ("hidden_route", "PATCH", f"/api/subjects/{subject_id}/hidden", {"isHidden": True, "reason": "route closure"}),
+        ]
+        for name, method, path, payload in retired_calls:
+            status, body, raw = api.request(method, path, json=payload, timeout=60)
+            if status != 404:
+                raise TestFailure(f"{name} must remain absent, got {status}: {raw[:500]}")
+        print("[OK] Retired override and hide routes are not exposed")
 
         banner("5. Burst read-heavy concurrency")
         read_paths = [

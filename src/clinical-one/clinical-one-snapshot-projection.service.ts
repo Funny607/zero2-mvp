@@ -26,10 +26,6 @@ const PROJECTION_RELATIONS = {
     where: { field: { isDashboardVisible: true } },
     include: { field: true },
   },
-  fieldOverrides: {
-    where: { isActive: true, field: { isDashboardVisible: true } },
-    include: { field: true },
-  },
 } as const;
 
 const FIELD_DEFINITION_BY_KEY = new Map(

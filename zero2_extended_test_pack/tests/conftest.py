@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import os
 import random
 import string
@@ -169,8 +170,8 @@ def upload_csv(
     return response
 
 
-def ensure_subject(client: Zero2Client, make_csv, run_id: str) -> Dict[str, Any]:
-    prefix = f"PYTEST-{run_id}"
+def ensure_subject(client: Zero2Client, make_csv, subject_scope: str) -> Dict[str, Any]:
+    prefix = f"PYTEST-{subject_scope}"
     csv_path = make_csv(prefix, rows=1)
     response = upload_csv(client, csv_path)
     assert response.status_code in (200, 201), response.text
@@ -183,5 +184,9 @@ def ensure_subject(client: Zero2Client, make_csv, run_id: str) -> Dict[str, Any]
 
 
 @pytest.fixture()
-def imported_subject(admin_client, make_csv, run_id):
-    return ensure_subject(admin_client, make_csv, run_id)
+def imported_subject(admin_client, make_csv, run_id, request):
+    # Tests intentionally preserve the developer database. Give every test its
+    # own subject so write/concurrency cases cannot contaminate later cases or
+    # make a broad first-page assertion depend on collection order.
+    test_key = hashlib.sha256(request.node.nodeid.encode("utf-8")).hexdigest()[:8]
+    return ensure_subject(admin_client, make_csv, f"{run_id}-{test_key}")

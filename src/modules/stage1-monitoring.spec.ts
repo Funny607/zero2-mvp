@@ -1,5 +1,6 @@
 import { OverallStatus, TrafficLight } from '@prisma/client';
 import {
+  aggregateStage1DomainStatuses,
   aggregateStage1Rows,
   calculateStage1Status,
   deriveStage1DueDate,
@@ -207,6 +208,26 @@ describe('Stage 1 C1 aggregation', () => {
 });
 
 describe('Stage 1 status calculation', () => {
+  it('aggregates canonical domain statuses from calculated field outcomes', () => {
+    const result = aggregateStage1DomainStatuses({
+      registration_date: 'COMPLETE',
+      registration_monitoring_status: 'COMPLETE',
+      main_consent_type: 'COMPLETE',
+      main_consent_monitoring_status: 'PENDING',
+      current_oncologist_recorded: 'MISSING',
+      sample_submission_status: 'COMPLETE',
+      nsc: 'COMPLETE',
+    });
+
+    expect(result).toEqual(expect.objectContaining({
+      registration: 'COMPLETE',
+      consent: 'PENDING',
+      careTeam: 'MISSING',
+      centralReview: 'COMPLETE',
+    }));
+    expect(result.documents).toBe('NOT_APPLICABLE');
+  });
+
   it('derives the due date by UTC calendar days, including leap-day boundaries', () => {
     expect(
       deriveStage1DueDate(new Date('2028-02-20T00:00:00.000Z'))?.toISOString(),
@@ -296,7 +317,7 @@ describe('Stage 1 status calculation', () => {
     expect(result.completeCount).toBe(result.requiredCount);
   });
 
-  it('uses an approved due-date override when deciding whether work is overdue', () => {
+  it('uses the projected calculated due date when deciding whether work is overdue', () => {
     const result = calculateStage1Status({
       registrationDate: new Date('2026-03-01T00:00:00.000Z'),
       centralReviewDueDate: new Date('2026-04-01T00:00:00.000Z'),

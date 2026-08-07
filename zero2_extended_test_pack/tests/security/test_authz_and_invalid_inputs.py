@@ -101,14 +101,3 @@ def test_invalid_payloads_do_not_return_5xx(admin_client, imported_subject):
     for body in payloads:
         response = admin_client.patch(f"/api/subjects/{subject_id}/manual-fields", json=body)
         assert response.status_code < 500, response.text
-
-    override_payloads = [
-        {},
-        {"fieldKey": "unknown", "value": "x", "reason": "unknown"},
-        {"fieldKey": "central_review_due_date", "value": "not-a-date", "reason": "bad date"},
-        {"fieldKey": "central_review_due_date", "value": "x" * 10000, "reason": "huge"},
-    ]
-
-    for body in override_payloads:
-        response = admin_client.post(f"/api/subjects/{subject_id}/field-overrides", json=body)
-        assert response.status_code < 500, response.text

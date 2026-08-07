@@ -2,6 +2,13 @@
 
 Release: `2.5.0-stage1-backend`
 
+> Historical implementation record: the controlled-write and override sections
+> below describe Phase 2 at the time it was delivered. They were superseded on
+> 7 August 2026. The supported API now permits only NSC assignment writes; due
+> date override and subject hide/restore routes are absent, and legacy override
+> rows do not affect the Stage 1 projection. See
+> [REPAIR_BATCH_2026-08-07.md](./REPAIR_BATCH_2026-08-07.md).
+
 ## Scope
 
 This phase completes the backend contract needed by the Stage 1 Subject and

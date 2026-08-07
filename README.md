@@ -91,9 +91,9 @@ the supplied Clinical One long-form data:
   counts matching.
 
 The current Phase 6 source qualification has passed 65 backend Jest suites
-(326 tests), 29 foundation/contract tests, 5 frontend Vitest suites (11 tests),
+(325 tests), 35 foundation/contract tests, 3 frontend Vitest files (12 tests),
 both production builds, ESLint, Prisma client generation/schema validation,
-the frozen 64-path/70-operation OpenAPI contract, and all 70 route authorization
+the frozen 62-path/67-operation OpenAPI contract, and all 67 route authorization
 policies. Production, complete backend, and complete reference-client npm
 dependency audits report zero known vulnerabilities.
 Coverage includes durable sync windows, scheduling claims, cursor/lease safety, API/mapping gates,
@@ -147,10 +147,9 @@ promoted or packaged from merged `main`.
 - Versioned read-only Stage 1 field/rule contract for API and future UI clients.
 - Central Review work-queue filters for assignment, status, registration date,
   due date, and due-date sorting.
-- Manual NSC with safe assignment history, approved due-date override lifecycle,
-  and subject hide/restore.
-- Non-destructive override deactivation with actor/reason metadata and one-active
-  database enforcement.
+- Manual NSC with safe assignment history as the only supported local subject write.
+- Legacy due-date override and hidden-record storage retained for audit/migration,
+  but no longer exposed as write APIs or used by the Stage 1 read model.
 - Subject-scoped serialized writes and paginated redacted history.
 - Transactional status recalculation and audit creation.
 - Dashboard summary, analytics, full filtered CSV export, and audit APIs.
@@ -162,8 +161,8 @@ promoted or packaged from merged `main`.
   registry/selection, database-coordinated automatic scheduling,
   deduplication/retry, and safe run/attempt/error history.
 
-Clinical One values are read-only. The only approved local subject writes are
-NSC Assignment, Central Review Due Date override, and hide/restore.
+Clinical One values are read-only. The only approved local subject write is
+NSC Assignment.
 
 The checked-in React application remains an integration/reference client. The
 formal UI will be rebuilt in the final UI phase from the separately approved
@@ -537,8 +536,7 @@ Important exact rules include:
 - Central Review Status: Sample Submission / NCC Enrolment Sample Tracking /
   Sent for central review.
 - NSC Assignment: dashboard-owned manual field; not inferred from C1.
-- Central Review Due Date: registration date + 14 calendar days unless an
-  approved active override exists.
+- Central Review Due Date: registration date + 14 calendar days.
 
 Liquid-biopsy tracking remains outside the agreed Stage 1 projection. Source
 oncologist, email, state/country, and postcode values are stored only in raw
@@ -579,16 +577,16 @@ subject does not become overdue at the start of its due date.
 
 The current result is stored in `SubjectStageStatus`; its typed effective
 fields are stored in `SubjectFieldProjection`. Both record rule version
-`stage1-v1`. Import, durable Clinical One snapshots, NSC changes, and due-date
-overrides refresh the projection transactionally. The worker also enqueues one
+`stage1-v2`. Import, durable Clinical One snapshots, and NSC changes refresh
+the projection transactionally. The worker also enqueues one
 idempotent recalculation per configured local day, and an admin may enqueue one
 explicitly.
 
 ## Main API groups
 
 - `/api/auth` — login and current identity.
-- `/api/subjects` — list, detail, typed stage projection, NSC, override,
-  visibility, and subject audit.
+- `/api/subjects` — list, detail, typed stage projection, NSC assignment,
+  assignment history, and subject audit.
 - `/api/import` — CSV upload, batch polling, and errors.
 - `/api/jobs` — durable progress, attempts, failure details, retry, and status
   recalculation enqueueing.
@@ -599,7 +597,8 @@ explicitly.
   and protected CSV export.
 - `/api/dashboard` — status totals and last successful ingestion.
 - `/api/analytics` — site/status/light aggregates.
-- `/api/export` — complete filtered CSV export.
+- `/api/export` — complete filtered CSV export, including an exact ordered
+  subject-selection export used by the current-results UI action.
 - `/api/audit` — recent global audit events.
 - `/api/health` — process liveness, API readiness, and full-system health.
 - `/api/sync/clinical-one` — guarded durable Clinical One status, mapping
@@ -683,6 +682,13 @@ and leaves the stack running for inspection:
 Add `-RunExtendedTests` for the complete pytest regression pack, or
 `-StopAfter` to remove containers and the network after success while still
 preserving named volumes.
+
+If this verifier reports a PostgreSQL `P1000` or password-authentication
+failure after a new `.env` is generated, an older named database volume is
+still using its original password. The verifier now prints the exact volume
+name and two explicit recovery paths: restore the matching previous `.env` to
+preserve the database, or manually recreate only that volume when it contains
+disposable local test data. It never removes a volume automatically.
 
 Run the isolated synthetic Clinical One pipeline against real PostgreSQL with:
 

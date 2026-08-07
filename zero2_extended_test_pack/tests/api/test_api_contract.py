@@ -57,7 +57,15 @@ def test_dashboard_summary_contract(admin_client):
 
 @pytest.mark.contract
 def test_subject_table_contract(admin_client, imported_subject):
-    response = admin_client.get("/api/subjects?page=1&pageSize=10&showHidden=true")
+    response = admin_client.get(
+        "/api/subjects",
+        params={
+            "page": 1,
+            "pageSize": 10,
+            "search": imported_subject["subjectNumber"],
+            "showHidden": "true",
+        },
+    )
     assert response.status_code == 200, response.text
     body = response.json()
 
@@ -66,49 +74,61 @@ def test_subject_table_contract(admin_client, imported_subject):
     assert isinstance(body["data"], list)
     assert body["pagination"]["page"] == 1
     assert body["pagination"]["pageSize"] == 10
+    assert len(body["data"]) == 1
 
-    if body["data"]:
-        subject = body["data"][0]
-        expected_keys = {
-            "id",
-            "subjectNumber",
-            "zeroId",
-            "c1SubjectId",
-            "screeningNumber",
-            "site",
-            "siteCode",
-            "siteName",
-            "registrationDate",
-            "nscAssignment",
-            "nccComments",
-            "centralReviewDueDate",
-            "overallStatus",
-            "trafficLight",
-            "missingCount",
-            "pendingCount",
-            "completeCount",
-            "overdueCount",
-            "isHidden",
-            "fieldValues",
-            "lastSyncedAt",
-            "updatedAt",
-        }
-        assert expected_keys.issubset(subject.keys())
+    subject = body["data"][0]
+    assert subject["id"] == imported_subject["id"]
+    expected_keys = {
+        "id",
+        "subjectNumber",
+        "zeroId",
+        "c1SubjectId",
+        "screeningNumber",
+        "site",
+        "siteCode",
+        "siteName",
+        "registrationDate",
+        "nscAssignment",
+        "nccComments",
+        "centralReviewDueDate",
+        "overallStatus",
+        "trafficLight",
+        "missingCount",
+        "pendingCount",
+        "completeCount",
+        "overdueCount",
+        "isHidden",
+        "fieldValues",
+        "lastSyncedAt",
+        "updatedAt",
+    }
+    assert expected_keys.issubset(subject.keys())
 
 
 @pytest.mark.contract
 def test_subject_table_filters_and_sort_contract(admin_client, imported_subject):
     status = imported_subject["overallStatus"]
     traffic_light = imported_subject["trafficLight"]
+    site_code = imported_subject["siteCode"]
+    nsc_assignment = imported_subject["nscAssignment"]
     response = admin_client.get(
-        "/api/subjects?page=1&pageSize=10"
-        f"&site=PYTEST&status={status}&trafficLight={traffic_light}&nsc=QA"
-        "&sort=registrationDate:desc&showHidden=true"
+        "/api/subjects",
+        params={
+            "page": 1,
+            "pageSize": 10,
+            "search": imported_subject["subjectNumber"],
+            "site": site_code,
+            "status": status,
+            "trafficLight": traffic_light,
+            "nsc": nsc_assignment,
+            "sort": "registrationDate:desc",
+            "showHidden": "true",
+        },
     )
     assert response.status_code == 200, response.text
     rows = response.json()["data"]
-    assert any(row["id"] == imported_subject["id"] for row in rows)
-    assert all(row["siteCode"].upper() == "PYTEST" for row in rows)
+    assert [row["id"] for row in rows] == [imported_subject["id"]]
+    assert all(row["siteCode"].upper() == site_code.upper() for row in rows)
 
 
 @pytest.mark.contract
@@ -144,7 +164,7 @@ def test_subject_detail_contract(admin_client, imported_subject):
     assert stage_response.status_code == 200, stage_response.text
     projection = stage_response.json()
     assert projection["stage"]["stageKey"] == "stage1"
-    assert projection["stage"]["ruleVersion"] == "stage1-v1"
+    assert projection["stage"]["ruleVersion"] == "stage1-v2"
     assert isinstance(projection["fields"], list)
     projected_keys = {field["fieldKey"] for field in projection["fields"]}
     assert {"registration_date", "nsc", "central_review_due_date"}.issubset(

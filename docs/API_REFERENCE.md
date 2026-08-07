@@ -63,10 +63,9 @@ Response timestamps use ISO 8601 UTC strings, for example:
 ```
 
 An API date-only input may use `YYYY-MM-DD`. A timestamp input must include
-`Z` or an explicit offset. Invalid calendar dates are rejected.
-Central Review Due Date overrides are specifically calendar-date values and
-accept only `YYYY-MM-DD`; timestamps are rejected even when they include a
-timezone.
+`Z` or an explicit offset. Invalid calendar dates are rejected. Central Review
+Due Date is derived from Registration Date plus 14 calendar days and has no
+supported override write API.
 
 All API responses include `Cache-Control: no-store`, `Pragma: no-cache`,
 `Referrer-Policy: no-referrer`, and `X-Content-Type-Options: nosniff`.
@@ -100,8 +99,11 @@ TEXT, DATE, NUMBER, BOOLEAN, JSON, STATUS
 Effective field origin in subject detail:
 
 ```text
-C1, MANUAL, OVERRIDE, DERIVED
+C1, MANUAL, DERIVED
 ```
+
+`OVERRIDE` may still exist in historical database or audit records but is not a
+current effective-field origin.
 
 Background job type:
 
@@ -148,7 +150,7 @@ Common status codes:
 | `401` | Missing, invalid, expired token, or bad credentials |
 | `403` | Authenticated user lacks the required permission |
 | `404` | Subject, saved filter, report instance, import batch, or background job not found |
-| `409` | Configuration/report conflict, stale saved-filter revision, incompatible rebase, inactive Override, or concurrent controlled write |
+| `409` | Configuration/report conflict, stale saved-filter revision, incompatible rebase, or concurrent controlled write |
 | `503` | API dependencies are unavailable or no fresh worker heartbeat exists |
 
 ## 4. Endpoint index
@@ -165,10 +167,6 @@ Common status codes:
 | `GET` | `/subjects/:id` | Authenticated | Subject detail |
 | `GET` | `/subjects/:id/stages/:stageKey` | Authenticated | Typed stage projection and status |
 | `PATCH` | `/subjects/:id/manual-fields` | Admin/Monitor | Set or clear NSC |
-| `POST` | `/subjects/:id/field-overrides` | Admin/Monitor | Override review due date |
-| `GET` | `/subjects/:id/field-overrides` | Admin/Monitor/Auditor | Paginated override lifecycle history |
-| `PATCH` | `/subjects/:id/field-overrides/:overrideId/deactivate` | Admin/Monitor | Revoke active override without deletion |
-| `PATCH` | `/subjects/:id/hidden` | Admin/Monitor | Hide or restore subject |
 | `GET` | `/subjects/:id/assignment-history` | Admin/Monitor/Auditor | Paginated safe NSC history |
 | `GET` | `/subjects/:id/history` | Admin/Monitor/Auditor | Paginated redacted subject history |
 | `GET` | `/subjects/:id/audit` | Admin/Monitor/Auditor | Legacy newest-100 redacted history |
@@ -213,6 +211,7 @@ Common status codes:
 | `GET` | `/analytics/by-site` | Authenticated | Site aggregation |
 | `GET` | `/analytics/by-status` | Authenticated | Status aggregation |
 | `GET` | `/export/subjects` | Admin/Data Manager/Monitor | Filtered CSV export |
+| `POST` | `/export/subjects/selection` | Admin/Data Manager/Monitor | Export an exact ordered subject selection |
 | `GET` | `/audit` | Admin/Auditor | Redacted global audit history |
 | `GET` | `/audit/:id/sensitive-details` | Admin/Auditor | Deliberately reveal audit snapshots |
 | `GET` | `/sync/clinical-one/status` | Admin/Monitor | Sanitized source, mapping, schedule, cursor, and run state |
@@ -477,8 +476,7 @@ Returns the backend-owned Stage 1 contract used by future UI/API clients:
 
 - `ruleVersion` and explicit `PROVISIONAL` approval status;
 - all 32 current fields in display order, with types and required flags;
-- the sole editable field (`nsc`) and sole overrideable field
-  (`central_review_due_date`);
+- the sole editable field (`nsc`), with every field marked non-overrideable;
 - the conditional applicability rule for `central_review_cohort`;
 - the Registration Date plus 14 calendar-day due-date rule;
 - the `Australia/Sydney` overdue boundary;
@@ -523,8 +521,7 @@ Returns:
   ],
   "fieldValues": {},
   "monitoringValues": [],
-  "manualFields": [],
-  "overrides": []
+  "manualFields": []
 }
 ```
 
@@ -545,7 +542,7 @@ stage. Batch 3 implements `stage1`; an unknown well-formed stage key returns
     "trafficLight": "RED",
     "dueDate": "2026-06-15T00:00:00.000Z",
     "calculatedAt": "2026-07-21T00:00:00.000Z",
-    "ruleVersion": "stage1-v1"
+    "ruleVersion": "stage1-v2"
   },
   "fields": [
     {
@@ -556,15 +553,19 @@ stage. Batch 3 implements `stage1`; an unknown well-formed stage key returns
       "fieldStatus": "COMPLETE",
       "isRequired": true,
       "isApplicable": true,
-      "ruleVersion": "stage1-v1"
+      "ruleVersion": "stage1-v2"
     }
   ]
 }
 ```
 
 The endpoint reads the current projection, not raw C1 event rows. Existing
-subjects receive this projection after import, an approved local change, or a
+subjects receive this projection after import, an NSC assignment change, or a
 manual/daily recalculation job.
+
+Stage 1 projections created under a retired rule version fail closed with
+`409` instead of returning stale derived values. After deploying `stage1-v2`,
+an administrator must queue one all-subject recalculation before acceptance.
 
 ### `PATCH /subjects/:id/manual-fields`
 
@@ -595,80 +596,12 @@ Rules:
 
 The response is the full subject-detail shape.
 
-### `POST /subjects/:id/field-overrides`
+### Legacy subject-control records
 
-Roles: `ADMIN`, `NCC_MONITOR`.
-
-Only Central Review Due Date can be overridden:
-
-```json
-{
-  "fieldKey": "central_review_due_date",
-  "value": "2026-08-15",
-  "reason": "Approved review extension"
-}
-```
-
-`reason` is required. A new override deactivates the previous active override,
-records who superseded it and why, recalculates subject status, and writes
-audit history in one transaction. Subject-level locking serializes concurrent
-approved writes, and a database partial unique index independently enforces at
-most one active override for a subject/field.
-
-Only `YYYY-MM-DD` is accepted. Invalid dates and timestamps return `400`.
-
-The response is the full subject-detail shape.
-
-### `GET /subjects/:id/field-overrides`
-
-Permission: `subject:history:read` (`ADMIN`, `NCC_MONITOR`, and `AUDITOR`).
-
-Query parameters are `page`, `pageSize`, and `status=all|active|inactive`.
-The response contains the date, approval reason, active state, creator,
-creation time, deactivation actor/time, and deactivation reason. It never
-returns deleted rows because this API has no override-delete operation.
-
-### `PATCH /subjects/:id/field-overrides/:overrideId/deactivate`
-
-Roles: `ADMIN`, `NCC_MONITOR`.
-
-```json
-{
-  "reason": "Extension no longer applies"
-}
-```
-
-The operation marks the active row inactive, records lifecycle metadata,
-restores the derived due date, recalculates status, and writes audit history in
-one transaction. An already inactive override returns `409`.
-
-### `PATCH /subjects/:id/hidden`
-
-Roles: `ADMIN`, `NCC_MONITOR`.
-
-Hide:
-
-```json
-{
-  "isHidden": true,
-  "reason": "Duplicate investigation in progress"
-}
-```
-
-Restore:
-
-```json
-{
-  "isHidden": false,
-  "reason": "Investigation complete"
-}
-```
-
-The exact boolean values `true`, `false`, `1`, `0`, `"true"`, and `"false"`
-are accepted. Other values return `400`. A non-empty reason is required for an
-actual state change. Repeating the current state is an idempotent no-op.
-Restoring a subject clears its stored hidden reason, while the earlier reason
-remains in audit history. The response is the mapped subject object.
+The supported API does not expose field-override or subject hide/restore write
+routes. Historical override and hidden-state rows remain stored for audit and
+a future owner-approved migration, but they do not change the current Stage 1
+effective values. NSC Assignment is the only supported local subject write.
 
 ### `GET /subjects/:id/assignment-history`
 
@@ -1450,6 +1383,23 @@ registrationDate, zeroId, nscAssignment, site, Stage 1 fields,
 centralReviewDueDate, centralReviewStatus, overallStatus, trafficLight,
 status counters, isHidden, statusCalculatedAt, lastSyncedAt, updatedAt
 ```
+
+### `POST /export/subjects/selection`
+
+Exports the complete Stage 1 CSV columns for the exact subject sequence sent
+by the current-results UI action:
+
+```json
+{
+  "subjectIds": [
+    "00000000-0000-4000-8000-000000000002",
+    "00000000-0000-4000-8000-000000000001"
+  ]
+}
+```
+
+IDs are deduplicated while preserving their first occurrence. An empty array
+returns a header-only CSV. At most 2,000 UUIDs are accepted per request.
 
 ## 15. Audit
 
