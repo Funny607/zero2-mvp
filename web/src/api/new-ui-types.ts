@@ -1,0 +1,286 @@
+export type Permission =
+  | 'subject:read'
+  | 'subject:write'
+  | 'subject:history:read'
+  | 'import:manage'
+  | 'export:read'
+  | 'audit:read'
+  | 'sync:read'
+  | 'sync:trigger'
+  | 'sync:manage'
+  | 'status:manage'
+  | 'config:read'
+  | 'config:manage'
+  | 'saved-filter:read'
+  | 'saved-filter:manage'
+  | 'report:read'
+  | 'report:manage';
+
+export type ApiUser = {
+  id: string;
+  email: string;
+  name?: string | null;
+  role: 'ADMIN' | 'DATA_MANAGER' | 'NCC_MONITOR' | 'AUDITOR' | 'VIEWER' | string;
+  permissions: Permission[];
+};
+
+export type ApiPagination = { page: number; pageSize: number; total: number; totalPages: number };
+
+export type ApiSubject = Record<string, unknown> & {
+  id: string;
+  subjectNumber?: string;
+  zeroId?: string;
+  c1SubjectId?: string | null;
+  screeningNumber?: string | null;
+  site?: string;
+  siteCode?: string;
+  siteName?: string | null;
+  registrationDate?: string | null;
+  nsc?: string | null;
+  nscAssignment?: string | null;
+  centralReviewDueDate?: string | null;
+  centralReviewStatus?: string | null;
+  overallStatus?: string;
+  trafficLight?: string;
+  missingCount?: number;
+  pendingCount?: number;
+  completeCount?: number;
+  overdueCount?: number;
+  isHidden?: boolean;
+  lastSyncedAt?: string | null;
+  updatedAt?: string;
+};
+
+export type ApiSubjectList = { data: ApiSubject[]; pagination: ApiPagination };
+
+export type ApiEffectiveField = {
+  key?: string;
+  fieldKey?: string;
+  label?: string;
+  origin?: string;
+  sourceType?: string;
+  valueType?: string;
+  value?: unknown;
+  status?: string;
+  fieldStatus?: string;
+  updatedAt?: string | null;
+  sourceUpdatedAt?: string | null;
+  isRequired?: boolean;
+  isApplicable?: boolean;
+  ruleVersion?: string;
+};
+
+export type ApiSubjectDetail = {
+  subject: ApiSubject;
+  statusSummary?: Record<string, unknown> & { overallStatus?: string; dueDate?: string | null; fieldStatuses?: Record<string, string> };
+  fields?: ApiEffectiveField[];
+  monitoringValues?: ApiEffectiveField[];
+  manualFields?: unknown[];
+  overrides?: unknown[];
+};
+
+export type ApiDashboardSummary = {
+  totalSubjects: number;
+  complete: number;
+  pending: number;
+  missing: number;
+  overdue: number;
+  notApplicable: number;
+  lastSyncAt?: string | null;
+};
+
+export type ApiSavedCriterion = { key: string; value: unknown };
+export type ApiSavedFilter = {
+  id: string;
+  profileKey: string;
+  name: string;
+  description?: string | null;
+  filters: ApiSavedCriterion[];
+  sortBy: string;
+  sortOrder: 'asc' | 'desc';
+  isDefault: boolean;
+  displayOrder: number;
+  revision: number;
+  configuration: { versionNumber: number; checksum: string; status?: string; isCurrent: boolean };
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type ApiFilterContract = {
+  profile: { key: string; name: string; description?: string | null };
+  configuration: { versionNumber: number; checksum: string; activatedAt?: string | null };
+  limits: { maxFiltersPerQuery: number; maxPageSize: number };
+  sort: { defaultField: string; defaultOrder: 'asc' | 'desc'; fields: string[]; orders: Array<'asc' | 'desc'> };
+  filters: Array<{ key: string; label: string; description?: string | null; operator: string; valueType: string; allowedValues?: string[] | null; cardinality: 'ONE' | 'MANY' | 'RANGE'; displayOrder: number }>;
+};
+
+export type ApiSavedFilterSidebar = {
+  contract?: ApiFilterContract;
+  filterContract?: ApiFilterContract;
+  savedFilters?: ApiSavedFilter[];
+  data?: ApiSavedFilter[];
+  limit?: number;
+};
+
+export type ApiImportBatch = Record<string, unknown> & {
+  id: string;
+  fileName: string;
+  status: string;
+  totalRows?: number;
+  insertedRows?: number;
+  updatedRows?: number;
+  failedRows?: number;
+  processedRows?: number;
+  startedAt?: string | null;
+  finishedAt?: string | null;
+  jobId?: string;
+  accepted?: boolean;
+  mode?: string;
+};
+
+export type ApiJobAttempt = Record<string, unknown> & { attemptNumber?: number; number?: number; status?: string; workerId?: string; worker?: string; startedAt?: string; error?: string | null; errorMessage?: string | null };
+export type ApiJob = Record<string, unknown> & {
+  id: string;
+  type: string;
+  status: string;
+  progressProcessed?: number;
+  progressTotal?: number;
+  attemptCount?: number;
+  maxAttempts?: number;
+  createdAt?: string;
+  startedAt?: string | null;
+  finishedAt?: string | null;
+  heartbeatAt?: string | null;
+  lastError?: string | null;
+  attempts?: ApiJobAttempt[];
+  importBatch?: ApiImportBatch | null;
+};
+
+export type ApiAuditEntry = Record<string, unknown> & {
+  id: string;
+  action?: string;
+  entityType?: string;
+  entityId?: string | null;
+  actorUserId?: string | null;
+  actorEmail?: string | null;
+  createdAt?: string;
+  reason?: string | null;
+  metadata?: Record<string, unknown> | null;
+  sensitiveDetails?: { available: boolean; redacted: boolean };
+};
+
+export type ApiHealth = { status: string; database?: string; storage?: string; worker?: string; activeWorkers?: number };
+
+export type ApiC1Run = Record<string, unknown> & {
+  id: string;
+  status?: string;
+  execution?: string;
+  source?: string;
+  trigger?: string;
+  mappingVersion?: string;
+  windowStart?: string | null;
+  windowEnd?: string | null;
+  subjectsProcessed?: number;
+  subjectsFailed?: number;
+  processedSubjects?: number;
+  failedSubjects?: number;
+  discoveredSubjects?: number;
+  changedSnapshots?: number;
+  unchangedSnapshots?: number;
+  lastErrorCode?: string | null;
+  createdAt?: string;
+  startedAt?: string | null;
+  finishedAt?: string | null;
+  jobId?: string | null;
+  job?: Pick<ApiJob, 'id' | 'status' | 'progressProcessed' | 'progressTotal' | 'lastError'> | null;
+};
+
+export type ApiC1ActionResponse = {
+  sourceRunId?: string;
+  job: ApiJob;
+  run: ApiC1Run | null;
+};
+
+export type ApiC1Status = Record<string, unknown> & {
+  configuration?: {
+    studyId?: string;
+    mode?: string;
+    source?: string;
+    mappingVersion?: string;
+    schedule?: { enabled?: boolean; intervalMinutes?: number; overlapSeconds?: number; initialLookbackMinutes?: number; nextRunAt?: string | null; lastScheduledAt?: string | null; lastEnqueuedJobId?: string | null; lastErrorCode?: string | null };
+    updatedAt?: string;
+  };
+  source?: string;
+  studyId?: string;
+  mode?: string;
+  selectedMappingVersion?: string;
+  readiness?: {
+    runnable?: boolean;
+    ready?: boolean;
+    apiGateEnabled?: boolean;
+    clientConfigurationReady?: boolean;
+    mappingStatus?: string | null;
+    activationBlockers?: string[];
+    reasons?: string[];
+    codes?: string[];
+  };
+  schedule?: { enabled?: boolean; intervalMinutes?: number; overlapSeconds?: number; initialLookbackMinutes?: number; nextRunAt?: string | null };
+  cursor?: { value?: string | null; updatedAt?: string | null; lastSuccessfulWindowEnd?: string | null; lastSuccessfulRunId?: string | null; leaseActive?: boolean; leaseExpiresAt?: string | null } | null;
+  activeRun?: ApiC1Run | null;
+  latestRun?: ApiC1Run | null;
+  latestSuccessfulRun?: ApiC1Run | null;
+};
+
+export type ApiConfigurationFilter = {
+  key: string;
+  label: string;
+  description?: string | null;
+  sourceKind: 'BUILTIN' | 'PROJECTION';
+  fieldKey: string;
+  stageKey?: string | null;
+  operator: string;
+  valueType: string;
+  allowedValues?: string[] | null;
+  isEnabled: boolean;
+  displayOrder: number;
+};
+
+export type ApiConfigurationVersion = Record<string, unknown> & {
+  versionNumber: number;
+  status: string;
+  schemaVersion?: string;
+  checksum?: string;
+  updatedAt?: string;
+  filters?: ApiConfigurationFilter[];
+};
+
+export type ApiConfigurationProfile = Record<string, unknown> & {
+  key: string;
+  name: string;
+  description?: string | null;
+  activeVersion?: ApiConfigurationVersion | null;
+  versions?: ApiConfigurationVersion[];
+  versionCount?: number;
+};
+
+export type ApiReport = Record<string, unknown> & {
+  id: string;
+  reportType?: string;
+  issueDate?: string | null;
+  sentToSiteDate?: string | null;
+  pendingFollowUp?: boolean;
+  overallStatus?: string;
+  trafficLight?: string;
+  revision?: number;
+  fields?: ApiEffectiveField[];
+};
+
+export type ApiReportList = {
+  subject?: { id: string; subjectNumber?: string };
+  stage?: Record<string, unknown> & { overallStatus?: string; trafficLight?: string };
+  emptyState?: string | null;
+  subjectReportCount?: number;
+  clinicalFieldsReadOnly?: boolean;
+  data: ApiReport[];
+  pagination: ApiPagination;
+};

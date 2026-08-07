@@ -122,7 +122,7 @@ try {
   $webHealth = Invoke-WebRequest -UseBasicParsing -Uri "$($WebUrl.TrimEnd('/'))/web-health"
   if ($webHealth.StatusCode -ne 200) { throw "Web health endpoint failed" }
   $webDocument = Invoke-WebRequest -UseBasicParsing -Uri $WebUrl
-  if ($webDocument.Content -notmatch "ZERO2 Monitoring Dashboard") {
+  if ($webDocument.Content -notmatch "ZERO2 (?:Clinical )?Monitoring Dashboard") {
     throw "Web application shell was not served"
   }
 
@@ -145,8 +145,13 @@ try {
 
   if ($RunExtendedTests) {
     Write-Host "[7/7] Running the extended API regression pack"
+    $ExtendedTestPackRoot = Join-Path $ProjectRoot "zero2_extended_test_pack"
+    $ExtendedTestScript = Join-Path $ExtendedTestPackRoot "run_extended_tests.ps1"
+    if (-not (Test-Path -LiteralPath $ExtendedTestScript -PathType Leaf)) {
+      throw "Extended API regression runner was not found: $ExtendedTestScript"
+    }
     & pwsh -NoProfile -File `
-      "$ProjectRoot\zero2_extended_test_pack\run_extended_tests.ps1" `
+      $ExtendedTestScript `
       -BaseUrl $BaseUrl
     Assert-LastExitCode "Extended API regression pack"
   } else {
