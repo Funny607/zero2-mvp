@@ -5,6 +5,15 @@ param(
 
 $ErrorActionPreference = "Stop"
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
+$RequirementsPath = Join-Path $PSScriptRoot "requirements-test.txt"
+$TestsPath = Join-Path $PSScriptRoot "tests"
+
+if (-not (Test-Path -LiteralPath $RequirementsPath -PathType Leaf)) {
+  throw "Extended-test requirements file not found: $RequirementsPath"
+}
+if (-not (Test-Path -LiteralPath $TestsPath -PathType Container)) {
+  throw "Extended-test suite directory not found: $TestsPath"
+}
 
 if (-not $PythonPath) {
   $VenvRoot = Join-Path $ProjectRoot ".venv-zero2-tests"
@@ -34,11 +43,19 @@ New-Item -ItemType Directory -Path $BaseTemp | Out-Null
 
 Write-Host "Running ZERO2 extended Python tests against $BaseUrl"
 Write-Host "Using project-local pytest temp directory $BaseTemp"
-& $PythonPath -m pip install -r "$PSScriptRoot\requirements-test.txt"
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+$TestExitCode = 1
+try {
+  & $PythonPath -m pip install -r $RequirementsPath
+  if ($LASTEXITCODE -ne 0) {
+    throw "Installing extended-test dependencies failed with exit code $LASTEXITCODE"
+  }
 
-& $PythonPath -m pytest "$PSScriptRoot\tests" `
-  --base-url $BaseUrl `
-  --basetemp $BaseTemp `
-  -q
-exit $LASTEXITCODE
+  & $PythonPath -m pytest $TestsPath `
+    --base-url $BaseUrl `
+    --basetemp $BaseTemp `
+    -q
+  $TestExitCode = $LASTEXITCODE
+} finally {
+  Remove-Item -LiteralPath $BaseTemp -Recurse -Force -ErrorAction SilentlyContinue
+}
+exit $TestExitCode

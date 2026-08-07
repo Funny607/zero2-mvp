@@ -196,6 +196,67 @@ test('Phase 6 CI runs the extended, role, performance, and Clinical One gates', 
   assert.match(source, /timeout-minutes: 55/);
 });
 
+test('extended PowerShell tests pass platform-native paths to external Python', async () => {
+  const runner = await readFile(
+    join(projectRoot, 'zero2_extended_test_pack', 'run_extended_tests.ps1'),
+    'utf8',
+  );
+  assert.match(
+    runner,
+    /\$RequirementsPath\s*=\s*Join-Path \$PSScriptRoot "requirements-test\.txt"/,
+  );
+  assert.match(runner, /\$TestsPath\s*=\s*Join-Path \$PSScriptRoot "tests"/);
+  assert.match(runner, /pip install -r \$RequirementsPath/);
+  assert.match(runner, /pytest \$TestsPath/);
+  assert.doesNotMatch(runner, /\$PSScriptRoot\\requirements-test\.txt/);
+  assert.doesNotMatch(runner, /\$PSScriptRoot\\tests/);
+
+  const orchestrator = await readFile(
+    join(projectRoot, 'scripts', 'verify_docker_stack.ps1'),
+    'utf8',
+  );
+  assert.match(
+    orchestrator,
+    /\$ExtendedTestScript\s*=\s*Join-Path \$ExtendedTestPackRoot "run_extended_tests\.ps1"/,
+  );
+  assert.doesNotMatch(
+    orchestrator,
+    /\$ProjectRoot\\zero2_extended_test_pack\\run_extended_tests\.ps1/,
+  );
+});
+
+test('dependency policy pins every js-yaml line to a patched release', async () => {
+  const packageDocument = JSON.parse(
+    await readFile(join(projectRoot, 'package.json'), 'utf8'),
+  );
+  assert.equal(packageDocument.dependencies['@nestjs/swagger'], '11.4.6');
+  assert.deepEqual(packageDocument.overrides, {
+    'js-yaml@>=3.0.0 <4.0.0': '3.15.1',
+    'js-yaml@>=4.0.0 <5.0.0': '4.3.1',
+    'js-yaml@>=5.0.0 <6.0.0': '5.2.2',
+  });
+
+  const lockDocument = JSON.parse(
+    await readFile(join(projectRoot, 'package-lock.json'), 'utf8'),
+  );
+  assert.equal(
+    lockDocument.packages['node_modules/@nestjs/swagger'].version,
+    '11.4.6',
+  );
+  assert.equal(lockDocument.packages['node_modules/js-yaml'].version, '4.3.1');
+  assert.equal(
+    lockDocument.packages[
+      'node_modules/@istanbuljs/load-nyc-config/node_modules/js-yaml'
+    ].version,
+    '3.15.1',
+  );
+  assert.equal(
+    lockDocument.packages['node_modules/@nestjs/swagger/node_modules/js-yaml']
+      .version,
+    '5.2.2',
+  );
+});
+
 test('Release Candidate packaging is tied to frozen hashes and reviewed main', async () => {
   const source = await readFile(
     join(projectRoot, 'scripts', 'create-backend-rc.mjs'),

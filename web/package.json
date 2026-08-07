@@ -1,6 +1,6 @@
 {
   "name": "zero2-mvp-web",
-  "version": "2.7.0-clinical-one-demo",
+  "version": "2.8.0-rc.1",
   "private": true,
   "type": "module",
   "engines": {
@@ -15,11 +15,9 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@tanstack/react-query": "5.101.4",
     "lucide-react": "1.25.0",
     "react": "19.2.8",
-    "react-dom": "19.2.8",
-    "react-router": "8.3.0"
+    "react-dom": "19.2.8"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "7.0.0",

@@ -1,5 +1,10 @@
 # ZERO2 Monitoring Dashboard — Clinical One Control Plane
 
+> Integrated package note (7 August 2026): the Docker `web` service now serves
+> the approved clinical monitoring UI. It uses the same-origin `/api/v1` proxy,
+> includes the ZERO2 favicon, and presents a login-only unauthenticated screen.
+> See `docs/FRONTEND_REPLACEMENT_2026-08-07.md` for the replacement contract.
+
 Current backend baseline: `2.8.0-rc.1`
 Runtime scope: React web application + NestJS API + background worker + PostgreSQL
 
