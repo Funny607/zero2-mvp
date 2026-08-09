@@ -143,6 +143,7 @@ test('forbids credentials, local evidence, build products, and dependency trees'
     'private-data/subject.csv',
     'sensitive-data/subject.csv',
     'database-backups/zero2.dump',
+    'zero2-backups/manifest.json',
     'data/local.db',
     'uploads/private.csv',
     'packages/example/node_modules/library/index.js',

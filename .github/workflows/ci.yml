@@ -51,6 +51,9 @@ jobs:
       - name: Verify the complete product release contract
         run: npm run release:check
 
+      - name: Verify the optional local operations contract
+        run: npm run ops:check
+
       - name: Audit backend dependency tree
         run: npm audit --audit-level=high
 
@@ -97,6 +100,12 @@ jobs:
 
       - name: Verify the generated Stage 1 release evidence
         run: npm run release:check -- --latest-report
+
+      - name: Run isolated local backup and restore acceptance
+        run: >-
+          npm run ops:backup-restore:test --
+          --output "$RUNNER_TEMP/zero2-backups"
+          --report "$RUNNER_TEMP/zero2-restore-report.json"
 
       - name: Run frozen role, response, security, and performance gate
         run: node scripts/verify-backend-rc-runtime.mjs

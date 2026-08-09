@@ -24,6 +24,12 @@ the product scope; they ensure that the complete accepted product and a
 sanitized Batch 8B PASS report are packaged together under the same scope and
 version claims.
 
+Batch 8D adds `contracts/local-operations.v1.json` as an optional single-host
+Windows/Docker operational extension. Its backup, isolated restore verification,
+diagnostic, logging, deploy and update helpers do not change the clinical
+product or claim organisation production hosting. Existing data volumes are
+never deleted and in-place restoration remains prohibited.
+
 Changing the current scope requires an intentional edit to both JSON contracts,
 matching code and tests, and review through a separate pull request. Historical
 text alone cannot expand the product.

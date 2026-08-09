@@ -42,6 +42,7 @@ uat-subject-export.csv
 *.dump
 *.backup
 database-backups/
+zero2-backups/
 data/
 
 # Sensitive Clinical One / EDC exports

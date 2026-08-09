@@ -40,6 +40,7 @@ const EXPECTED_FORBIDDEN_PATHS = Object.freeze([
   'private-data/',
   'sensitive-data/',
   'database-backups/',
+  'zero2-backups/',
   'data/',
   'uploads/',
 ]);

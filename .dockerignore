@@ -17,6 +17,11 @@ docs
 *.pyc
 stress-output
 data
+reports
+release
+database-backups
+zero2-backups
+clinical_one.json
 .pytest_cache
 zero2_extended_test_pack/.pytest_cache
 zero2_extended_test_pack
