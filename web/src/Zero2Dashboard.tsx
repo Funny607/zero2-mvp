@@ -85,6 +85,7 @@ import {
   formatDateTime,
   importBatchFromApi,
   jobFromApi,
+  savedFiltersFromSidebar,
   subjectFromApi,
 } from './api/adapters';
 import type {
@@ -94,6 +95,7 @@ import type {
   ApiDashboardSummary,
   ApiHealth,
   ApiReportList,
+  ApiSavedFilter,
   ApiSavedCriterion,
   ApiStage1Contract,
   ApiSubjectDetail,
@@ -113,10 +115,15 @@ type SubjectFilterSeed = {
   newThisWeek?: boolean;
   profileKey?: string;
   configuredValues?: Record<string, string>;
+  savedFilterId?: string;
 };
 type ConfiguredSubjectResult = {
   profileKey: string;
   criteriaKey: string;
+  data: Subject[];
+};
+type SavedSubjectResult = {
+  savedFilterId: string;
   data: Subject[];
 };
 
@@ -225,6 +232,16 @@ function SessionRestorePage() {
 
 type NavigationItem = { key: Exclude<View, 'subject'>; label: string; icon: LucideIcon };
 
+export function canAccessView(view: View, permissions: ApiUser['permissions']) {
+  if (view === 'dashboard' || view === 'system') return true;
+  if (['clinical', 'subjects', 'subject', 'provenance'].includes(view)) return permissions.includes('subject:read');
+  if (view === 'filters' || view === 'configuration') return permissions.includes('config:read');
+  if (view === 'sync') return permissions.includes('sync:read');
+  if (view === 'imports' || view === 'jobs') return permissions.includes('import:manage');
+  if (view === 'audit') return permissions.includes('audit:read');
+  return false;
+}
+
 const clinicalNavigation: NavigationItem[] = [
   { key: 'clinical', label: 'Overview', icon: Database },
   { key: 'subjects', label: 'Subjects', icon: Users },
@@ -249,16 +266,7 @@ function NavigationButton({ item, active, onSelect }: { item: NavigationItem; ac
 function AppShell({ view, subjectParent, user, busy, onNavigate, onLogout, children }: { view: View; subjectParent: 'subjects' | 'clinical'; user: ApiUser; busy: boolean; onNavigate: (view: Exclude<View, 'subject'>) => void; onLogout: () => void; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const activeView = view === 'subject' ? subjectParent : view;
-  const allowed = (item: NavigationItem) => {
-    if (item.key === 'system') return true;
-    if (['clinical', 'subjects', 'provenance'].includes(item.key)) return user.permissions.includes('subject:read');
-    if (item.key === 'filters' || item.key === 'configuration') return user.permissions.includes('config:read');
-    if (item.key === 'sync') return user.permissions.includes('sync:read');
-    if (item.key === 'imports') return user.permissions.includes('import:manage');
-    if (item.key === 'jobs') return user.permissions.includes('import:manage');
-    if (item.key === 'audit') return user.permissions.includes('audit:read');
-    return true;
-  };
+  const allowed = (item: NavigationItem) => canAccessView(item.key, user.permissions);
   const initials = (user.name || user.email).split(/\s|@/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join('');
   return (
     <div className="app-shell">
@@ -301,7 +309,7 @@ function MetricCard({ label, value, caption, tone, onClick }: { label: string; v
   return <button type="button" className={`metric-card metric-card--${tone}`} onClick={onClick}><span>{label}</span><strong>{value}</strong><small>{caption}</small></button>;
 }
 
-function DashboardPage({ subjects, summary, onOpenSubjects, onOpenSubject, onOpenJobs, onRefresh }: { subjects: Subject[]; summary?: ApiDashboardSummary | null; onOpenSubjects: (seed?: SubjectFilterSeed) => void; onOpenSubject: (subject: Subject) => void; onOpenJobs: () => void; onRefresh: () => void }) {
+function DashboardPage({ subjects, summary, canViewSync, onOpenSubjects, onOpenSubject, onOpenSync, onRefresh }: { subjects: Subject[]; summary?: ApiDashboardSummary | null; canViewSync: boolean; onOpenSubjects: (seed?: SubjectFilterSeed) => void; onOpenSubject: (subject: Subject) => void; onOpenSync: () => void; onRefresh: () => void }) {
   const overdue = subjects.filter((subject) => subject.overallStatus === 'OVERDUE');
   const newSubjects = subjects.filter((subject) => subject.isNewThisWeek);
   const pendingReview = subjects.filter((subject) => subject.centralReviewSent !== true);
@@ -328,7 +336,7 @@ function DashboardPage({ subjects, summary, onOpenSubjects, onOpenSubject, onOpe
       <Card className="data-freshness-banner">
         <div className="data-freshness-banner__icon"><Database size={21} /></div>
         <div><span className="eyebrow">Clinical One data</span><h2>Latest successful sync: {summary?.lastSyncAt ? formatDateTime(summary.lastSyncAt) : 'Not yet recorded'}</h2><p>{summary ? `${summary.totalSubjects} visible subjects available in the monitoring projection` : 'Dashboard summary is unavailable.'}</p></div>
-        <div className="button-row"><StatusBadge status={summary?.lastSyncAt ? 'Operational' : 'Unavailable'} /><button type="button" className="button button--ghost" onClick={onOpenJobs}>View sync activity <ArrowRight size={16} /></button></div>
+        <div className="button-row"><StatusBadge status={summary?.lastSyncAt ? 'Operational' : 'Unavailable'} />{canViewSync ? <button type="button" className="button button--ghost" onClick={onOpenSync}>View sync activity <ArrowRight size={16} /></button> : null}</div>
       </Card>
 
       <div className="dashboard-clinical-grid">
@@ -361,7 +369,7 @@ function dueCaption(subject: Subject) {
   return `Due in ${subject.daysToDue} days`;
 }
 
-function ClinicalOnePage({ subjects, contract, c1Status, onOpenSubjects, onOpenProvenance, onOpenSync, onOpenSubject }: { subjects: Subject[]; contract?: ApiStage1Contract | null; c1Status?: ApiC1Status | null; onOpenSubjects: (seed?: SubjectFilterSeed) => void; onOpenProvenance: () => void; onOpenSync: () => void; onOpenSubject: (subject: Subject) => void }) {
+function ClinicalOnePage({ subjects, contract, c1Status, canViewSync, onOpenSubjects, onOpenProvenance, onOpenSync, onOpenSubject }: { subjects: Subject[]; contract?: ApiStage1Contract | null; c1Status?: ApiC1Status | null; canViewSync: boolean; onOpenSubjects: (seed?: SubjectFilterSeed) => void; onOpenProvenance: () => void; onOpenSync: () => void; onOpenSubject: (subject: Subject) => void }) {
   const outstanding = subjects.filter((subject) => subject.centralReviewSent !== true);
   const overdue = subjects.filter((subject) => subject.overallStatus === 'OVERDUE');
   const unassigned = subjects.filter((subject) => !subject.nsc);
@@ -375,7 +383,7 @@ function ClinicalOnePage({ subjects, contract, c1Status, onOpenSubjects, onOpenP
   const integrationStatus = c1Status ? (syncIsRunnable(c1Status) ? 'Operational' : 'Blocked') : 'Unavailable';
 
   return <div className="page">
-    <PageHeader eyebrow="Clinical data workspace" title="Clinical One" description="Review mapped clinical data, central-review readiness, field provenance and synchronisation from one dedicated area." actions={<div className="button-row"><StatusBadge status={integrationStatus} /><button type="button" className="button button--primary" onClick={onOpenSync}><RefreshCw size={17} /> Open synchronisation</button></div>} />
+    <PageHeader eyebrow="Clinical data workspace" title="Clinical One" description="Review mapped clinical data, central-review readiness, field provenance and synchronisation from one dedicated area." actions={<div className="button-row"><StatusBadge status={integrationStatus} />{canViewSync ? <button type="button" className="button button--primary" onClick={onOpenSync}><RefreshCw size={17} /> Open synchronisation</button> : null}</div>} />
     <Card className="clinical-one-hero-card">
       <div className="clinical-one-hero-card__identity"><div className="clinical-one-hero-card__icon"><Database size={24} /></div><div><span className="eyebrow">Source of truth</span><h2>Oracle Clinical One</h2><p>Subject, visit, form, question and verification data is mapped into ZERO2 as read-only monitoring outcomes under the {humanize(approvalStatus).toLowerCase()} Stage 1 contract.</p></div></div>
       <div className="clinical-data-flow" aria-label="Clinical One data flow"><span>Clinical One</span><ArrowRight size={17} /><span>{humanize(mappingStatus)} mapping</span><ArrowRight size={17} /><span>ZERO2 monitoring</span></div>
@@ -828,13 +836,20 @@ async function loadFilterProfilesFromApi() {
   return hydrated.map(configurationProfileFromApi);
 }
 
-function SubjectsPage({ subjects, configuredResult, seed, profiles, canExport, onRunConfiguredFilter, onOpenSubject, onExport }: {
+function SubjectsPage({ subjects, configuredResult, savedResult, seed, profiles, personalSavedFilters, canExport, canManageSavedFilters, onRunConfiguredFilter, onApplySavedFilter, onCreateSavedFilter, onDeleteSavedFilter, onExportSavedFilter, onOpenSubject, onExport }: {
   subjects: Subject[];
   configuredResult?: ConfiguredSubjectResult | null;
+  savedResult?: SavedSubjectResult | null;
   seed: SubjectFilterSeed;
   profiles: FilterProfile[];
+  personalSavedFilters: ApiSavedFilter[];
   canExport: boolean;
+  canManageSavedFilters: boolean;
   onRunConfiguredFilter: (criteria: SubjectFilterSeed) => void;
+  onApplySavedFilter: (filter: ApiSavedFilter) => void;
+  onCreateSavedFilter: (name: string, filters: ApiSavedCriterion[], sortBy: string, sortOrder: 'asc' | 'desc') => void;
+  onDeleteSavedFilter: (filter: ApiSavedFilter) => void;
+  onExportSavedFilter: (filter: ApiSavedFilter) => void;
   onOpenSubject: (subject: Subject) => void;
   onExport: (subjects: Subject[]) => void;
 }) {
@@ -847,6 +862,8 @@ function SubjectsPage({ subjects, configuredResult, seed, profiles, canExport, o
   const [registrationWindow, setRegistrationWindow] = useState<'NEW_THIS_WEEK' | ''>(seed.newThisWeek ? 'NEW_THIS_WEEK' : '');
   const [profileKey, setProfileKey] = useState(seed.profileKey ?? '');
   const [configuredValues, setConfiguredValues] = useState<Record<string, string>>(seed.configuredValues ?? {});
+  const [savedFilterId, setSavedFilterId] = useState(seed.savedFilterId ?? '');
+  const [savedViewName, setSavedViewName] = useState('');
   const [sortBy, setSortBy] = useState<SubjectSort>('daysToDue');
   const [ascending, setAscending] = useState(true);
   const selectedProfile = profiles.find((profile) => profile.key === profileKey);
@@ -862,7 +879,15 @@ function SubjectsPage({ subjects, configuredResult, seed, profiles, canExport, o
       && configuredResult?.profileKey === profileKey
       && configuredResult.criteriaKey === criteriaKey,
   );
-  const sourceSubjects = configuredQueryApplied ? configuredResult!.data : subjects;
+  const savedQueryApplied = Boolean(
+    savedFilterId && savedResult?.savedFilterId === savedFilterId,
+  );
+  const sourceSubjects = savedQueryApplied
+    ? savedResult!.data
+    : configuredQueryApplied
+      ? configuredResult!.data
+      : subjects;
+  const selectedSavedFilter = personalSavedFilters.find((filter) => filter.id === savedFilterId);
 
   const filtered = useMemo(() => sourceSubjects.filter((subject) => {
     const standardMatch = subjectMatchesFilters(subject, { query, site, status, due, domain, nsc, newThisWeek: registrationWindow === 'NEW_THIS_WEEK' });
@@ -882,12 +907,32 @@ function SubjectsPage({ subjects, configuredResult, seed, profiles, canExport, o
     if (field === sortBy) setAscending((current) => !current);
     else { setSortBy(field); setAscending(true); }
   };
-  const clear = () => { setQuery(''); setSite(''); setStatus(''); setDue(''); setDomain(''); setNsc(''); setRegistrationWindow(''); setConfiguredValues({}); };
+  const clearCriteria = () => { setQuery(''); setSite(''); setStatus(''); setDue(''); setDomain(''); setNsc(''); setRegistrationWindow(''); setConfiguredValues({}); };
+  const clear = () => { clearCriteria(); setSavedFilterId(''); };
   const activeFilters = Boolean(query || site || status || due || domain || nsc || registrationWindow || Object.values(configuredValues).some(Boolean));
   const selectProfile = (nextKey: string) => { clear(); setProfileKey(nextKey); };
+  const selectSavedFilter = (nextId: string) => { clearCriteria(); setProfileKey(''); setSavedFilterId(nextId); };
+  const personalCriteria = criteriaToApiFilters(currentCriteria);
+  const personalSort = sortBy === 'siteCode' ? 'site' : sortBy === 'daysToDue' ? 'stage1DueDate' : sortBy;
+  const unsupportedPersonalCriteria = Boolean(domain || nsc);
+  const savePersonalView = () => {
+    const name = savedViewName.trim();
+    if (!name || !personalCriteria.length || unsupportedPersonalCriteria) return;
+    onCreateSavedFilter(name, personalCriteria, personalSort, ascending ? 'asc' : 'desc');
+    setSavedViewName('');
+  };
   return (
     <div className="page page--wide">
       <PageHeader eyebrow="Central review monitoring" title="Subjects" description="Use the clinical monitoring matrix to find exactly which tracker domain needs action." actions={canExport ? <button type="button" className="button button--secondary" onClick={() => onExport(filtered)}><Download size={17} /> Export current results</button> : undefined} />
+      <section className="profile-selector personal-saved-view-panel" aria-label="Personal saved views">
+        <ListFilter size={19} aria-hidden="true" />
+        <div><h2>Personal saved views</h2><p>Private to your account and pinned to the active approved filter contract.</p></div>
+        <label>Saved view<select aria-label="Saved personal view" value={savedFilterId} onChange={(event) => selectSavedFilter(event.target.value)}><option value="">Choose a saved view</option>{personalSavedFilters.map((filter) => <option key={filter.id} value={filter.id}>{filter.name}{filter.isDefault ? ' · default' : ''}{filter.configuration.isCurrent ? '' : ' · update required'}</option>)}</select></label>
+        <div className="button-row"><button type="button" className="button button--secondary" disabled={!selectedSavedFilter} onClick={() => selectedSavedFilter && onApplySavedFilter(selectedSavedFilter)}>Apply view</button>{canExport ? <button type="button" className="button button--ghost" disabled={!selectedSavedFilter} onClick={() => selectedSavedFilter && onExportSavedFilter(selectedSavedFilter)}><Download size={16} /> Export view</button> : null}{canManageSavedFilters ? <button type="button" className="button button--ghost" disabled={!selectedSavedFilter} onClick={() => selectedSavedFilter && onDeleteSavedFilter(selectedSavedFilter)}><Trash2 size={16} /> Delete</button> : null}</div>
+        {canManageSavedFilters ? <><label>New view name<input aria-label="New saved view name" value={savedViewName} onChange={(event) => setSavedViewName(event.target.value.slice(0, 100))} maxLength={100} placeholder="My central review queue" /></label><button type="button" className="button button--primary" disabled={!savedViewName.trim() || !personalCriteria.length || unsupportedPersonalCriteria} onClick={savePersonalView}>Save current view</button></> : null}
+        {unsupportedPersonalCriteria ? <p className="text-warning">Clinical-domain and unassigned-only controls are temporary interface filters and cannot be persisted as a server saved view.</p> : null}
+        {savedFilterId && !savedQueryApplied ? <p>Select Apply view to run this saved definition against the backend.</p> : null}
+      </section>
       <section className="profile-selector" aria-label="Subject filter source">
         <ListFilter size={19} aria-hidden="true" />
         <label>Filter source<select value={profileKey} onChange={(event) => selectProfile(event.target.value)}><option value="">Standard subject search</option>{profiles.map((profile) => { const active = activeFilterVersion(profile); return <option key={profile.key} value={profile.key} disabled={!active}>{profile.name}{active ? ` · active v${active.versionNumber}` : ' · no active version'}</option>; })}</select></label>
@@ -1195,17 +1240,19 @@ export default function App() {
   const [signedIn, setSignedIn] = useState(false);
   const [sessionChecked, setSessionChecked] = useState(() => !getAccessToken());
   const sessionRestore = useRef<Promise<void> | null>(null);
-  const [user, setUser] = useState<ApiUser>({ id: '', email: '', role: 'VIEWER', permissions: [] });
+  const [user, setUser] = useState<ApiUser>({ id: '', email: '', role: 'READ_ONLY', permissions: [] });
   const [busy, setBusy] = useState(false);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const [view, setView] = useState<View>('dashboard');
   const [subjectParent, setSubjectParent] = useState<'subjects' | 'clinical'>('subjects');
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [configuredSubjectResult, setConfiguredSubjectResult] = useState<ConfiguredSubjectResult | null>(null);
+  const [savedSubjectResult, setSavedSubjectResult] = useState<SavedSubjectResult | null>(null);
   const [selectedId, setSelectedId] = useState('');
   const [subjectTab, setSubjectTab] = useState<SubjectTab>('monitoring');
   const [filterSeed, setFilterSeed] = useState<SubjectFilterSeed>({});
   const [filterProfiles, setFilterProfiles] = useState<FilterProfile[]>([]);
+  const [personalSavedFilters, setPersonalSavedFilters] = useState<ApiSavedFilter[]>([]);
   const [nscOpen, setNscOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [batches, setBatches] = useState<ImportBatch[]>([]);
@@ -1219,7 +1266,8 @@ export default function App() {
   const [health, setHealth] = useState<ApiHealth | null>(null);
   const [c1Status, setC1Status] = useState<ApiC1Status | null>(null);
   const [c1Runs, setC1Runs] = useState<ApiC1Run[] | undefined>(undefined);
-  const selectedSubject = configuredSubjectResult?.data.find((subject) => subject.id === selectedId)
+  const selectedSubject = savedSubjectResult?.data.find((subject) => subject.id === selectedId)
+    ?? configuredSubjectResult?.data.find((subject) => subject.id === selectedId)
     ?? subjects.find((subject) => subject.id === selectedId)
     ?? subjects[0];
   const notify = (message: string) => { setToast(message); window.setTimeout(() => setToast(null), 3200); };
@@ -1227,11 +1275,13 @@ export default function App() {
   const clearWorkspaceState = () => {
     setSubjects([]);
     setConfiguredSubjectResult(null);
+    setSavedSubjectResult(null);
     setSelectedId('');
     setSubjectDetails({});
     setSubjectReports({});
     setSubjectAudits({});
     setFilterProfiles([]);
+    setPersonalSavedFilters([]);
     setBatches([]);
     setJobs([]);
     setDashboardSummary(null);
@@ -1244,7 +1294,7 @@ export default function App() {
   const endSession = () => {
     setAccessToken(null);
     setSignedIn(false);
-    setUser({ id: '', email: '', role: 'VIEWER', permissions: [] });
+    setUser({ id: '', email: '', role: 'READ_ONLY', permissions: [] });
     clearWorkspaceState();
     setView('dashboard');
   };
@@ -1263,7 +1313,14 @@ export default function App() {
     setWorkspaceError(null);
     try { await work(); } catch (failure) { reportError(failure); } finally { setBusy(false); }
   };
-  const navigate = (next: Exclude<View, 'subject'>) => { setView(next); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+  const navigate = (next: Exclude<View, 'subject'>) => {
+    if (!canAccessView(next, user.permissions)) {
+      reportError(new Error('Your current role cannot open this workspace.'));
+      return;
+    }
+    setView(next);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
   const openSubjects = (seed: SubjectFilterSeed = {}) => { setFilterSeed(seed); navigate('subjects'); };
   const openSubject = (subject: Subject, parent: 'subjects' | 'clinical' = 'subjects') => {
     setSelectedId(subject.id);
@@ -1302,6 +1359,9 @@ export default function App() {
     const permissions = new Set(activeUser.permissions);
     const optionalTasks: Array<Promise<void>> = [];
     if (permissions.has('config:read')) optionalTasks.push(loadFilterProfilesFromApi().then(setFilterProfiles));
+    if (permissions.has('saved-filter:read')) {
+      optionalTasks.push(api.savedFilterSidebar().then((sidebar) => setPersonalSavedFilters(savedFiltersFromSidebar(sidebar))));
+    }
     if (permissions.has('import:manage')) {
       optionalTasks.push(api.importBatches().then((items) => setBatches(items.map(importBatchFromApi))));
       optionalTasks.push(api.jobs().then((response) => setJobs((Array.isArray(response) ? response : response.data).map(jobFromApi))));
@@ -1436,7 +1496,7 @@ export default function App() {
   const queueRecalculation = () => void runAction(async () => { const job = await api.recalculate(); setJobs((current) => [jobFromApi(job), ...current]); notify('Monitoring recalculation queued.'); });
   const saveNsc = (value: string, reason: string) => {
     setNscOpen(false);
-    void runAction(async () => { const detail = await api.updateNsc(selectedId, value || null, reason); const updated = subjectFromApi(detail.subject); setSubjects((current) => current.map((subject) => subject.id === selectedId ? updated : subject)); setConfiguredSubjectResult((current) => current ? { ...current, data: current.data.map((subject) => subject.id === selectedId ? updated : subject) } : null); setSubjectDetails((current) => ({ ...current, [selectedId]: detail })); notify('NSC assignment and audit history updated.'); });
+    void runAction(async () => { const detail = await api.updateNsc(selectedId, value || null, reason); const updated = subjectFromApi(detail.subject); setSubjects((current) => current.map((subject) => subject.id === selectedId ? updated : subject)); setConfiguredSubjectResult((current) => current ? { ...current, data: current.data.map((subject) => subject.id === selectedId ? updated : subject) } : null); setSavedSubjectResult((current) => current ? { ...current, data: current.data.map((subject) => subject.id === selectedId ? updated : subject) } : null); setSubjectDetails((current) => ({ ...current, [selectedId]: detail })); notify('NSC assignment and audit history updated.'); });
   };
   const syncActionAllowed = (action: ClinicalOneAction, run?: ApiC1Run) => {
     const capability = run
@@ -1458,7 +1518,43 @@ export default function App() {
     const filters = criteriaToApiFilters(criteria);
     if (!filters.length) { reportError(new Error('Choose at least one configured value before running the query.')); return; }
     const criteriaKey = JSON.stringify(filters);
-    void runAction(async () => { const response = await api.queryAllConfigurationSubjects(criteria.profileKey!, filters); setConfiguredSubjectResult({ profileKey: criteria.profileKey!, criteriaKey, data: response.data.map(subjectFromApi) }); notify(`Active ${criteria.profileKey} configuration query applied.`); });
+    void runAction(async () => { const response = await api.queryAllConfigurationSubjects(criteria.profileKey!, filters); setSavedSubjectResult(null); setConfiguredSubjectResult({ profileKey: criteria.profileKey!, criteriaKey, data: response.data.map(subjectFromApi) }); notify(`Active ${criteria.profileKey} configuration query applied.`); });
+  };
+  const refreshPersonalSavedFilters = async () => {
+    const sidebar = await api.savedFilterSidebar();
+    setPersonalSavedFilters(savedFiltersFromSidebar(sidebar));
+  };
+  const applyPersonalSavedFilter = (filter: ApiSavedFilter) => {
+    void runAction(async () => {
+      const response = await api.querySavedFilter(filter.id);
+      setConfiguredSubjectResult(null);
+      setSavedSubjectResult({ savedFilterId: filter.id, data: response.data.map(subjectFromApi) });
+      setFilterSeed({ savedFilterId: filter.id });
+      notify(`Personal view “${filter.name}” applied.`);
+    });
+  };
+  const createPersonalSavedFilter = (name: string, filters: ApiSavedCriterion[], sortBy: string, sortOrder: 'asc' | 'desc') => {
+    void runAction(async () => {
+      await api.createSavedFilter({ profileKey: 'subject-dashboard', name, description: 'Personal Stage 1 subject view', filters, sortBy, sortOrder, isDefault: false, displayOrder: 0 });
+      await refreshPersonalSavedFilters();
+      notify(`Personal view “${name}” saved.`);
+    });
+  };
+  const deletePersonalSavedFilter = (filter: ApiSavedFilter) => {
+    void runAction(async () => {
+      const result = await api.deleteSavedFilter(filter.id, filter.revision);
+      if (!result.deleted) throw new Error('The backend did not confirm saved-view deletion.');
+      if (savedSubjectResult?.savedFilterId === filter.id) setSavedSubjectResult(null);
+      await refreshPersonalSavedFilters();
+      setFilterSeed({});
+      notify(`Personal view “${filter.name}” deleted.`);
+    });
+  };
+  const exportPersonalSavedFilter = (filter: ApiSavedFilter) => {
+    void runAction(async () => {
+      await api.exportSavedFilter(filter.id);
+      notify(`Personal view “${filter.name}” exported.`);
+    });
   };
   const rebuildReports = () => { void runAction(async () => { await api.rebuildReports(selectedId); const reports = await api.reports(selectedId); setSubjectReports((current) => ({ ...current, [selectedId]: reports })); notify('Stage 2 report projection rebuilt.'); }); };
   const refreshAudit = () => { void runAction(async () => { setAuditEntries(await api.audit()); notify('Audit history refreshed.'); }); };
@@ -1497,9 +1593,9 @@ export default function App() {
   const selectedFields = selectedDetail ? fieldsFromApi(selectedDetail) : undefined;
   return <AppShell view={view} subjectParent={subjectParent} user={user} busy={busy} onNavigate={(next) => { if (next === 'subjects') setFilterSeed({}); navigate(next); }} onLogout={endSession}>
     {workspaceError ? <div className="workspace-alert" role="alert"><AlertTriangle size={19} /><div><strong>Backend request did not complete</strong><p>{workspaceError}</p></div><button type="button" className="icon-button" aria-label="Dismiss" onClick={() => setWorkspaceError(null)}><X size={17} /></button></div> : null}
-    {view === 'dashboard' ? <DashboardPage subjects={subjects} summary={dashboardSummary} onOpenSubjects={openSubjects} onOpenSubject={openSubject} onOpenJobs={() => navigate('sync')} onRefresh={refreshLiveWorkspace} /> : null}
-    {view === 'clinical' ? <ClinicalOnePage subjects={subjects} contract={stage1Contract} c1Status={c1Status} onOpenSubjects={openSubjects} onOpenProvenance={() => navigate('provenance')} onOpenSync={() => navigate('sync')} onOpenSubject={(subject) => openSubject(subject, 'clinical')} /> : null}
-    {view === 'subjects' ? <SubjectsPage key={JSON.stringify(filterSeed)} subjects={subjects} configuredResult={configuredSubjectResult} seed={filterSeed} profiles={filterProfiles} canExport={hasPermission('export:read')} onRunConfiguredFilter={applyConfiguredFilterResults} onOpenSubject={openSubject} onExport={(current) => void runAction(async () => { await api.exportSubjectSelection(current.map((subject) => subject.id)); notify(`${current.length} current subject result${current.length === 1 ? '' : 's'} exported.`); })} /> : null}
+    {view === 'dashboard' ? <DashboardPage subjects={subjects} summary={dashboardSummary} canViewSync={hasPermission('sync:read')} onOpenSubjects={openSubjects} onOpenSubject={openSubject} onOpenSync={() => navigate('sync')} onRefresh={refreshLiveWorkspace} /> : null}
+    {view === 'clinical' ? <ClinicalOnePage subjects={subjects} contract={stage1Contract} c1Status={c1Status} canViewSync={hasPermission('sync:read')} onOpenSubjects={openSubjects} onOpenProvenance={() => navigate('provenance')} onOpenSync={() => navigate('sync')} onOpenSubject={(subject) => openSubject(subject, 'clinical')} /> : null}
+    {view === 'subjects' ? <SubjectsPage key={JSON.stringify(filterSeed)} subjects={subjects} configuredResult={configuredSubjectResult} savedResult={savedSubjectResult} seed={filterSeed} profiles={filterProfiles} personalSavedFilters={personalSavedFilters} canExport={hasPermission('export:read')} canManageSavedFilters={hasPermission('saved-filter:manage')} onRunConfiguredFilter={applyConfiguredFilterResults} onApplySavedFilter={applyPersonalSavedFilter} onCreateSavedFilter={createPersonalSavedFilter} onDeleteSavedFilter={deletePersonalSavedFilter} onExportSavedFilter={exportPersonalSavedFilter} onOpenSubject={openSubject} onExport={(current) => void runAction(async () => { await api.exportSubjectSelection(current.map((subject) => subject.id)); notify(`${current.length} current subject result${current.length === 1 ? '' : 's'} exported.`); })} /> : null}
     {view === 'filters' ? <FiltersPage profiles={filterProfiles} setProfiles={setFilterProfiles} canManage={hasPermission('config:manage')} liveActions={liveFilterActions} onApply={openSubjects} onNotify={notify} /> : null}
     {view === 'provenance' ? <FieldProvenancePage subjects={subjects} contract={stage1Contract} /> : null}
     {view === 'sync' ? <ClinicalSyncPage jobs={jobs} status={c1Status} contract={stage1Contract} runs={c1Runs} canTrigger={hasPermission('sync:trigger')} canViewJobs={hasPermission('import:manage')} canManageSchedule={hasPermission('sync:manage')} onSync={triggerSync} onRetry={retrySync} onReprocess={reprocessSync} onOpenJobs={() => navigate('jobs')} onRefresh={refreshLiveWorkspace} onSchedule={updateSchedule} /> : null}

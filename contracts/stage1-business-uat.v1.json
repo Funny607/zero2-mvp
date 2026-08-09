@@ -1,0 +1,160 @@
+{
+  "schemaVersion": 1,
+  "uatId": "zero2-stage1-business-uat-2026-08-09",
+  "scopeId": "zero2-stage1-mvp-2026-08-09",
+  "productVersion": "2.8.0-rc.1",
+  "purpose": "Repeatable end-to-end acceptance of the current Stage 1 business journeys",
+  "executionBoundary": {
+    "environment": "LOCAL_OR_CI_DOCKER_ONLY",
+    "persistence": "ZERO2_LOCAL_DEVELOPMENT_DATABASE",
+    "dataClass": "SYNTHETIC_TEST_DATA_ONLY",
+    "fixturePath": "samples/stage1-business-uat.csv",
+    "clinicalOneCredentialsRequired": false,
+    "clinicalOneOperationsAllowed": false,
+    "remoteTargetsAllowedByDefault": false,
+    "reportContainsSensitiveData": false,
+    "reportContainsSubjectIdentifiers": false,
+    "reportContainsAccessTokens": false
+  },
+  "personas": [
+    {
+      "role": "ADMIN",
+      "requiredPermissions": [
+        "subject:read",
+        "subject:write",
+        "subject:history:read",
+        "import:manage",
+        "export:read",
+        "audit:read",
+        "saved-filter:read",
+        "saved-filter:manage"
+      ]
+    },
+    {
+      "role": "NCC_MONITOR",
+      "requiredPermissions": [
+        "subject:read",
+        "subject:write",
+        "subject:history:read",
+        "export:read",
+        "saved-filter:read",
+        "saved-filter:manage"
+      ],
+      "forbiddenPermissions": ["import:manage", "audit:read"]
+    },
+    {
+      "role": "READ_ONLY",
+      "requiredPermissions": [
+        "subject:read",
+        "saved-filter:read",
+        "saved-filter:manage"
+      ],
+      "forbiddenPermissions": [
+        "subject:write",
+        "import:manage",
+        "export:read",
+        "audit:read",
+        "sync:read"
+      ]
+    }
+  ],
+  "journeys": [
+    {
+      "id": "RUNTIME_AND_WEB_SHELL",
+      "title": "API, database, worker, storage and accepted web shell are healthy",
+      "operations": [
+        "GET /api/v1/health/live",
+        "GET /api/v1/health/ready",
+        "GET /api/v1/health/system"
+      ]
+    },
+    {
+      "id": "AUTHENTICATION_AND_RBAC",
+      "title": "The three product personas receive the exact effective role boundary",
+      "operations": [
+        "POST /api/v1/auth/login",
+        "GET /api/v1/auth/me"
+      ]
+    },
+    {
+      "id": "C1_CSV_IMPORT_AND_DURABLE_JOB",
+      "title": "An administrator imports a synthetic Clinical One CSV through the worker",
+      "operations": [
+        "POST /api/v1/import/baseline",
+        "GET /api/v1/import/batches/{id}",
+        "GET /api/v1/jobs/{id}"
+      ]
+    },
+    {
+      "id": "DASHBOARD_RECONCILIATION",
+      "title": "Dashboard counts reconcile and data freshness advances after import",
+      "operations": ["GET /api/v1/dashboard/summary"]
+    },
+    {
+      "id": "SUBJECT_LIST_DETAIL_AND_PROJECTION",
+      "title": "Imported subjects are searchable and expose the approved Stage 1 detail",
+      "operations": [
+        "GET /api/v1/subjects",
+        "GET /api/v1/subjects/{id}",
+        "GET /api/v1/subjects/{id}/stages/{stageKey}",
+        "GET /api/v1/subjects/stage-definitions/stage1"
+      ]
+    },
+    {
+      "id": "NSC_ASSIGNMENT_AND_WORK_QUEUE",
+      "title": "A monitor assigns NSC and the subject appears in the central-review queue",
+      "operations": [
+        "PATCH /api/v1/subjects/{id}/manual-fields",
+        "GET /api/v1/subjects",
+        "GET /api/v1/subjects/{id}/assignment-history"
+      ]
+    },
+    {
+      "id": "PERSONAL_SAVED_FILTER",
+      "title": "A personal saved filter is owner-scoped, executable and removable",
+      "operations": [
+        "GET /api/v1/saved-filters/sidebar",
+        "POST /api/v1/saved-filters",
+        "GET /api/v1/saved-filters/{id}",
+        "POST /api/v1/saved-filters/{id}/query/subjects",
+        "DELETE /api/v1/saved-filters/{id}"
+      ]
+    },
+    {
+      "id": "CURRENT_AND_SELECTED_EXPORT",
+      "title": "Filtered and selected exports contain only the requested safe columns and rows",
+      "operations": [
+        "GET /api/v1/export/subjects",
+        "POST /api/v1/export/subjects/selection",
+        "GET /api/v1/saved-filters/{id}/export/subjects"
+      ]
+    },
+    {
+      "id": "AUDIT_REDACTION_AND_PROVENANCE",
+      "title": "NSC changes are auditable without exposing sensitive before/after payloads",
+      "operations": [
+        "GET /api/v1/subjects/{id}/history",
+        "GET /api/v1/audit"
+      ]
+    },
+    {
+      "id": "NEGATIVE_ROLE_BOUNDARIES",
+      "title": "Monitor and read-only personas cannot cross their denied business boundaries",
+      "operations": [
+        "GET /api/v1/import/batches",
+        "PATCH /api/v1/subjects/{id}/manual-fields",
+        "GET /api/v1/export/subjects",
+        "GET /api/v1/audit"
+      ]
+    }
+  ],
+  "acceptance": {
+    "requiredJourneyOutcome": "PASS",
+    "requiredOverallOutcome": "PASS",
+    "requiredImportTerminalStatuses": ["SUCCESS", "PARTIAL_SUCCESS"],
+    "requiredJobAttemptMinimum": 1,
+    "savedFilterCleanupRequired": true,
+    "dashboardCountReconciliationRequired": true,
+    "clinicalOneTriggerOrConfigurationEndpointsMustNotBeCalled": true
+  }
+}

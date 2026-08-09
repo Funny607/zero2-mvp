@@ -69,11 +69,16 @@ Batch 8A adds a machine-checked product-scope contract and requirement evidence
 map. CI now rejects missing implementation/test evidence, role drift, expanded
 subject writes, fabricated Clinical One acceptance, or excluded SSO/Stage 3
 routes entering the frozen API.
+Batch 8B adds a synthetic Stage 1 end-to-end business UAT, completes the React
+personal saved-view workflow, closes direct-navigation synchronization gaps for
+`READ_ONLY`, and runs the ten-journey acceptance in Docker CI. It neither reads
+Clinical One credentials nor changes the Batch 7 real-tenant acceptance state.
 
 ## Documentation
 
 - [Current authoritative product scope](docs/CURRENT_PRODUCT_SCOPE.md)
 - [Batch 8A scope and traceability gate](docs/BATCH8A_SCOPE_TRACEABILITY.md)
+- [Batch 8B Stage 1 business acceptance](docs/BATCH8B_STAGE1_BUSINESS_UAT.md)
 - [Sprint 1 implementation, corrected problems, and improvement roadmap](docs/SPRINT1_IMPLEMENTATION_FIXES_AND_ROADMAP.md)
 - [Backend API reference](docs/API_REFERENCE.md)
 - [Code-audit handoff, preserved behaviour, and remaining approvals](docs/CODE_AUDIT_HANDOFF.md)
@@ -132,6 +137,10 @@ Batch 8A adds 19 explicitly classified requirements, 25 traced API operations,
 and five scope-drift tests. `npm run verify:batch8a` runs the scope gate together
 with the complete Batch 7 regression, builds, contracts, lint, and dependency
 audits.
+Batch 8B adds 10 executable Stage 1 business journeys over 26 frozen API
+operations, nine UAT contract/safety tests, and four additional web tests.
+`npm run verify:batch8b` retains the complete Batch 8A qualification and adds
+the UAT contract gate; the Docker CI job also executes the live synthetic path.
 Coverage includes durable sync windows, scheduling claims, cursor/lease safety, API/mapping gates,
 snapshot projection, report projection, permissions, DTOs, worker ownership,
 dependency health, import integration, sensitive-detail contracts, web API
@@ -702,6 +711,25 @@ security checks, the NestJS production build, Prisma validation, frontend
 Vitest suites, TypeScript build, and the Vite production bundle. CI uses
 `npm run lint:check` so validation never rewrites source files.
 
+Run the complete Batch 8B source qualification with:
+
+```powershell
+npm run verify:batch8b
+```
+
+After the local Docker stack is healthy, run its live synthetic business
+acceptance with:
+
+```powershell
+npm run dev:up
+npm run dev:verify
+npm run stage1:uat
+```
+
+This local UAT uses `samples/stage1-business-uat.csv`, never loads Clinical One
+credentials, and writes only a sanitized ignored report under
+`reports/stage1-business-uat/`.
+
 ### Phase 6 backend Release Candidate gate
 
 The complete Windows/Docker backend freeze command is:
@@ -730,8 +758,9 @@ pull requests:
    validation, and complete dependency audits;
 2. a clean Docker/PostgreSQL deployment, exact migration and seed verification,
    repeat-safety and restart checks, Filter/extended E2E, five-role runtime
-   authorization, response/security/performance gates, isolated Clinical One
-   fixture E2E, and final service-health verification.
+   authorization, ten-journey Stage 1 business acceptance,
+   response/security/performance gates, isolated Clinical One fixture E2E, and
+   final service-health verification.
 
 The second job always removes its isolated CI volumes after completion. It does
 not target or delete a developer's named volumes.

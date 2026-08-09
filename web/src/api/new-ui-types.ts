@@ -16,11 +16,18 @@ export type Permission =
   | 'report:read'
   | 'report:manage';
 
+export type ApiUserRole =
+  | 'ADMIN'
+  | 'DATA_MANAGER'
+  | 'NCC_MONITOR'
+  | 'AUDITOR'
+  | 'READ_ONLY';
+
 export type ApiUser = {
   id: string;
   email: string;
   name?: string | null;
-  role: 'ADMIN' | 'DATA_MANAGER' | 'NCC_MONITOR' | 'AUDITOR' | 'VIEWER' | string;
+  role: ApiUserRole;
   permissions: Permission[];
 };
 
@@ -138,12 +145,20 @@ export type ApiFilterContract = {
   filters: Array<{ key: string; label: string; description?: string | null; operator: string; valueType: string; allowedValues?: string[] | null; cardinality: 'ONE' | 'MANY' | 'RANGE'; displayOrder: number }>;
 };
 
+export type ApiSavedFilterCollection = {
+  profileKey: string;
+  activeConfiguration?: {
+    versionNumber: number;
+    checksum: string;
+    status: string;
+  } | null;
+  limits: { maxSavedFilters: number };
+  data: ApiSavedFilter[];
+};
+
 export type ApiSavedFilterSidebar = {
-  contract?: ApiFilterContract;
-  filterContract?: ApiFilterContract;
-  savedFilters?: ApiSavedFilter[];
-  data?: ApiSavedFilter[];
-  limit?: number;
+  contract: ApiFilterContract;
+  savedFilters: ApiSavedFilterCollection;
 };
 
 export type ApiImportBatch = Record<string, unknown> & {

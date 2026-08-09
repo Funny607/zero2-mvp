@@ -89,6 +89,9 @@ jobs:
         shell: pwsh
         run: ./scripts/verify_docker_stack.ps1 -SkipBuild -RunExtendedTests -WaitTimeoutSeconds 300
 
+      - name: Run Stage 1 business acceptance
+        run: npm run stage1:uat
+
       - name: Run frozen role, response, security, and performance gate
         run: node scripts/verify-backend-rc-runtime.mjs
 

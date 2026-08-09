@@ -1,6 +1,6 @@
 import type { BackgroundJob, ClinicalField, DomainKey, ImportBatch, OverallStatus, Subject } from '../data';
 import type { FilterDefinition, FilterProfile, FilterVersion, FilterVersionStatus } from '../filterConfig';
-import type { ApiConfigurationFilter, ApiConfigurationProfile, ApiConfigurationVersion, ApiEffectiveField, ApiImportBatch, ApiJob, ApiSavedFilter, ApiSubject, ApiSubjectDetail } from './new-ui-types';
+import type { ApiConfigurationFilter, ApiConfigurationProfile, ApiConfigurationVersion, ApiEffectiveField, ApiImportBatch, ApiJob, ApiSavedFilter, ApiSavedFilterSidebar, ApiSubject, ApiSubjectDetail } from './new-ui-types';
 
 const validStatuses = new Set<OverallStatus>(['COMPLETE', 'PENDING', 'MISSING', 'OVERDUE', 'NOT_APPLICABLE']);
 
@@ -140,6 +140,14 @@ export function domainForField(key: string): DomainKey {
 export function savedFilterCriteria(filter: ApiSavedFilter) {
   const values = Object.fromEntries(filter.filters.map((criterion) => [criterion.key, Array.isArray(criterion.value) ? criterion.value.join(',') : String(criterion.value ?? '')]));
   return { profileKey: filter.profileKey, configuredValues: values };
+}
+
+export function savedFiltersFromSidebar(sidebar: ApiSavedFilterSidebar) {
+  return [...sidebar.savedFilters.data].sort((left, right) => {
+    if (left.isDefault !== right.isDefault) return left.isDefault ? -1 : 1;
+    if (left.displayOrder !== right.displayOrder) return left.displayOrder - right.displayOrder;
+    return left.name.localeCompare(right.name, 'en-AU');
+  });
 }
 
 export function importBatchFromApi(batch: ApiImportBatch): ImportBatch {

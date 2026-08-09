@@ -158,7 +158,7 @@ export const api = {
   savedFilterSidebar: (profileKey = 'subject-dashboard') => apiRequest<ApiSavedFilterSidebar>(`/saved-filters/sidebar${queryString({ profileKey })}`),
   createSavedFilter: (body: { profileKey: string; name: string; description?: string; filters: ApiSavedCriterion[]; sortBy: string; sortOrder: 'asc' | 'desc'; isDefault: boolean; displayOrder: number }) => apiRequest<ApiSavedFilter>('/saved-filters', { method: 'POST', body: JSON.stringify(body) }),
   updateSavedFilter: (id: string, body: Record<string, unknown>) => apiRequest<ApiSavedFilter>(`/saved-filters/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
-  deleteSavedFilter: (id: string, expectedRevision: number) => apiRequest<{ id: string }>(`/saved-filters/${id}${queryString({ expectedRevision })}`, { method: 'DELETE' }),
+  deleteSavedFilter: (id: string, expectedRevision: number) => apiRequest<{ id: string; deleted: boolean }>(`/saved-filters/${id}${queryString({ expectedRevision })}`, { method: 'DELETE' }),
   rebaseSavedFilter: (id: string, expectedRevision: number) => apiRequest<ApiSavedFilter & { rebased?: boolean }>(`/saved-filters/${id}/rebase`, { method: 'POST', body: JSON.stringify({ expectedRevision }) }),
   querySavedFilter: (id: string) => apiRequest<ApiSubjectList>(`/saved-filters/${id}/query/subjects`, { method: 'POST', body: JSON.stringify({ page: 1, pageSize: 100 }) }),
   exportSavedFilter: (id: string) => apiDownload(`/saved-filters/${id}/export/subjects`, 'zero2-saved-filter-subjects.csv'),
