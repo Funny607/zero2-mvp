@@ -100,7 +100,7 @@
     {
       "key": "central_review_due_range",
       "label": "Central Review Due Date Range",
-      "description": "Inclusive range against the effective derived or overridden due date.",
+      "description": "Inclusive range against the approved derived central-review due date.",
       "sourceKind": "PROJECTION",
       "fieldKey": "central_review_due_date",
       "stageKey": "stage1",

@@ -1,11 +1,14 @@
 # Clinical One synchronization control plane
 
-Release: `2.7.0-clinical-one-demo`
+Release: Batch 7 closure
 
-Status: demo-complete with a deterministic synthetic fixture acceptance path.
-The real API source remains fail-closed and the checked-in ZERO2 Stage 1
-mapping remains `DRAFT`. No tenant credentials, access token, or real subject
-data were used.
+Status: implementation complete with deterministic fixture acceptance and a
+guarded real TEST-tenant path.
+Batch 7H publishes approved immutable mapping `v4`. Batch 7I adds a bounded,
+one-time TEST-tenant UAT orchestrator. Batch 7J adds an immutable UAT evidence
+acceptance gate. The normal runtime remains fail-closed because no real PASS
+report or acceptance exists here, the default still selects draft `v1`, and
+the API and schedule gates remain false.
 
 ## Delivered flow
 
@@ -99,8 +102,9 @@ Mapping selection request:
 Mapping files are immutable inputs. The registry returns only non-secret
 metadata, activation blockers, source/field counts, and a SHA-256 fingerprint.
 Selection is rejected while another sync is active and is audited. Selection
-does not override the `DRAFT`/activation gates and therefore cannot enable the
-real API by itself.
+does not override the API or schedule gates and therefore cannot enable the
+real API by itself. Selecting a draft mapping also remains blocked at execution
+time.
 
 Schedule request:
 
@@ -120,25 +124,45 @@ lease remains the second concurrency boundary during execution.
 
 ## Fail-closed readiness
 
-Fixture runs are allowed only outside production. API runs require all of:
+Fixture runs are allowed only outside production. A normal API run requires all
+of:
 
 - `C1_API_SYNC_ENABLED=true`;
 - a registered `PUBLISHED` mapping with no activation blockers;
+- a selected immutable Batch 7J UAT acceptance ID whose canonical SHA-256
+  matches `C1_SYNC_UAT_ACCEPTANCE_FINGERPRINT`;
 - matching study and mode in the control profile, mapping, and client;
 - a complete valid client configuration and exact host allowlists.
+
+The current acceptance schema authorizes only a manual incremental ZERO2 TEST
+run on exact v4. FULL, reprocess, scheduled, and production executions remain
+unapproved. The control plane rejects them before queueing, and the API source
+adapter independently repeats the acceptance check before credential loading.
 
 The status endpoint may read non-secret mapping metadata, but it does not return
 or test credentials and does not make a network request. The worker repeats all
 activation checks before loading credentials. Safe reason codes are shown in
 the UI when a source is blocked.
 
+Publication is not activation. Batch 7H deliberately leaves the selected
+mapping on `v1`, `C1_API_SYNC_ENABLED=false`, and
+`C1_SYNC_SCHEDULE_ENABLED=false`. Batch 7I temporarily overrides these only in
+the API and worker containers for one acknowledged bounded run, then recreates
+them from the base Compose file. Successful UAT, acceptance-record creation,
+and explicit activation remain separate decisions.
+`docker-compose.c1-manual-test.yml` is the explicit activation profile: it
+mounts the external credential JSON as a Docker secret, pins the accepted
+record/fingerprint, and keeps scheduling false.
+
 ## Persistent configuration
 
 `ClinicalOneSyncConfiguration` stores only non-secret operational settings:
 study, mode, source, mapping version, interval, overlap, initial lookback, next
 slot, latest scheduler result, and the user who changed the schedule. Client ID,
-client secret, token, URLs, scopes, and host allowlists remain deployment
-secrets/environment configuration.
+client secret, and token are never persisted in this table. The normal runtime
+accepts either a complete environment pair or an exact two-key external JSON
+file, never both. The guarded Docker profile uses a read-only secret at
+`/run/secrets/clinical_one.json`.
 
 The project is intentionally a single ZERO2 study/mode control plane. The
 `C1_SYNC_*` environment values select that profile. Schedule values from the
@@ -158,13 +182,36 @@ page with:
 - source, mapping state, feature gate, and explicit readiness reasons;
 - last successful cursor and active lease state;
 - current run progress and safe error code;
-- full, incremental, retry, and finite-window reprocess actions;
+- full, incremental, retry, and finite-window reprocess actions, each disabled
+  independently when its acceptance authorization is false;
 - immutable mapping registry/selection metadata;
 - automatic schedule configuration;
 - durable run history, subject/snapshot counters, and links to job attempts.
 
 No credentials, tokens, raw Oracle responses, or disallowed patient values are
 rendered.
+
+The schedule API, environment parser, database constraint, and both UI pages
+accept only the approved 10, 30, or 60 minute intervals.
+
+## Guarded manual TEST activation
+
+After a real Batch 7I `PASS` report has been accepted by Batch 7J, run:
+
+```powershell
+Set-Location "C:\Users\Lu\Downloads\zero2-mvp"
+.\scripts\enable-clinical-one-manual-test-sync.ps1
+```
+
+The script validates the immutable acceptance record, checks that the
+credential file is outside the repository, refreshes the base stack, mounts
+the file as a Docker secret, and verifies that only manual incremental TEST
+sync is enabled. It never reads or prints the credential contents in
+PowerShell. To remove the secret mount and restore the base gates:
+
+```powershell
+.\scripts\disable-clinical-one-manual-test-sync.ps1
+```
 
 ## Docker/PostgreSQL acceptance
 

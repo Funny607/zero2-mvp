@@ -12,7 +12,7 @@ describe('Stage 1 public rule contract', () => {
       expect.objectContaining({
         stageKey: 'stage1',
         ruleVersion: 'stage1-v2',
-        approvalStatus: 'PROVISIONAL',
+        approvalStatus: 'APPROVED',
         businessTimeZone: 'Australia/Sydney',
         dueDateRule: expect.objectContaining({
           sourceFieldKey: 'registration_date',
@@ -53,6 +53,9 @@ describe('Stage 1 public rule contract', () => {
       }),
     );
     expect(contract.dueDateRule).not.toHaveProperty('overrideFieldKey');
+    expect(contract.approvalNote).toBe(
+      'Batch 7H approved the current Stage 1 fields, status, due-date, and retention rules.',
+    );
     expect(fields.central_review_cohort.applicability).toEqual({
       type: 'CONDITIONAL',
       fieldKey: 'diagnosis_visit_visible',

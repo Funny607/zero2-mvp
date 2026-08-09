@@ -1,5 +1,9 @@
 import { ClinicalOneConfigError } from './clinical-one.errors';
 import {
+  ClinicalOneProbeCredentialError,
+  loadClinicalOneCredentialFileSync,
+} from './clinical-one-probe-credentials';
+import {
   CLINICAL_ONE_MODES,
   ClinicalOneConfig,
   ClinicalOneMode,
@@ -64,6 +68,7 @@ function parseInteger(
 
 export function loadClinicalOneConfig(
   environment: NodeJS.ProcessEnv = process.env,
+  options: { repositoryRoot?: string } = {},
 ): ClinicalOneConfig {
   const apiBaseUrl = parseUrl(
     required(environment, 'CLINICAL_ONE_DOMAIN'),
@@ -120,14 +125,48 @@ export function loadClinicalOneConfig(
     throw new ClinicalOneConfigError('C1_NEW_SUBJECT_EVENT must be Enrolled, New, or Screened');
   }
 
+  const environmentClientId = environment.CLINICAL_ONE_CLIENT_ID?.trim() ?? '';
+  const environmentClientSecret =
+    environment.CLINICAL_ONE_CLIENT_SECRET?.trim() ?? '';
+  const credentialFile = environment.C1_CREDENTIAL_FILE?.trim() ?? '';
+  if ((environmentClientId.length > 0) !== (environmentClientSecret.length > 0)) {
+    throw new ClinicalOneConfigError('Clinical One environment credentials are incomplete');
+  }
+  if (credentialFile && environmentClientId && environmentClientSecret) {
+    throw new ClinicalOneConfigError('Clinical One credential sources conflict');
+  }
+
+  let clientId = environmentClientId;
+  let clientSecret = environmentClientSecret;
+  if (credentialFile) {
+    try {
+      const credentials = loadClinicalOneCredentialFileSync({
+        repositoryRoot: options.repositoryRoot ?? process.cwd(),
+        credentialPath: credentialFile,
+      });
+      clientId = credentials.clientId;
+      clientSecret = credentials.clientSecret;
+    } catch (error) {
+      const code =
+        error instanceof ClinicalOneProbeCredentialError
+          ? error.code
+          : 'CREDENTIAL_FILE_INVALID_JSON';
+      throw new ClinicalOneConfigError(
+        `Clinical One credential file is invalid (${code})`,
+      );
+    }
+  }
+
   return {
     apiBaseUrl: new URL(apiBaseUrl.origin),
     tokenUrl,
     studyId,
     mode,
     scope: scopeTokens.join(' '),
-    clientId: required(environment, 'CLINICAL_ONE_CLIENT_ID'),
-    clientSecret: required(environment, 'CLINICAL_ONE_CLIENT_SECRET'),
+    clientId:
+      clientId || required(environment, 'CLINICAL_ONE_CLIENT_ID'),
+    clientSecret:
+      clientSecret || required(environment, 'CLINICAL_ONE_CLIENT_SECRET'),
     allowedApiHosts,
     allowedTokenHosts,
     requestTimeoutMs: parseInteger(

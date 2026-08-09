@@ -77,21 +77,20 @@ on the intended deployment host before environment acceptance.
 
 These are not safe to infer from a visual design or solve with code alone:
 
-1. the final Stage 1 fields, required/conditional rules, due-date calculation,
-   override policy, and status priority;
-2. which repeated Consent, Patient Event, Diagnosis/Cohort, and Sample
-   Submission instance is authoritative;
-3. the approved site ID/code/name mapping, baseline cutoff and source timezone,
+1. the approved site ID/code/name mapping, baseline cutoff and source timezone,
    raw-payload retention policy, and UAT subject set/owner;
-4. whether existing hidden records and due-date overrides are retained,
-   migrated, archived, or deleted, including approval and audit evidence;
-5. SSO provider/protocol, session lifetime, account provisioning, disablement,
+2. SSO provider/protocol, session lifetime, account provisioning, disablement,
    password reset, and operational ownership;
-6. hosting region, TLS/secret management, backup encryption and retention,
+3. hosting region, TLS/secret management, backup encryption and retention,
    restore objectives, disaster recovery, monitoring/alerting, incident
    ownership, and security/privacy approval;
-7. final Stage 2 fields, required rules, repeated-report selection, due date,
+4. final Stage 2 fields, required rules, repeated-report selection, due date,
    and overdue semantics.
+
+Batch 7H resolves the removed Stage 1 items: it approves the current fields,
+repeat authority, status, due-date, and non-destructive retention rules. The
+form-association source repeat sequence is authoritative and the associated
+repeat sequence is not a fallback.
 
 ## Real Clinical One activation boundary
 
@@ -100,13 +99,25 @@ API path remains intentionally fail-closed. A real run is still rejected until
 all of the following are true:
 
 - the test-tenant contract probe has verified the documented API behaviour;
-- the Stage 1 mapping is reviewed, changed from `DRAFT` to `PUBLISHED`, and has
-  no activation blockers;
+- published mapping `v4` is explicitly selected for the controlled UAT run;
 - `C1_API_SYNC_ENABLED=true` is approved for the environment;
 - matching study/mode settings and valid credentials are supplied through the
   approved secret mechanism.
+- a real Batch 7I sanitized `PASS` report has been strictly validated and its
+  immutable Batch 7J acceptance ID plus canonical SHA-256 are selected.
 
-This is a controlled release gate, not a missing UI feature.
+Immutable `v4` is now `PUBLISHED` with no blockers, but the checked-in runtime
+still selects draft `v1` and both sync gates remain false. This is a controlled
+release gate, not a missing UI feature. Batch 7I adds a one-time bounded UAT
+runner that restores those fail-closed values. Its first real tenant execution
+completed safely but observed no subjects, so a sanitized incremental `PASS`
+is still required. Batch 7K separately permits one approved TEST subject to
+exercise API, v4 mapping, local persistence, Stage 1 projection, and Dashboard
+without advancing the normal cursor; its report cannot satisfy Batch 7J.
+Batch 7J implements the acceptance
+mechanism and dual runtime checks, but deliberately contains no fabricated
+acceptance record. Its schema approves manual incremental TEST sync only;
+FULL, reprocess, automatic schedule, and production remain blocked.
 
 ## Release classification
 

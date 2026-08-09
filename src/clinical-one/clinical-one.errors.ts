@@ -6,7 +6,10 @@ export class ClinicalOneConfigError extends Error {
 }
 
 export class ClinicalOneContractError extends Error {
-  constructor(readonly endpoint: string) {
+  constructor(
+    readonly endpoint: string,
+    readonly contractCode?: string,
+  ) {
     super(`Clinical One returned an invalid ${endpoint} response`);
     this.name = 'ClinicalOneContractError';
   }
@@ -27,7 +30,10 @@ export class ClinicalOneRequestError extends Error {
 }
 
 export class ClinicalOneSyncError extends Error {
-  constructor(readonly code: string) {
+  constructor(
+    readonly code: string,
+    readonly retryable = true,
+  ) {
     super(`Clinical One sync failed (${code})`);
     this.name = 'ClinicalOneSyncError';
   }

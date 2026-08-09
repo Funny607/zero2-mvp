@@ -9,6 +9,8 @@ import {
   CLINICAL_ONE_FETCH_STRATEGIES,
   CLINICAL_ONE_MAPPING_STATUSES,
   CLINICAL_ONE_MAPPING_TAKE_RULES,
+  CLINICAL_ONE_MISSING_SOURCE_SEQUENCE_POLICIES,
+  CLINICAL_ONE_REPEAT_ASSOCIATION_SEQUENCE_SOURCES,
   CLINICAL_ONE_REPEAT_TAKE_RULES,
   CLINICAL_ONE_VALUE_SOURCES,
   CLINICAL_ONE_VERIFICATION_RULES,
@@ -18,6 +20,7 @@ import {
   ClinicalOneFieldMappingStrategy,
   ClinicalOneMappingDocument,
   ClinicalOneMappingSource,
+  ClinicalOneRepeatAssociationRule,
   ClinicalOneRepeatMatchMappingStrategy,
 } from './clinical-one-mapping.types';
 import { CLINICAL_ONE_MODES } from './clinical-one.types';
@@ -561,6 +564,54 @@ function validateField(
   }
 }
 
+function parseRepeatAssociationRule(
+  value: unknown,
+): ClinicalOneRepeatAssociationRule {
+  const source = record(value, 'REPEAT_ASSOCIATION_RULE_OBJECT');
+  exactKeys(
+    source,
+    [
+      'associationSourceKey',
+      'sequenceSource',
+      'missingSourceSequence',
+      'allowAssociatedSequenceFallback',
+    ],
+    [],
+    'REPEAT_ASSOCIATION_RULE_KEYS',
+  );
+  const associationSourceKey = requiredString(
+    source,
+    'associationSourceKey',
+    'REPEAT_ASSOCIATION_SOURCE_KEY',
+    128,
+  );
+  if (!KEY_PATTERN.test(associationSourceKey)) {
+    invalid('REPEAT_ASSOCIATION_SOURCE_KEY');
+  }
+  const allowAssociatedSequenceFallback = requiredBoolean(
+    source,
+    'allowAssociatedSequenceFallback',
+    'REPEAT_ASSOCIATION_FALLBACK',
+  );
+  if (allowAssociatedSequenceFallback) {
+    invalid('REPEAT_ASSOCIATION_FALLBACK');
+  }
+  return {
+    associationSourceKey,
+    sequenceSource: member(
+      source.sequenceSource,
+      CLINICAL_ONE_REPEAT_ASSOCIATION_SEQUENCE_SOURCES,
+      'REPEAT_ASSOCIATION_SEQUENCE_SOURCE',
+    ),
+    missingSourceSequence: member(
+      source.missingSourceSequence,
+      CLINICAL_ONE_MISSING_SOURCE_SEQUENCE_POLICIES,
+      'REPEAT_ASSOCIATION_MISSING_SOURCE_SEQUENCE',
+    ),
+    allowAssociatedSequenceFallback: false,
+  };
+}
+
 export function parseClinicalOneMappingDocument(
   value: unknown,
 ): ClinicalOneMappingDocument {
@@ -579,7 +630,7 @@ export function parseClinicalOneMappingDocument(
       'sources',
       'fields',
     ],
-    [],
+    ['repeatAssociationRule'],
     'DOCUMENT_KEYS',
   );
   if (source.schemaVersion !== 1) invalid('SCHEMA_VERSION');
@@ -650,6 +701,43 @@ export function parseClinicalOneMappingDocument(
   }
   const sourceMap = new Map(sources.map((entry) => [entry.sourceKey, entry]));
   for (const field of fields) validateField(field, sourceMap);
+  const repeatAssociationRule =
+    source.repeatAssociationRule === undefined
+      ? undefined
+      : parseRepeatAssociationRule(source.repeatAssociationRule);
+  const requiresRepeatAssociationRule = fields.some(
+    (field) =>
+      strategyValueSource(field.strategy) === 'V3_VERIFIED_STATUS' &&
+      sourceReferences(field.strategy).some(
+        (sourceKey) =>
+          sourceMap.get(sourceKey)?.fetchStrategy ===
+          'SUBJECT_ITEMS_AND_VISIT_ASSOCIATIONS',
+      ),
+  );
+  if (status === 'PUBLISHED' && requiresRepeatAssociationRule) {
+    if (!repeatAssociationRule) {
+      invalid('REPEAT_ASSOCIATION_RULE_REQUIRED');
+    }
+  }
+  if (repeatAssociationRule) {
+    const associationSource = sourceMap.get(
+      repeatAssociationRule.associationSourceKey,
+    );
+    if (
+      !associationSource ||
+      associationSource.fetchStrategy !==
+        'SUBJECT_ITEMS_AND_VISIT_ASSOCIATIONS' ||
+      !fields.some(
+        (field) =>
+          strategyValueSource(field.strategy) === 'V3_VERIFIED_STATUS' &&
+          sourceReferences(field.strategy).includes(
+            repeatAssociationRule.associationSourceKey,
+          ),
+      )
+    ) {
+      invalid('REPEAT_ASSOCIATION_RULE_SOURCE');
+    }
+  }
 
   const visitIds = new Set(sources.map((entry) => entry.visitId));
   for (const field of fields) {
@@ -677,6 +765,7 @@ export function parseClinicalOneMappingDocument(
     stage: requiredString(source, 'stage', 'STAGE', 100),
     studyVersions,
     activationBlockers,
+    ...(repeatAssociationRule ? { repeatAssociationRule } : {}),
     sources,
     fields,
   };

@@ -2,7 +2,8 @@ import {
   ClinicalOneSyncExecution,
   ClinicalOneSyncSource,
 } from '@prisma/client';
-import mappingJson from '../../config/clinical-one/zero2-test-stage1-1.0.0.37-v1.json';
+import draftMappingJson from '../../config/clinical-one/zero2-test-stage1-1.0.0.37-v3.json';
+import publishedMappingJson from '../../config/clinical-one/zero2-test-stage1-1.0.0.37-v4.json';
 import { ApiClinicalOneSyncSource } from './api-clinical-one-sync.source';
 import { ClinicalOneSyncError } from './clinical-one.errors';
 import {
@@ -13,14 +14,10 @@ import {
 
 const SUBJECT_ID = '11111111111111111111111111111111';
 const OTHER_SUBJECT_ID = '22222222222222222222222222222222';
-const MAPPING_VERSION = 'zero2-test-stage1-1.0.0.37-v1';
+const MAPPING_VERSION = 'zero2-test-stage1-1.0.0.37-v4';
 
-const draftMapping = parseClinicalOneMappingDocument(mappingJson);
-const publishedMapping = parseClinicalOneMappingDocument({
-  ...mappingJson,
-  status: 'PUBLISHED',
-  activationBlockers: [],
-});
+const draftMapping = parseClinicalOneMappingDocument(draftMappingJson);
+const publishedMapping = parseClinicalOneMappingDocument(publishedMappingJson);
 
 const payload = {
   studyId: publishedMapping.studyId,
@@ -42,10 +39,15 @@ function provider(mapping = publishedMapping) {
   };
 }
 
+function uatAcceptance() {
+  return { assertAuthorized: jest.fn().mockResolvedValue(undefined) };
+}
+
 function client() {
   return {
     getFullSubjectEvents: jest.fn().mockResolvedValue({ events: [] }),
     getIncrementalSubjectEvents: jest.fn().mockResolvedValue({ events: [] }),
+    findSubjectIdByExactNumber: jest.fn().mockResolvedValue(SUBJECT_ID),
     getSubject: jest.fn().mockResolvedValue({
       id: SUBJECT_ID,
       subjectNumber: 'Z08-0001',
@@ -79,6 +81,7 @@ describe('ApiClinicalOneSyncSource', () => {
     const source = new ApiClinicalOneSyncSource(
       clientFactory as any,
       mappingProvider as any,
+      uatAcceptance() as any,
     );
 
     await expect(source.discoverSubjectIds(payload)).rejects.toMatchObject({
@@ -95,11 +98,35 @@ describe('ApiClinicalOneSyncSource', () => {
     const source = new ApiClinicalOneSyncSource(
       clientFactory as any,
       mappingProvider as any,
+      uatAcceptance() as any,
     );
 
     await expect(source.discoverSubjectIds(payload)).rejects.toMatchObject({
       code: 'MAPPING_NOT_PUBLISHED',
     });
+    expect(clientFactory.createFor).not.toHaveBeenCalled();
+  });
+
+  it('stops before credential loading when independent UAT acceptance is absent', async () => {
+    process.env.C1_API_SYNC_ENABLED = 'true';
+    const clientFactory = { createFor: jest.fn() };
+    const acceptance = {
+      assertAuthorized: jest
+        .fn()
+        .mockRejectedValue(
+          new ClinicalOneSyncError('UAT_ACCEPTANCE_NOT_CONFIGURED'),
+        ),
+    };
+    const source = new ApiClinicalOneSyncSource(
+      clientFactory as any,
+      provider() as any,
+      acceptance as any,
+    );
+
+    await expect(source.discoverSubjectIds(payload)).rejects.toMatchObject({
+      code: 'UAT_ACCEPTANCE_NOT_CONFIGURED',
+    });
+    expect(acceptance.assertAuthorized).toHaveBeenCalledWith(payload);
     expect(clientFactory.createFor).not.toHaveBeenCalled();
   });
 
@@ -119,6 +146,7 @@ describe('ApiClinicalOneSyncSource', () => {
     const source = new ApiClinicalOneSyncSource(
       clientFactory as any,
       provider() as any,
+      uatAcceptance() as any,
     );
 
     await expect(source.discoverSubjectIds(payload)).resolves.toEqual([
@@ -135,6 +163,50 @@ describe('ApiClinicalOneSyncSource', () => {
     );
   });
 
+  it('selects exactly one approved TEST subject for controlled REPROCESS without event discovery', async () => {
+    const original = process.env;
+    process.env = {
+      ...original,
+      NODE_ENV: 'test',
+      C1_API_SYNC_ENABLED: 'true',
+      C1_SYNC_SOURCE: 'API',
+      C1_SYNC_STUDY_ID: publishedMapping.studyId,
+      C1_SYNC_MODE: 'test',
+      CLINICAL_ONE_MODE: 'test',
+      C1_SYNC_MAPPING_VERSION: MAPPING_VERSION,
+      C1_SYNC_SCHEDULE_ENABLED: 'false',
+      C1_SYNC_MAX_WINDOW_MINUTES: '60',
+      C1_SYNC_UAT_ACCEPTANCE_ID: '',
+      C1_SYNC_UAT_ACCEPTANCE_FINGERPRINT: '',
+      C1_UAT_ACTIVE: 'false',
+      C1_APPROVED_SUBJECT_UAT_ACTIVE: 'true',
+      C1_UAT_APPROVED_SUBJECT_NUMBER: 'Z08-0001',
+      JOB_MAX_ATTEMPTS: '1',
+      MAX_C1_RETRIES: '1',
+    };
+    try {
+      const c1Client = client();
+      const source = new ApiClinicalOneSyncSource(
+        { createFor: jest.fn().mockReturnValue(c1Client) } as any,
+        provider() as any,
+        uatAcceptance() as any,
+      );
+      await expect(
+        source.discoverSubjectIds({
+          ...payload,
+          execution: ClinicalOneSyncExecution.REPROCESS,
+        }),
+      ).resolves.toEqual([SUBJECT_ID]);
+      expect(c1Client.findSubjectIdByExactNumber).toHaveBeenCalledWith(
+        'Z08-0001',
+      );
+      expect(c1Client.getIncrementalSubjectEvents).not.toHaveBeenCalled();
+      expect(c1Client.getFullSubjectEvents).not.toHaveBeenCalled();
+    } finally {
+      process.env = original;
+    }
+  });
+
   it('uses unbounded documented event discovery for a full execution', async () => {
     process.env.C1_API_SYNC_ENABLED = 'true';
     const c1Client = client();
@@ -144,6 +216,7 @@ describe('ApiClinicalOneSyncSource', () => {
     const source = new ApiClinicalOneSyncSource(
       { createFor: jest.fn().mockReturnValue(c1Client) } as any,
       provider() as any,
+      uatAcceptance() as any,
     );
 
     await expect(
@@ -176,6 +249,7 @@ describe('ApiClinicalOneSyncSource', () => {
     const source = new ApiClinicalOneSyncSource(
       clientFactory as any,
       mappingProvider as any,
+      uatAcceptance() as any,
     );
 
     await source.discoverSubjectIds(payload);
@@ -201,12 +275,89 @@ describe('ApiClinicalOneSyncSource', () => {
     expect(JSON.stringify(snapshot)).not.toContain('Dr Private Person');
   });
 
+  it('forwards form associations and applies source sequence instead of associated sequence', async () => {
+    process.env.C1_API_SYNC_ENABLED = 'true';
+    const c1Client = client();
+    const purpose = publishedMapping.sources.find(
+      (entry) => entry.sourceKey === 'specimen_purpose',
+    )!;
+    const link = publishedMapping.sources.find(
+      (entry) => entry.sourceKey === 'link_appropriate_event',
+    )!;
+    c1Client.getSubjectItems.mockResolvedValue([
+      {
+        studyVersion: '1.0.0.37',
+        subjectId: SUBJECT_ID,
+        eventId: purpose.visitId,
+        formId: purpose.formId,
+        itemId: purpose.itemId,
+        value: 'Tumour',
+        repeatSequenceNumber: 1,
+        operationType: 'MODIFIED',
+      },
+      {
+        studyVersion: '1.0.0.37',
+        subjectId: SUBJECT_ID,
+        eventId: link.visitId,
+        formId: link.formId,
+        itemId: link.itemId,
+        value: 'Synthetic link',
+        repeatSequenceNumber: 1,
+        operationType: 'MODIFIED',
+      },
+    ]);
+    c1Client.getFormAssociations.mockImplementation(
+      async (_subjectId: string, eventId: string) =>
+        eventId === link.visitId
+          ? {
+              dataElements: [
+                {
+                  studyVersion: '1.0.0.37',
+                  subjectId: SUBJECT_ID,
+                  eventId: link.visitId,
+                  formId: link.formId,
+                  itemId: link.itemId,
+                  repeatSequenceNumber: 1,
+                  verifiedStatus: 'VERIFIED',
+                  operationType: 'MODIFIED',
+                },
+              ],
+              formsAssociations: [
+                {
+                  subjectId: SUBJECT_ID,
+                  srcEventId: link.visitId,
+                  srcFormId: link.formId,
+                  srcItemId: link.itemId,
+                  srcStudyVersion: '1.0.0.37',
+                  srcRepeatSequenceNumber: 1,
+                  associatedRepeatSequenceNumber: 99,
+                },
+              ],
+            }
+          : { dataElements: [], formsAssociations: [] },
+    );
+    const source = new ApiClinicalOneSyncSource(
+      { createFor: jest.fn().mockReturnValue(c1Client) } as any,
+      provider() as any,
+      uatAcceptance() as any,
+    );
+
+    const snapshot = await source.loadSubjectSnapshot(payload, SUBJECT_ID);
+
+    expect(
+      snapshot.observations.find(
+        (entry) => entry.fieldKey === 'tumour_link_verification_status',
+      ),
+    ).toMatchObject({ valueText: 'VERIFIED', repeatSequenceNumber: 1 });
+  });
+
   it('rejects mapping context mismatches before creating a client', async () => {
     process.env.C1_API_SYNC_ENABLED = 'true';
     const clientFactory = { createFor: jest.fn() };
     const source = new ApiClinicalOneSyncSource(
       clientFactory as any,
       provider() as any,
+      uatAcceptance() as any,
     );
 
     await expect(
@@ -228,6 +379,7 @@ describe('ApiClinicalOneSyncSource', () => {
     const source = new ApiClinicalOneSyncSource(
       { createFor: jest.fn().mockReturnValue(c1Client) } as any,
       provider() as any,
+      uatAcceptance() as any,
     );
 
     let error: unknown;

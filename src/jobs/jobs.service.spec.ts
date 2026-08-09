@@ -5,6 +5,7 @@ import {
   JobStatus,
   UserRoleName,
 } from '@prisma/client';
+import { ClinicalOneSyncError } from '../clinical-one/clinical-one.errors';
 import { JobQueueService } from './jobs.service';
 
 describe('JobQueueService stale lease recovery', () => {
@@ -294,6 +295,52 @@ describe('JobQueueService stale lease recovery', () => {
     );
   });
 
+  it('does not retry an explicitly non-retryable Clinical One gate failure', async () => {
+    const transaction = {
+      backgroundJob: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'job-c1-gated',
+          status: JobStatus.RUNNING,
+          lockedBy: 'worker-1',
+          attemptCount: 1,
+          maxAttempts: 3,
+        }),
+        update: jest.fn().mockResolvedValue({
+          id: 'job-c1-gated',
+          status: JobStatus.FAILED,
+        }),
+      },
+      jobAttempt: { updateMany: jest.fn() },
+      importBatch: { updateMany: jest.fn() },
+      clinicalOneSyncRun: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'run-gated',
+          lastErrorCode: 'UAT_ACCEPTANCE_NOT_CONFIGURED',
+        }),
+        update: jest.fn(),
+      },
+      clinicalOneSyncCursor: { updateMany: jest.fn() },
+    };
+    const service = new JobQueueService({
+      $transaction: jest.fn((callback: any) => callback(transaction)),
+    } as any);
+
+    await service.fail(
+      'job-c1-gated',
+      'worker-1',
+      new ClinicalOneSyncError('UAT_ACCEPTANCE_NOT_CONFIGURED', false),
+    );
+
+    expect(transaction.backgroundJob.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: JobStatus.FAILED,
+          finishedAt: expect.any(Date),
+        }),
+      }),
+    );
+  });
+
   it.each([
     BackgroundJobType.C1_INCREMENTAL_SYNC,
     BackgroundJobType.RECALCULATE_STATUS,
@@ -328,6 +375,16 @@ describe('JobQueueService stale lease recovery', () => {
       status: JobStatus.FAILED,
       maxAttempts: 3,
       attemptCount: 3,
+      payloadJson: {
+        studyId: 'ABCDEF1234567890ABCDEF1234567890',
+        mode: 'test',
+        source: ClinicalOneSyncSource.FIXTURE,
+        execution: ClinicalOneSyncExecution.INCREMENTAL,
+        trigger: 'MANUAL',
+        mappingVersion: 'fixture-v1',
+        windowStart: '2026-08-03T00:00:00.000Z',
+        windowEnd: '2026-08-03T00:10:00.000Z',
+      },
     };
     const transaction = {
       backgroundJob: {
@@ -357,6 +414,53 @@ describe('JobQueueService stale lease recovery', () => {
         data: expect.objectContaining({ status: JobStatus.PENDING }),
       }),
     );
+  });
+
+  it('blocks a generic API job retry when UAT acceptance is rejected', async () => {
+    const current = {
+      id: 'job-c1-api-retry',
+      type: BackgroundJobType.C1_INCREMENTAL_SYNC,
+      status: JobStatus.FAILED,
+      maxAttempts: 3,
+      attemptCount: 1,
+      payloadJson: {
+        studyId: 'ABCDEF1234567890ABCDEF1234567890',
+        mode: 'test',
+        source: ClinicalOneSyncSource.API,
+        execution: ClinicalOneSyncExecution.INCREMENTAL,
+        trigger: 'MANUAL',
+        mappingVersion: 'zero2-test-stage1-1.0.0.37-v4',
+        windowStart: '2026-08-03T00:00:00.000Z',
+        windowEnd: '2026-08-03T00:10:00.000Z',
+      },
+    };
+    const transaction = {
+      backgroundJob: {
+        findUnique: jest.fn().mockResolvedValue(current),
+        update: jest.fn(),
+      },
+    };
+    const acceptance = {
+      assertAuthorized: jest
+        .fn()
+        .mockRejectedValue(
+          new ClinicalOneSyncError('UAT_ACCEPTANCE_NOT_CONFIGURED', false),
+        ),
+    };
+    const service = new JobQueueService(
+      {
+        $transaction: jest.fn((callback: any) => callback(transaction)),
+      } as any,
+      acceptance as any,
+    );
+
+    await expect(
+      service.retry('job-c1-api-retry', {
+        id: 'user-1',
+        role: UserRoleName.NCC_MONITOR,
+      } as any),
+    ).rejects.toThrow('UAT_ACCEPTANCE_NOT_CONFIGURED');
+    expect(transaction.backgroundJob.update).not.toHaveBeenCalled();
   });
 
   it('allows a data manager to retry an import job', async () => {

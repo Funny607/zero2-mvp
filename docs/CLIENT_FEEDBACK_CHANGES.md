@@ -47,6 +47,6 @@ Default upload is async to avoid long HTTP request blocking.
 |---|---:|---:|---:|
 | View dashboard/subjects | yes | yes | yes |
 | Edit NSC assignment | yes | yes | no |
-| Field override | yes | yes | no |
+| Field override | no | no | no |
 | Clinical One CSV import/history | yes | no | no |
 | Sync refresh | yes | yes | no |

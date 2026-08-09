@@ -37,4 +37,21 @@ describe('Clinical One control-plane configuration', () => {
       getClinicalOneSchedulerPollMs({ C1_SYNC_SCHEDULER_POLL_MS: '999' }),
     ).toThrow('C1_SYNC_SCHEDULER_POLL_MS');
   });
+
+  it.each([10, 30, 60])('accepts the approved %i-minute schedule interval', (interval) => {
+    expect(
+      getClinicalOneControlPlaneDefaults({
+        NODE_ENV: 'test',
+        C1_SYNC_INTERVAL_MINUTES: String(interval),
+      }).intervalMinutes,
+    ).toBe(interval);
+  });
+
+  it('rejects an in-range but unapproved schedule interval', () => {
+    expect(() =>
+      getClinicalOneControlPlaneDefaults({
+        C1_SYNC_INTERVAL_MINUTES: '15',
+      }),
+    ).toThrow('must be 10, 30, or 60');
+  });
 });

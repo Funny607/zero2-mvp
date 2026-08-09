@@ -1,0 +1,52 @@
+services:
+  api:
+    environment:
+      C1_UAT_ACTIVE: "false"
+      C1_APPROVED_SUBJECT_UAT_ACTIVE: "false"
+      C1_API_SYNC_ENABLED: "true"
+      C1_SYNC_SOURCE: API
+      C1_SYNC_MODE: test
+      C1_SYNC_MAPPING_VERSION: zero2-test-stage1-1.0.0.37-v4
+      C1_SYNC_SCHEDULE_ENABLED: "false"
+      C1_SYNC_UAT_ACCEPTANCE_ID: "${C1_SYNC_UAT_ACCEPTANCE_ID:?A validated Batch 7J acceptance ID is required}"
+      C1_SYNC_UAT_ACCEPTANCE_FINGERPRINT: "${C1_SYNC_UAT_ACCEPTANCE_FINGERPRINT:?The exact Batch 7J acceptance fingerprint is required}"
+      CLINICAL_ONE_MODE: test
+      CLINICAL_ONE_CLIENT_ID: ""
+      CLINICAL_ONE_CLIENT_SECRET: ""
+      C1_CREDENTIAL_FILE: /run/secrets/clinical_one.json
+    secrets:
+      - source: clinical_one_credentials
+        target: clinical_one.json
+    volumes:
+      - type: bind
+        source: ./config/clinical-one/uat-acceptance
+        target: /app/config/clinical-one/uat-acceptance
+        read_only: true
+
+  worker:
+    environment:
+      C1_UAT_ACTIVE: "false"
+      C1_APPROVED_SUBJECT_UAT_ACTIVE: "false"
+      C1_API_SYNC_ENABLED: "true"
+      C1_SYNC_SOURCE: API
+      C1_SYNC_MODE: test
+      C1_SYNC_MAPPING_VERSION: zero2-test-stage1-1.0.0.37-v4
+      C1_SYNC_SCHEDULE_ENABLED: "false"
+      C1_SYNC_UAT_ACCEPTANCE_ID: "${C1_SYNC_UAT_ACCEPTANCE_ID:?A validated Batch 7J acceptance ID is required}"
+      C1_SYNC_UAT_ACCEPTANCE_FINGERPRINT: "${C1_SYNC_UAT_ACCEPTANCE_FINGERPRINT:?The exact Batch 7J acceptance fingerprint is required}"
+      CLINICAL_ONE_MODE: test
+      CLINICAL_ONE_CLIENT_ID: ""
+      CLINICAL_ONE_CLIENT_SECRET: ""
+      C1_CREDENTIAL_FILE: /run/secrets/clinical_one.json
+    secrets:
+      - source: clinical_one_credentials
+        target: clinical_one.json
+    volumes:
+      - type: bind
+        source: ./config/clinical-one/uat-acceptance
+        target: /app/config/clinical-one/uat-acceptance
+        read_only: true
+
+secrets:
+  clinical_one_credentials:
+    file: "${C1_HOST_CREDENTIAL_FILE:?The external clinical_one.json path is required}"

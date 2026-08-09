@@ -9,7 +9,7 @@ import {
   validateClinicalOneMappingAgainstMetadata,
 } from './clinical-one-mapping.metadata';
 
-function mapping() {
+function mapping(version = 'zero2-test-stage1-1.0.0.37-v1') {
   return parseClinicalOneMappingDocument(
     JSON.parse(
       readFileSync(
@@ -17,7 +17,7 @@ function mapping() {
           process.cwd(),
           'config',
           'clinical-one',
-          'zero2-test-stage1-1.0.0.37-v1.json',
+          `${version}.json`,
         ),
         'utf8',
       ),
@@ -63,6 +63,51 @@ describe('Clinical One mapping metadata validation', () => {
     });
     expect(report.itemIds).toHaveLength(25);
     expect(report.fingerprint).toMatch(/^[a-f0-9]{64}$/);
+  });
+
+  it('validates the evidence revision against the same immutable metadata', () => {
+    const report = validateClinicalOneMappingAgainstMetadata(
+      mapping('zero2-test-stage1-1.0.0.37-v2'),
+      metadataFromMapping(),
+    );
+
+    expect(report).toMatchObject({
+      mappingVersion: 'zero2-test-stage1-1.0.0.37-v2',
+      sourceCount: 25,
+      fieldCount: 30,
+      fingerprint:
+        '028adaca136c56cf8436bcaa4e320161cb011101fa22573536f8caa70a02393f',
+    });
+  });
+
+  it('validates the multi-probe revision against the same immutable metadata', () => {
+    const report = validateClinicalOneMappingAgainstMetadata(
+      mapping('zero2-test-stage1-1.0.0.37-v3'),
+      metadataFromMapping(),
+    );
+
+    expect(report).toMatchObject({
+      mappingVersion: 'zero2-test-stage1-1.0.0.37-v3',
+      sourceCount: 25,
+      fieldCount: 30,
+      fingerprint:
+        '7780ff31e2ab1c0b79cca0b0770a1ebc8e1cb4e58f2d925010fcc00cd4775e5e',
+    });
+  });
+
+  it('validates the published business-approved revision against the same metadata', () => {
+    const report = validateClinicalOneMappingAgainstMetadata(
+      mapping('zero2-test-stage1-1.0.0.37-v4'),
+      metadataFromMapping(),
+    );
+
+    expect(report).toMatchObject({
+      mappingVersion: 'zero2-test-stage1-1.0.0.37-v4',
+      sourceCount: 25,
+      fieldCount: 30,
+      fingerprint:
+        '55817cf2b4e15f4dd60b619bafddad34e6b61f60f26d82d784c02cc83f489bc5',
+    });
   });
 
   it('fails closed when a visit mapping label drifts', () => {

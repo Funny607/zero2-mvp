@@ -25,6 +25,7 @@ export interface ClinicalOneMappingVersionSummary {
   stage: string;
   studyVersions: string[];
   activationBlockers: string[];
+  repeatAssociationRule: ClinicalOneMappingDocument['repeatAssociationRule'] | null;
   sourceCount: number;
   fieldCount: number;
 }
@@ -102,6 +103,9 @@ export class ClinicalOneMappingProvider {
       stage: mapping.stage,
       studyVersions: [...mapping.studyVersions],
       activationBlockers: [...mapping.activationBlockers],
+      repeatAssociationRule: mapping.repeatAssociationRule
+        ? { ...mapping.repeatAssociationRule }
+        : null,
       sourceCount: mapping.sources.length,
       fieldCount: mapping.fields.length,
     };

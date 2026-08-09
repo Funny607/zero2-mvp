@@ -4,6 +4,7 @@ import {
   ClinicalOneSyncSource,
 } from '@prisma/client';
 import { isClinicalOneApiSyncEnabled } from '../common/config/clinical-one-api-source.config';
+import { controlledClinicalOneApprovedSubjectUatState } from '../common/config/clinical-one-uat.config';
 import { ClinicalOneClient } from './clinical-one.client';
 import { ClinicalOneSyncError } from './clinical-one.errors';
 import { ClinicalOneClientFactory } from './clinical-one.factory';
@@ -14,6 +15,7 @@ import {
   clinicalOneMappingItemIds,
 } from './clinical-one-mapping';
 import { ClinicalOneMappingDocument } from './clinical-one-mapping.types';
+import { ClinicalOneUatAcceptanceProvider } from './clinical-one-uat-acceptance.provider';
 import {
   ClinicalOneSubjectSnapshotInput,
   ClinicalOneSyncJobPayload,
@@ -34,12 +36,32 @@ export class ApiClinicalOneSyncSource implements ClinicalOneSyncSourceAdapter {
   constructor(
     private readonly clientFactory: ClinicalOneClientFactory,
     private readonly mappingProvider: ClinicalOneMappingProvider,
+    private readonly uatAcceptanceProvider: ClinicalOneUatAcceptanceProvider,
   ) {}
 
   async discoverSubjectIds(
     payload: ClinicalOneSyncJobPayload,
   ): Promise<string[]> {
     const { client } = await this.context(payload);
+    const approvedSubject = controlledClinicalOneApprovedSubjectUatState();
+    if (approvedSubject.requested) {
+      if (
+        !approvedSubject.valid ||
+        payload.execution !== ClinicalOneSyncExecution.REPROCESS ||
+        payload.trigger !== 'MANUAL'
+      ) {
+        throw new ClinicalOneSyncError(
+          'APPROVED_SUBJECT_UAT_CONFIGURATION_INVALID',
+        );
+      }
+      const subjectNumber =
+        process.env.C1_UAT_APPROVED_SUBJECT_NUMBER?.trim() ?? '';
+      const subjectId = await client.findSubjectIdByExactNumber(subjectNumber);
+      if (!subjectId) {
+        throw new ClinicalOneSyncError('APPROVED_SUBJECT_NOT_FOUND');
+      }
+      return [subjectId];
+    }
     const response =
       payload.execution === ClinicalOneSyncExecution.FULL
         ? await client.getFullSubjectEvents()
@@ -88,6 +110,9 @@ export class ApiClinicalOneSyncSource implements ClinicalOneSyncSourceAdapter {
       associationDataElements: associationResponses.flatMap(
         (response) => response.dataElements,
       ),
+      formAssociations: associationResponses.flatMap(
+        (response) => response.formsAssociations,
+      ),
     });
   }
 
@@ -108,6 +133,7 @@ export class ApiClinicalOneSyncSource implements ClinicalOneSyncSourceAdapter {
     if (mapping.mode !== payload.mode) {
       throw new ClinicalOneSyncError('MAPPING_MODE_MISMATCH');
     }
+    await this.uatAcceptanceProvider.assertAuthorized(payload);
     return { mapping, client: this.clientFor(payload) };
   }
 

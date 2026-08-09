@@ -7,6 +7,7 @@ import {
   ClinicalOneContractError,
   ClinicalOneRequestError,
 } from './clinical-one.errors';
+import { ClinicalOneMappingSource } from './clinical-one-mapping.types';
 import {
   ClinicalOneEventFilter,
   ClinicalOneFormAssociationsResponse,
@@ -25,6 +26,7 @@ export interface ClinicalOneProbeError {
   endpoint?: string;
   status?: number;
   oracleCode?: string;
+  contractCode?: string;
   retryable?: boolean;
 }
 
@@ -42,6 +44,7 @@ export interface ClinicalOneContractProbeOptions {
   subjectId?: string;
   itemIds: string[];
   associationEventIds: string[];
+  mappingSources: ClinicalOneMappingSource[];
   expectedStudyVersions: string[];
   mappingVersion: string;
   mappingStatus: string;
@@ -52,7 +55,7 @@ export interface ClinicalOneContractProbeOptions {
 }
 
 export interface ClinicalOneContractProbeReport {
-  reportVersion: 1;
+  reportVersion: 2;
   generatedAt: string;
   purpose: 'READ_ONLY_TEST_TENANT_CONTRACT_PROBE';
   persistence: 'NONE';
@@ -109,6 +112,53 @@ interface ClinicalOneItemsSummary {
   studyVersions: string[];
   operationTypes: string[];
   fieldPresenceCounts: Record<string, number>;
+  mappedSourceCoverage: ClinicalOneV2SourceCoverage[];
+}
+
+interface ClinicalOneV2SourceCoverage {
+  sourceKey: string;
+  fetchStrategy: ClinicalOneMappingSource['fetchStrategy'];
+  observationCount: number;
+  fieldPresenceCounts: Record<string, number>;
+}
+
+interface ClinicalOneExactContextEvidence {
+  v2ContextGroupCount: number;
+  v3ContextGroupCount: number;
+  exactContextPairCount: number;
+  v2RowsWithoutExactContextPairCount: number;
+  v3ContextGroupsWithoutV2Count: number;
+  duplicateV2ContextGroupCount: number;
+  duplicateV3ContextGroupCount: number;
+  pairFieldPresenceCounts: Record<string, number>;
+  exactValueMatchCounts: Record<string, number>;
+}
+
+interface ClinicalOneMappedSourceEvidence {
+  sourceKey: string;
+  v2ObservationCount: number;
+  v3DataElementCount: number;
+  verificationStatuses: string[];
+  v3RepeatSequenceNumberPresentCount: number;
+  exactContextEvidence: ClinicalOneExactContextEvidence;
+}
+
+interface ClinicalOneRepeatAssociationEvidence {
+  totalAssociationCount: number;
+  mappedSourceAssociationCount: number;
+  unmappedSourceAssociationCount: number;
+  sourceRepeatSequenceNumberPresentCount: number;
+  associatedRepeatSequenceNumberPresentCount: number;
+  bothRepeatSequenceNumbersPresentCount: number;
+  equalRepeatSequenceNumberCount: number;
+  differentRepeatSequenceNumberCount: number;
+  mappedSourceCoverage: Array<{
+    sourceKey: string;
+    associationCount: number;
+    sourceRepeatSequenceNumberPresentCount: number;
+    associatedRepeatSequenceNumberPresentCount: number;
+    equalRepeatSequenceNumberCount: number;
+  }>;
 }
 
 interface ClinicalOneAssociationsSummary {
@@ -121,12 +171,8 @@ interface ClinicalOneAssociationsSummary {
   operationTypes: string[];
   fieldPresenceCounts: Record<string, number>;
   formAssociationFieldPresenceCounts: Record<string, number>;
-  v2ValueAgreement: {
-    comparableRows: number;
-    equalsItemR: number;
-    equalsItemF: number;
-    equalsItemD: number;
-  };
+  mappedSourceEvidence: ClinicalOneMappedSourceEvidence[];
+  repeatAssociationEvidence: ClinicalOneRepeatAssociationEvidence;
 }
 
 export function safeClinicalOneProbeError(error: unknown): ClinicalOneProbeError {
@@ -140,7 +186,11 @@ export function safeClinicalOneProbeError(error: unknown): ClinicalOneProbeError
     };
   }
   if (error instanceof ClinicalOneContractError) {
-    return { kind: 'CONTRACT', endpoint: error.endpoint };
+    return {
+      kind: 'CONTRACT',
+      endpoint: error.endpoint,
+      ...(error.contractCode ? { contractCode: error.contractCode } : {}),
+    };
   }
   if (error instanceof ClinicalOneConfigError) {
     return { kind: 'CONFIG' };
@@ -212,7 +262,58 @@ function identitySummary(
   };
 }
 
-function itemsSummary(rows: ClinicalOneItem[], requestedItemIds: string[]): ClinicalOneItemsSummary {
+function sourceMatchesV2(source: ClinicalOneMappingSource, row: ClinicalOneItem): boolean {
+  return (
+    row.eventId === source.visitId &&
+    row.formId === source.formId &&
+    row.itemId === source.itemId
+  );
+}
+
+function sourceMatchesV3(
+  source: ClinicalOneMappingSource,
+  row: ClinicalOneVisitDataElement,
+): boolean {
+  return (
+    row.eventId === source.visitId &&
+    row.formId === source.formId &&
+    row.itemId === source.itemId
+  );
+}
+
+function mappedV2SourceCoverage(
+  rows: ClinicalOneItem[],
+  mappingSources: ClinicalOneMappingSource[],
+): ClinicalOneV2SourceCoverage[] {
+  return mappingSources
+    .map((source) => {
+      const observations = rows.filter((row) => sourceMatchesV2(source, row));
+      return {
+        sourceKey: source.sourceKey,
+        fetchStrategy: source.fetchStrategy,
+        observationCount: observations.length,
+        fieldPresenceCounts: {
+          ...countPresence(observations, [
+            'value',
+            'dateTimeValueUTC',
+            'eventInstanceNum',
+            'repeatSequenceNumber',
+          ]),
+          numberValue: observations.reduce(
+            (count, row) => count + (present(row.numValue ?? row.floatValue) ? 1 : 0),
+            0,
+          ),
+        },
+      };
+    })
+    .sort((left, right) => left.sourceKey.localeCompare(right.sourceKey));
+}
+
+function itemsSummary(
+  rows: ClinicalOneItem[],
+  requestedItemIds: string[],
+  mappingSources: ClinicalOneMappingSource[],
+): ClinicalOneItemsSummary {
   const returnedItemIds = new Set(rows.map((row) => row.itemId));
   return {
     requestedItemCount: requestedItemIds.length,
@@ -232,42 +333,247 @@ function itemsSummary(rows: ClinicalOneItem[], requestedItemIds: string[]): Clin
       'transactionEnd',
       'versionStart',
     ]),
+    mappedSourceCoverage: mappedV2SourceCoverage(rows, mappingSources),
   };
 }
 
-function valueAgreement(
-  dataElements: ClinicalOneVisitDataElement[],
+type ContextRow = ClinicalOneItem | ClinicalOneVisitDataElement;
+
+function exactContextKey(row: ContextRow): string {
+  return JSON.stringify([
+    row.eventId ?? null,
+    row.eventInstanceNum ?? null,
+    row.formId ?? null,
+    row.formSectionId ?? null,
+    row.repeatSequenceNumber ?? null,
+    row.itemId,
+  ]);
+}
+
+function groupByExactContext<T extends ContextRow>(rows: T[]): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const row of rows) {
+    const key = exactContextKey(row);
+    groups.set(key, [...(groups.get(key) ?? []), row]);
+  }
+  return groups;
+}
+
+function textRepresentation(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  return typeof value === 'string' ? value : String(value);
+}
+
+function v2Representations(row: ClinicalOneItem): Record<string, string | undefined> {
+  return {
+    v2Value: textRepresentation(row.value),
+    v2DateTimeValueUTC: textRepresentation(row.dateTimeValueUTC),
+    v2NumberValue: textRepresentation(row.numValue ?? row.floatValue),
+  };
+}
+
+function v3Representations(
+  row: ClinicalOneVisitDataElement,
+): Record<string, string | undefined> {
+  return {
+    v3Value: textRepresentation(row.value),
+    v3ItemR: textRepresentation(row.itemR),
+    v3ItemF: textRepresentation(row.itemF),
+    v3ItemD: textRepresentation(row.itemD),
+  };
+}
+
+function latestV3Row(rows: ClinicalOneVisitDataElement[]): ClinicalOneVisitDataElement {
+  return [...rows]
+    .sort(
+      (left, right) =>
+        (left.objectVersionNumber ?? 0) - (right.objectVersionNumber ?? 0),
+    )
+    .at(-1)!;
+}
+
+function exactContextEvidence(
+  v2Rows: ClinicalOneItem[],
+  v3Rows: ClinicalOneVisitDataElement[],
+): ClinicalOneExactContextEvidence {
+  const v2Groups = groupByExactContext(v2Rows);
+  const v3Groups = groupByExactContext(v3Rows);
+  const pairFieldPresenceCounts: Record<string, number> = {
+    v2Value: 0,
+    v2DateTimeValueUTC: 0,
+    v2NumberValue: 0,
+    v3Value: 0,
+    v3ItemR: 0,
+    v3ItemF: 0,
+    v3ItemD: 0,
+  };
+  const exactValueMatchCounts: Record<string, number> = {
+    v2ValueToV3Value: 0,
+    v2ValueToV3ItemR: 0,
+    v2ValueToV3ItemF: 0,
+    v2ValueToV3ItemD: 0,
+    v2DateTimeValueUTCToV3Value: 0,
+    v2DateTimeValueUTCToV3ItemR: 0,
+    v2DateTimeValueUTCToV3ItemF: 0,
+    v2DateTimeValueUTCToV3ItemD: 0,
+    v2NumberValueToV3Value: 0,
+    v2NumberValueToV3ItemR: 0,
+    v2NumberValueToV3ItemF: 0,
+    v2NumberValueToV3ItemD: 0,
+  };
+  let exactContextPairCount = 0;
+  let v2RowsWithoutExactContextPairCount = 0;
+
+  for (const v2Row of v2Rows) {
+    const v3Candidates = v3Groups.get(exactContextKey(v2Row));
+    if (!v3Candidates?.length) {
+      v2RowsWithoutExactContextPairCount += 1;
+      continue;
+    }
+    exactContextPairCount += 1;
+    const v3Row = latestV3Row(v3Candidates);
+    const left = v2Representations(v2Row);
+    const right = v3Representations(v3Row);
+    for (const [name, value] of [...Object.entries(left), ...Object.entries(right)]) {
+      if (value !== undefined) pairFieldPresenceCounts[name] += 1;
+    }
+    for (const [leftName, leftValue] of Object.entries(left)) {
+      if (leftValue === undefined) continue;
+      for (const [rightName, rightValue] of Object.entries(right)) {
+        if (rightValue === undefined || leftValue !== rightValue) continue;
+        const key = `${leftName}To${rightName[0].toUpperCase()}${rightName.slice(1)}`;
+        exactValueMatchCounts[key] += 1;
+      }
+    }
+  }
+
+  return {
+    v2ContextGroupCount: v2Groups.size,
+    v3ContextGroupCount: v3Groups.size,
+    exactContextPairCount,
+    v2RowsWithoutExactContextPairCount,
+    v3ContextGroupsWithoutV2Count: [...v3Groups.keys()].filter(
+      (key) => !v2Groups.has(key),
+    ).length,
+    duplicateV2ContextGroupCount: [...v2Groups.values()].filter(
+      (rows) => rows.length > 1,
+    ).length,
+    duplicateV3ContextGroupCount: [...v3Groups.values()].filter(
+      (rows) => rows.length > 1,
+    ).length,
+    pairFieldPresenceCounts,
+    exactValueMatchCounts,
+  };
+}
+
+function mappedSourceEvidence(
   v2Items: ClinicalOneItem[],
-): ClinicalOneAssociationsSummary['v2ValueAgreement'] {
-  const valuesByItem = new Map<string, string[]>();
-  for (const item of v2Items) {
-    if (item.value === undefined || item.value === null) continue;
-    valuesByItem.set(item.itemId, [...(valuesByItem.get(item.itemId) ?? []), item.value]);
-  }
-  const result = { comparableRows: 0, equalsItemR: 0, equalsItemF: 0, equalsItemD: 0 };
-  for (const row of dataElements) {
-    const values = valuesByItem.get(row.itemId);
-    if (!values?.length) continue;
-    result.comparableRows += 1;
-    if (row.itemR !== undefined && row.itemR !== null && values.includes(row.itemR)) {
-      result.equalsItemR += 1;
-    }
-    if (row.itemF !== undefined && row.itemF !== null && values.includes(row.itemF)) {
-      result.equalsItemF += 1;
-    }
-    if (row.itemD !== undefined && row.itemD !== null && values.includes(row.itemD)) {
-      result.equalsItemD += 1;
-    }
-  }
-  return result;
+  v3Rows: ClinicalOneVisitDataElement[],
+  mappingSources: ClinicalOneMappingSource[],
+): ClinicalOneMappedSourceEvidence[] {
+  return mappingSources
+    .map((source) => {
+      const v2Rows = v2Items.filter((row) => sourceMatchesV2(source, row));
+      const sourceV3Rows = v3Rows.filter((row) => sourceMatchesV3(source, row));
+      return {
+        sourceKey: source.sourceKey,
+        v2ObservationCount: v2Rows.length,
+        v3DataElementCount: sourceV3Rows.length,
+        verificationStatuses: unique(
+          sourceV3Rows.map((row) => row.verifiedStatus),
+        ).sort(),
+        v3RepeatSequenceNumberPresentCount: sourceV3Rows.reduce(
+          (count, row) => count + (present(row.repeatSequenceNumber) ? 1 : 0),
+          0,
+        ),
+        exactContextEvidence: exactContextEvidence(v2Rows, sourceV3Rows),
+      };
+    })
+    .sort((left, right) => left.sourceKey.localeCompare(right.sourceKey));
+}
+
+function associationMatchesSource(
+  source: ClinicalOneMappingSource,
+  association: ClinicalOneFormAssociationsResponse['formsAssociations'][number],
+): boolean {
+  return (
+    association.srcEventId === source.visitId &&
+    association.srcFormId === source.formId &&
+    association.srcItemId === source.itemId
+  );
+}
+
+function repeatAssociationEvidence(
+  associations: ClinicalOneFormAssociationsResponse['formsAssociations'],
+  mappingSources: ClinicalOneMappingSource[],
+): ClinicalOneRepeatAssociationEvidence {
+  const bothSequences = associations.filter(
+    (row) =>
+      present(row.srcRepeatSequenceNumber) &&
+      present(row.associatedRepeatSequenceNumber),
+  );
+  const sourceCoverage = mappingSources
+    .map((source) => {
+      const matching = associations.filter((row) =>
+        associationMatchesSource(source, row),
+      );
+      return {
+        sourceKey: source.sourceKey,
+        associationCount: matching.length,
+        sourceRepeatSequenceNumberPresentCount: matching.filter((row) =>
+          present(row.srcRepeatSequenceNumber),
+        ).length,
+        associatedRepeatSequenceNumberPresentCount: matching.filter((row) =>
+          present(row.associatedRepeatSequenceNumber),
+        ).length,
+        equalRepeatSequenceNumberCount: matching.filter(
+          (row) =>
+            present(row.srcRepeatSequenceNumber) &&
+            present(row.associatedRepeatSequenceNumber) &&
+            row.srcRepeatSequenceNumber === row.associatedRepeatSequenceNumber,
+        ).length,
+      };
+    })
+    .filter((entry) => entry.associationCount > 0)
+    .sort((left, right) => left.sourceKey.localeCompare(right.sourceKey));
+  const mappedAssociationCount = associations.filter((association) =>
+    mappingSources.some((source) => associationMatchesSource(source, association)),
+  ).length;
+
+  return {
+    totalAssociationCount: associations.length,
+    mappedSourceAssociationCount: mappedAssociationCount,
+    unmappedSourceAssociationCount: associations.length - mappedAssociationCount,
+    sourceRepeatSequenceNumberPresentCount: associations.filter((row) =>
+      present(row.srcRepeatSequenceNumber),
+    ).length,
+    associatedRepeatSequenceNumberPresentCount: associations.filter((row) =>
+      present(row.associatedRepeatSequenceNumber),
+    ).length,
+    bothRepeatSequenceNumbersPresentCount: bothSequences.length,
+    equalRepeatSequenceNumberCount: bothSequences.filter(
+      (row) => row.srcRepeatSequenceNumber === row.associatedRepeatSequenceNumber,
+    ).length,
+    differentRepeatSequenceNumberCount: bothSequences.filter(
+      (row) => row.srcRepeatSequenceNumber !== row.associatedRepeatSequenceNumber,
+    ).length,
+    mappedSourceCoverage: sourceCoverage,
+  };
 }
 
 function associationsSummary(
   response: ClinicalOneFormAssociationsResponse,
   v2Items: ClinicalOneItem[],
+  mappingSources: ClinicalOneMappingSource[],
+  eventId: string,
 ): ClinicalOneAssociationsSummary {
   const rows = response.dataElements;
   const associations = response.formsAssociations;
+  const eventSources = mappingSources.filter(
+    (source) =>
+      source.fetchStrategy === 'SUBJECT_ITEMS_AND_VISIT_ASSOCIATIONS' &&
+      source.visitId === eventId,
+  );
   return {
     dataElementCount: rows.length,
     formAssociationCount: associations.length,
@@ -294,8 +600,24 @@ function associationsSummary(
       'associatedRepeatFormNumber',
       'associatedRepeatSequenceNumber',
     ]),
-    v2ValueAgreement: valueAgreement(rows, v2Items),
+    mappedSourceEvidence: mappedSourceEvidence(v2Items, rows, eventSources),
+    repeatAssociationEvidence: repeatAssociationEvidence(
+      associations,
+      mappingSources,
+    ),
   };
+}
+
+function uniqueResponseSchemas(
+  schemas: ClinicalOneResponseSchemaObservation[],
+): ClinicalOneResponseSchemaObservation[] {
+  const seen = new Set<string>();
+  return schemas.filter((schema) => {
+    const key = JSON.stringify(schema);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 function accessFailure(error: ClinicalOneProbeError | undefined): boolean {
@@ -405,7 +727,11 @@ export async function runClinicalOneContractProbe(
         ? {
             outcome: 'SUPPORTED',
             durationMs: rawItems.durationMs,
-            result: itemsSummary(itemRows, options.itemIds),
+            result: itemsSummary(
+              itemRows,
+              options.itemIds,
+              options.mappingSources,
+            ),
           }
         : {
             outcome: 'REJECTED',
@@ -418,7 +744,13 @@ export async function runClinicalOneContractProbe(
     for (const eventId of unique(options.associationEventIds)) {
       const call = await probeCall(
         () => client.getFormAssociations(options.subjectId!, eventId),
-        (response) => associationsSummary(response, itemRows),
+        (response) =>
+          associationsSummary(
+            response,
+            itemRows,
+            options.mappingSources,
+            eventId,
+          ),
         now,
       );
       associations.push({ eventId, ...call });
@@ -432,7 +764,7 @@ export async function runClinicalOneContractProbe(
   }
 
   return {
-    reportVersion: 1,
+    reportVersion: 2,
     generatedAt: new Date(now()).toISOString(),
     purpose: 'READ_ONLY_TEST_TENANT_CONTRACT_PROBE',
     persistence: 'NONE',
@@ -449,7 +781,7 @@ export async function runClinicalOneContractProbe(
     },
     eventFilters,
     subjectProbe,
-    responseSchemas: [...(options.responseSchemas ?? [])],
+    responseSchemas: uniqueResponseSchemas(options.responseSchemas ?? []),
     overall: overallOutcome(eventFilters, subjectProbe),
   };
 }

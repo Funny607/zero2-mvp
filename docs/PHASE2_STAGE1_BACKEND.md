@@ -8,6 +8,9 @@ Release: `2.5.0-stage1-backend`
 > date override and subject hide/restore routes are absent, and legacy override
 > rows do not affect the Stage 1 projection. See
 > [REPAIR_BATCH_2026-08-07.md](./REPAIR_BATCH_2026-08-07.md).
+> Batch 7H subsequently approved the current Stage 1 fields, status, due-date,
+> and non-destructive retention rules. The live contract now reports
+> `APPROVED`; the historical provisional wording below records Phase 2 only.
 
 ## Scope
 
@@ -175,14 +178,12 @@ the complete script passed on the Windows acceptance host on 6 August 2026.
 
 ## Approval boundary
 
-This release does not convert provisional rules into customer approval. The
-following still require explicit confirmation before production freeze:
+At the time of Phase 2, this release did not convert provisional rules into
+project approval. Batch 7H later approves the current Stage 1 fields, repeated-
+instance authority, status, due-date, and non-destructive retention baseline.
+The following separate matters still require confirmation before production
+freeze:
 
-- final Stage 1 fields, required/conditional rules, and repeated-instance
-  authority;
-- final due-date and Override approval policy;
-- whether and how existing history is retained beyond the current
-  non-destructive baseline;
 - production SSO/session/account ownership;
 - hosting, backup, retention, disaster recovery, monitoring, privacy, and
   security approval; and

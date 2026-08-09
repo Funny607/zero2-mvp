@@ -72,7 +72,7 @@ async function setSchedule(enabled) {
     method: 'PATCH',
     body: JSON.stringify({
       enabled,
-      intervalMinutes: 5,
+      intervalMinutes: 10,
       overlapSeconds: 60,
       initialLookbackMinutes: 60,
     }),

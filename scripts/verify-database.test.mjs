@@ -216,23 +216,35 @@ test('saved-filter integrity rejects duplicate defaults', async () => {
 });
 
 test('Clinical One sync integrity accepts safe errors and an unchanged reprocess cursor', async () => {
-  const responses = [[{ count: 0 }], [{ count: 0 }]];
+  const responses = [[{ count: 0 }], [{ count: 0 }], [{ count: 0 }]];
   const client = {
     $queryRawUnsafe: async () => responses.shift(),
   };
   assert.deepEqual(await verifyClinicalOneSyncIntegrity(client), {
     invalidErrorRowCount: 0,
     reprocessCursorMutationCount: 0,
+    invalidScheduleRowCount: 0,
   });
 });
 
 test('Clinical One sync integrity rejects a reprocess cursor mutation', async () => {
-  const responses = [[{ count: 0 }], [{ count: 1 }]];
+  const responses = [[{ count: 0 }], [{ count: 1 }], [{ count: 0 }]];
   const client = {
     $queryRawUnsafe: async () => responses.shift(),
   };
   await assert.rejects(
     verifyClinicalOneSyncIntegrity(client),
     /REPROCESS runs changed the incremental cursor/,
+  );
+});
+
+test('Clinical One sync integrity rejects an unapproved persisted schedule interval', async () => {
+  const responses = [[{ count: 0 }], [{ count: 0 }], [{ count: 1 }]];
+  const client = {
+    $queryRawUnsafe: async () => responses.shift(),
+  };
+  await assert.rejects(
+    verifyClinicalOneSyncIntegrity(client),
+    /unapproved schedule interval/,
   );
 });

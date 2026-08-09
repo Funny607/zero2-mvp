@@ -47,6 +47,25 @@ export const CLINICAL_ONE_REPEAT_TAKE_RULES = [
 export type ClinicalOneRepeatTakeRule =
   (typeof CLINICAL_ONE_REPEAT_TAKE_RULES)[number];
 
+export const CLINICAL_ONE_REPEAT_ASSOCIATION_SEQUENCE_SOURCES = [
+  'SOURCE_REPEAT_SEQUENCE_NUMBER',
+] as const;
+export type ClinicalOneRepeatAssociationSequenceSource =
+  (typeof CLINICAL_ONE_REPEAT_ASSOCIATION_SEQUENCE_SOURCES)[number];
+
+export const CLINICAL_ONE_MISSING_SOURCE_SEQUENCE_POLICIES = [
+  'REJECT_SUBJECT_SNAPSHOT',
+] as const;
+export type ClinicalOneMissingSourceSequencePolicy =
+  (typeof CLINICAL_ONE_MISSING_SOURCE_SEQUENCE_POLICIES)[number];
+
+export interface ClinicalOneRepeatAssociationRule {
+  associationSourceKey: string;
+  sequenceSource: ClinicalOneRepeatAssociationSequenceSource;
+  missingSourceSequence: ClinicalOneMissingSourceSequencePolicy;
+  allowAssociatedSequenceFallback: false;
+}
+
 export interface ClinicalOneMappingSource {
   sourceKey: string;
   visitId: string;
@@ -119,6 +138,7 @@ export interface ClinicalOneMappingDocument {
   stage: string;
   studyVersions: string[];
   activationBlockers: string[];
+  repeatAssociationRule?: ClinicalOneRepeatAssociationRule;
   sources: ClinicalOneMappingSource[];
   fields: ClinicalOneFieldMapping[];
 }

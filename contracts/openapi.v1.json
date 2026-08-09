@@ -561,8 +561,11 @@
             "type": "number"
           },
           "intervalMinutes": {
-            "maximum": 1440,
-            "minimum": 1,
+            "enum": [
+              10,
+              30,
+              60
+            ],
             "type": "number"
           },
           "overlapSeconds": {

@@ -1,0 +1,342 @@
+{
+  "schemaVersion": 2,
+  "evidenceId": "zero2-test-stage1-1.0.0.37-v2-multi-probe-20260808",
+  "sourceReportVersion": 2,
+  "generatedAt": "2026-08-08T09:10:46.849Z",
+  "overall": "PASS",
+  "sourceMappingVersion": "zero2-test-stage1-1.0.0.37-v2",
+  "sourceMappingFingerprint": "028adaca136c56cf8436bcaa4e320161cb011101fa22573536f8caa70a02393f",
+  "reportSetEvidence": {
+    "inputDocumentCount": 3,
+    "parsedReportCount": 15,
+    "uniqueReportCount": 11,
+    "duplicateReportCount": 4,
+    "reportSetFingerprint": "239ad4ab722b8a2f99def5069d1f3245a9a3bc648374c2241ff6ef04dcc38fa2",
+    "firstGeneratedAt": "2026-08-08T08:37:04.751Z",
+    "lastGeneratedAt": "2026-08-08T08:54:37.989Z"
+  },
+  "studyVersionEvidence": {
+    "expected": [
+      "1.0.0.37"
+    ],
+    "observed": [
+      "1.0.0.37"
+    ],
+    "allMatchExpected": true
+  },
+  "eventFilterEvidence": {
+    "allSupported": true,
+    "filters": [
+      {
+        "filter": "DataElement_Change",
+        "supportedReportCount": 11
+      },
+      {
+        "filter": "Enrolled",
+        "supportedReportCount": 11
+      },
+      {
+        "filter": "New",
+        "supportedReportCount": 11
+      },
+      {
+        "filter": "Screened",
+        "supportedReportCount": 11
+      },
+      {
+        "filter": "Visit_Complete",
+        "supportedReportCount": 11
+      }
+    ]
+  },
+  "sourceCoverageEvidence": {
+    "configuredSourceCount": 25,
+    "observedSourceCount": 25,
+    "zeroCountSourceCount": 0,
+    "zeroCountSourceKeys": [],
+    "fullyCoveredReportCount": 1,
+    "totalObservationCount": 331,
+    "sources": [
+      {
+        "sourceKey": "central_review_cohort",
+        "reportPresenceCount": 10,
+        "observationCount": 11
+      },
+      {
+        "sourceKey": "central_review_comments",
+        "reportPresenceCount": 2,
+        "observationCount": 2
+      },
+      {
+        "sourceKey": "cohort_still_appropriate",
+        "reportPresenceCount": 10,
+        "observationCount": 10
+      },
+      {
+        "sourceKey": "collection_date",
+        "reportPresenceCount": 10,
+        "observationCount": 50
+      },
+      {
+        "sourceKey": "consent_delegated",
+        "reportPresenceCount": 5,
+        "observationCount": 12
+      },
+      {
+        "sourceKey": "consent_monitoring",
+        "reportPresenceCount": 5,
+        "observationCount": 10
+      },
+      {
+        "sourceKey": "consent_type",
+        "reportPresenceCount": 10,
+        "observationCount": 23
+      },
+      {
+        "sourceKey": "essential_documents",
+        "reportPresenceCount": 5,
+        "observationCount": 5
+      },
+      {
+        "sourceKey": "final_sample_date",
+        "reportPresenceCount": 5,
+        "observationCount": 5
+      },
+      {
+        "sourceKey": "gps_monitoring",
+        "reportPresenceCount": 5,
+        "observationCount": 5
+      },
+      {
+        "sourceKey": "link_appropriate_event",
+        "reportPresenceCount": 10,
+        "observationCount": 49
+      },
+      {
+        "sourceKey": "oncologist",
+        "reportPresenceCount": 10,
+        "observationCount": 10
+      },
+      {
+        "sourceKey": "oncologist_email",
+        "reportPresenceCount": 10,
+        "observationCount": 10
+      },
+      {
+        "sourceKey": "patient_events_monitoring",
+        "reportPresenceCount": 4,
+        "observationCount": 4
+      },
+      {
+        "sourceKey": "patient_postcode",
+        "reportPresenceCount": 10,
+        "observationCount": 10
+      },
+      {
+        "sourceKey": "patient_state",
+        "reportPresenceCount": 10,
+        "observationCount": 10
+      },
+      {
+        "sourceKey": "post_registration_completed",
+        "reportPresenceCount": 10,
+        "observationCount": 10
+      },
+      {
+        "sourceKey": "registration_cohort",
+        "reportPresenceCount": 10,
+        "observationCount": 10
+      },
+      {
+        "sourceKey": "registration_last_name",
+        "reportPresenceCount": 11,
+        "observationCount": 11
+      },
+      {
+        "sourceKey": "registration_monitoring",
+        "reportPresenceCount": 5,
+        "observationCount": 5
+      },
+      {
+        "sourceKey": "sample_comments",
+        "reportPresenceCount": 1,
+        "observationCount": 1
+      },
+      {
+        "sourceKey": "sent_for_central_review",
+        "reportPresenceCount": 5,
+        "observationCount": 5
+      },
+      {
+        "sourceKey": "specimen_purpose",
+        "reportPresenceCount": 10,
+        "observationCount": 50
+      },
+      {
+        "sourceKey": "tumour_associated",
+        "reportPresenceCount": 10,
+        "observationCount": 11
+      },
+      {
+        "sourceKey": "updated_cohort",
+        "reportPresenceCount": 2,
+        "observationCount": 2
+      }
+    ],
+    "sufficientForTechnicalContract": true
+  },
+  "exactContextEvidence": {
+    "mappedSourceCountWithPairs": 15,
+    "v2ContextGroupCount": 225,
+    "v3ContextGroupCount": 225,
+    "exactContextPairCount": 225,
+    "v2RowsWithoutExactContextPairCount": 0,
+    "v3ContextGroupsWithoutV2Count": 0,
+    "duplicateV2ContextGroupCount": 0,
+    "duplicateV3ContextGroupCount": 0,
+    "v2ValuePresenceCount": 219,
+    "v3ValuePresenceCount": 219,
+    "v2DateTimeValueUTCPresenceCount": 55,
+    "exactV2ValueToV3ValueMatchCount": 219,
+    "comparableV2V3ValuePairCount": 219,
+    "potentialValueMismatchCount": 0,
+    "nonComparableContextPairCount": 6
+  },
+  "verificationEvidence": {
+    "observedStatuses": [
+      "NEVER_VERIFIED",
+      "VERIFIED"
+    ],
+    "mappedSourceStatusEvidence": [
+      {
+        "sourceKey": "central_review_cohort",
+        "statuses": [
+          "NEVER_VERIFIED"
+        ]
+      },
+      {
+        "sourceKey": "central_review_comments",
+        "statuses": [
+          "NEVER_VERIFIED"
+        ]
+      },
+      {
+        "sourceKey": "cohort_still_appropriate",
+        "statuses": [
+          "NEVER_VERIFIED"
+        ]
+      },
+      {
+        "sourceKey": "collection_date",
+        "statuses": [
+          "NEVER_VERIFIED"
+        ]
+      },
+      {
+        "sourceKey": "essential_documents",
+        "statuses": [
+          "NEVER_VERIFIED"
+        ]
+      },
+      {
+        "sourceKey": "final_sample_date",
+        "statuses": [
+          "NEVER_VERIFIED"
+        ]
+      },
+      {
+        "sourceKey": "link_appropriate_event",
+        "statuses": [
+          "NEVER_VERIFIED"
+        ]
+      },
+      {
+        "sourceKey": "patient_events_monitoring",
+        "statuses": [
+          "NEVER_VERIFIED"
+        ]
+      },
+      {
+        "sourceKey": "post_registration_completed",
+        "statuses": [
+          "NEVER_VERIFIED"
+        ]
+      },
+      {
+        "sourceKey": "registration_cohort",
+        "statuses": [
+          "NEVER_VERIFIED",
+          "VERIFIED"
+        ]
+      },
+      {
+        "sourceKey": "sample_comments",
+        "statuses": [
+          "NEVER_VERIFIED"
+        ]
+      },
+      {
+        "sourceKey": "sent_for_central_review",
+        "statuses": [
+          "NEVER_VERIFIED"
+        ]
+      },
+      {
+        "sourceKey": "specimen_purpose",
+        "statuses": [
+          "NEVER_VERIFIED"
+        ]
+      },
+      {
+        "sourceKey": "tumour_associated",
+        "statuses": [
+          "NEVER_VERIFIED"
+        ]
+      },
+      {
+        "sourceKey": "updated_cohort",
+        "statuses": [
+          "NEVER_VERIFIED"
+        ]
+      }
+    ],
+    "verifiedMappedSourceKeys": [
+      "registration_cohort"
+    ],
+    "sufficientForTechnicalContract": true
+  },
+  "repeatAssociationEvidence": {
+    "totalAssociationCount": 55,
+    "mappedSourceAssociationCount": 45,
+    "unmappedSourceAssociationCount": 10,
+    "sourceRepeatSequenceNumberPresentCount": 55,
+    "associatedRepeatSequenceNumberPresentCount": 55,
+    "bothRepeatSequenceNumbersPresentCount": 55,
+    "equalRepeatSequenceNumberCount": 24,
+    "differentRepeatSequenceNumberCount": 31,
+    "mappedSourceCoverage": [
+      {
+        "sourceKey": "link_appropriate_event",
+        "associationCount": 45,
+        "sourceRepeatSequenceNumberPresentCount": 45,
+        "associatedRepeatSequenceNumberPresentCount": 45,
+        "equalRepeatSequenceNumberCount": 14,
+        "differentRepeatSequenceNumberCount": 31
+      }
+    ],
+    "sufficientForBusinessRuleApproval": false
+  },
+  "decisions": {
+    "resolvedBlockers": [
+      "C1_VERIFICATION_BEHAVIOUR_PROBE_REQUIRED",
+      "C1_ZERO_COUNT_SOURCE_COVERAGE_REVIEW_REQUIRED"
+    ],
+    "successorMappingVersion": "zero2-test-stage1-1.0.0.37-v3",
+    "successorMappingFingerprint": "7780ff31e2ab1c0b79cca0b0770a1ebc8e1cb4e58f2d925010fcc00cd4775e5e",
+    "successorStatus": "DRAFT",
+    "successorActivationBlockers": [
+      "C1_REPEAT_ASSOCIATION_RULE_REVIEW_REQUIRED",
+      "C1_BUSINESS_MAPPING_APPROVAL_REQUIRED"
+    ]
+  }
+}

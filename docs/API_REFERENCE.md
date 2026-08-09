@@ -474,7 +474,7 @@ values are represented only by boolean `...Recorded` fields.
 
 Returns the backend-owned Stage 1 contract used by future UI/API clients:
 
-- `ruleVersion` and explicit `PROVISIONAL` approval status;
+- `ruleVersion` and explicit `APPROVED` approval status;
 - all 32 current fields in display order, with types and required flags;
 - the sole editable field (`nsc`), with every field marked non-overrideable;
 - the conditional applicability rule for `central_review_cohort`;
@@ -483,8 +483,9 @@ Returns the backend-owned Stage 1 contract used by future UI/API clients:
 - effective-value precedence; and
 - status priority `OVERDUE > MISSING > PENDING > COMPLETE > NOT_APPLICABLE`.
 
-Clients must display/consume this metadata but must not treat the
-`PROVISIONAL` marker as customer approval.
+Clients must display and consume this server-owned metadata. Batch 7H approval
+covers the current fields, status, due-date, and retention rules; it does not
+approve Stage 2 or activate Clinical One synchronization.
 
 ### `GET /subjects/:id`
 
@@ -850,8 +851,9 @@ For each complete long-form subject snapshot, the worker first rebuilds the
 approved Stage 1 projection and then the `stage2-draft-v1` report projection.
 The batch-5 CSV path assumes a complete subject export: reports absent from that
 snapshot are removed from the current projection while retained raw history is
-left intact. Incremental C1 API semantics remain deferred to the optional sync
-adapter.
+left intact. Clinical One incremental API synchronization is implemented through
+the separately guarded durable sync source; it does not change the complete-
+snapshot semantics of this CSV import route.
 
 Filename/extension and multipart failures are rejected before enqueueing.
 Content and row-level parse failures occur in the worker and therefore appear
@@ -1324,6 +1326,11 @@ Hidden subjects are excluded.
 }
 ```
 
+`lastSyncAt` is the newest completion time across a successful durable
+`ClinicalOneSyncRun`, a legacy successful `SyncJob`, and a successful or
+partially successful file import. This keeps the UI current after the Batch 7I
+durable API path while preserving earlier ingestion compatibility.
+
 ### `GET /analytics/summary`
 
 ```json
@@ -1440,7 +1447,10 @@ tokens, or raw Oracle response values.
 Returns the non-secret study/mode/source/mapping profile, persistent schedule,
 safe readiness codes, cursor and lease state, active run, latest run, and latest
 successful run. Readiness inspection does not make a Clinical One network
-request.
+request. For an API source, `readiness.uatAcceptance` also returns only the
+selected acceptance ID/fingerprint, whether it passed strict validation,
+whether the narrow Batch 7I profile is active, and five authorization booleans.
+It never returns the evidence report, credentials, or subject information.
 
 ### `GET /sync/clinical-one/runs`
 
@@ -1496,11 +1506,22 @@ manual run is rejected while another sync is queued or running. Both window
 timestamps must include `Z` or an explicit UTC offset; date-only and
 timezone-less values return `400`.
 
+The Batch 7J real-API acceptance schema currently permits only the incremental
+request above with trigger `MANUAL`. API `FULL` and `REPROCESS` requests return
+the safe reason `SYNC_EXECUTION_NOT_ACCEPTED`. Fixture acceptance remains
+unchanged.
+
+`GET /sync/clinical-one/status` exposes only the non-secret acceptance state
+and five authorization booleans. The web client uses those values separately:
+accepting manual incremental TEST sync does not enable Full, Reprocess,
+automatic schedule, or production controls.
+
 ### `POST /sync/clinical-one/runs/:id/retry`
 
 Returns `202 Accepted` after applying the normal durable-job retry rules.
 `ADMIN` and `NCC_MONITOR` both have `sync:trigger`; retry is scoped to Clinical
-One runs and does not grant generic import-job management.
+One runs and does not grant generic import-job management. An API retry repeats
+the current acceptance check and cannot expand the accepted execution scope.
 
 ### `POST /sync/clinical-one/runs/:id/reprocess`
 
@@ -1530,7 +1551,9 @@ or credentials.
 Permission: `sync:manage` (`ADMIN`). Selection requires a registered mapping
 whose study/mode matches the configured control plane, is rejected while a run
 is active, persists in PostgreSQL, and writes a before/after audit event. A
-selected `DRAFT` mapping remains blocked from real API activation.
+selected `DRAFT` mapping remains blocked from real API activation. Immutable
+`v4` is `PUBLISHED`, but the checked-in default deliberately remains `v1` and
+the API and scheduler gates remain false.
 
 ### `PATCH /sync/clinical-one/schedule`
 
@@ -1543,11 +1566,14 @@ selected `DRAFT` mapping remains blocked from real API activation.
 }
 ```
 
-The interval is `1..1440`, overlap is `0..600`, and initial lookback is
+The interval must be one of `10`, `30`, or `60`; overlap is `0..600`, and initial lookback is
 `1..44640` minutes. Enabling is rejected unless readiness is green. Changes are
 persisted and audited. Multiple workers atomically compete for one due schedule
 slot in PostgreSQL; the study/mode cursor lease independently prevents
-overlapping execution.
+overlapping execution. Batch 7J does not approve API scheduling, so an API
+schedule enable request is rejected with
+`AUTOMATIC_SCHEDULE_NOT_APPROVED`; fixture scheduling remains available for
+isolated acceptance tests.
 
 The retired `/sync/refresh`, `/sync/jobs`, and `/sync/logs` mock routes no longer
 exist. Non-production synthetic acceptance uses the same durable endpoints with

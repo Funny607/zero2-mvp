@@ -16,6 +16,14 @@ import {
   DOCUMENTED_EVENT_FILTERS,
   ZERO2_NEW_SUBJECT_EVENTS,
 } from '../src/clinical-one/clinical-one.types';
+import {
+  ClinicalOneProbeCredentialError,
+  installClinicalOneProbeCredentials,
+} from '../src/clinical-one/clinical-one-probe-credentials';
+import {
+  ClinicalOneProbeSubjectSelectionError,
+  resolveClinicalOneProbeSubjectId,
+} from '../src/clinical-one/clinical-one-probe-subject-selection';
 
 const REQUIRED_ENVIRONMENT = [
   'CLINICAL_ONE_DOMAIN',
@@ -82,11 +90,18 @@ function mappingVersion(): string {
   return value;
 }
 
+function safeFatalError(error: unknown): Record<string, unknown> {
+  return error instanceof ProbeCliError
+    ? { kind: 'CONFIG', code: error.code, ...error.details }
+    : error instanceof ClinicalOneProbeCredentialError
+      ? { kind: 'CONFIG', code: error.code }
+      : error instanceof ClinicalOneProbeSubjectSelectionError
+        ? { kind: 'CONFIG', code: error.code }
+        : safeClinicalOneProbeError(error);
+}
+
 function writeFatal(error: unknown): void {
-  const body =
-    error instanceof ProbeCliError
-      ? { outcome: 'FAILED', error: { kind: 'CONFIG', code: error.code, ...error.details } }
-      : { outcome: 'FAILED', error: safeClinicalOneProbeError(error) };
+  const body = { outcome: 'FAILED', error: safeFatalError(error) };
   process.stderr.write(`${JSON.stringify(body, null, 2)}\n`);
   process.exitCode = 1;
 }
@@ -95,6 +110,9 @@ async function main(): Promise<void> {
   if (process.env.C1_PROBE_ACKNOWLEDGE_READ_ONLY_TEST !== 'YES') {
     throw new ProbeCliError('READ_ONLY_TEST_ACKNOWLEDGEMENT_REQUIRED');
   }
+  await installClinicalOneProbeCredentials(process.env, {
+    repositoryRoot: process.cwd(),
+  });
   const missingEnvironment = REQUIRED_ENVIRONMENT.filter(
     (name) => !process.env[name]?.trim(),
   );
@@ -118,13 +136,33 @@ async function main(): Promise<void> {
   const client = new ClinicalOneClient(config, {
     observeResponseSchema: (observation) => responseSchemas.push(observation),
   });
+  let subjectId: string | undefined;
+  try {
+    subjectId = await resolveClinicalOneProbeSubjectId(process.env, client);
+  } catch (error) {
+    process.stderr.write(
+      `${JSON.stringify(
+        {
+          outcome: 'FAILED',
+          phase: 'SUBJECT_LOOKUP',
+          error: safeFatalError(error),
+          responseSchemas,
+        },
+        null,
+        2,
+      )}\n`,
+    );
+    process.exitCode = 2;
+    return;
+  }
   const report = await runClinicalOneContractProbe(client, {
     startDate: parseUtcEnvironment('C1_PROBE_START_UTC'),
     endDate: parseUtcEnvironment('C1_PROBE_END_UTC'),
     events: parseEvents(),
-    subjectId: process.env.C1_PROBE_SUBJECT_ID?.trim() || undefined,
+    subjectId,
     itemIds: clinicalOneMappingItemIds(mapping),
     associationEventIds: clinicalOneMappingAssociationVisitIds(mapping),
+    mappingSources: mapping.sources,
     expectedStudyVersions: mapping.studyVersions,
     mappingVersion: mapping.mappingVersion,
     mappingStatus: mapping.status,

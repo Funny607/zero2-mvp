@@ -4,6 +4,7 @@ import {
   CLINICAL_ONE_MODES,
   ClinicalOneMode,
 } from '../../clinical-one/clinical-one.types';
+import { isClinicalOneScheduleInterval } from './clinical-one-schedule.constants';
 
 const ZERO2_STUDY_ID = '6CB2D67E502542918EEE047B62361193';
 const ZERO2_DRAFT_MAPPING_VERSION = 'zero2-test-stage1-1.0.0.37-v1';
@@ -85,6 +86,17 @@ export function getClinicalOneControlPlaneDefaults(
     throw new Error('C1_SYNC_MAPPING_VERSION is invalid');
   }
 
+  const intervalMinutes = integer(
+    environment,
+    'C1_SYNC_INTERVAL_MINUTES',
+    60,
+    10,
+    60,
+  );
+  if (!isClinicalOneScheduleInterval(intervalMinutes)) {
+    throw new Error('C1_SYNC_INTERVAL_MINUTES must be 10, 30, or 60');
+  }
+
   return {
     studyId,
     mode,
@@ -95,13 +107,7 @@ export function getClinicalOneControlPlaneDefaults(
       'C1_SYNC_SCHEDULE_ENABLED',
       false,
     ),
-    intervalMinutes: integer(
-      environment,
-      'C1_SYNC_INTERVAL_MINUTES',
-      60,
-      1,
-      1_440,
-    ),
+    intervalMinutes,
     overlapSeconds: integer(
       environment,
       'C1_SYNC_OVERLAP_SECONDS',
