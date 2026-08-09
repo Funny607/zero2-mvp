@@ -154,6 +154,10 @@ $env:ZERO2_DURATION="2m"
 - The developer database may be preserved between runs. Each mutable fixture
   receives a test-specific subject number, and assertions that need a specific
   row use that unique number instead of assuming it appears on the first page.
+- The 100-mutation concurrency case is intentionally collected last. It runs
+  against the real authenticated-write limiter and may receive valid `429`
+  responses, but cannot consume the shared admin quota before functional test
+  fixtures have created their subjects.
 - The import tests use the retained CSV upload endpoint as a test/backup/EDC-export import path.
 - The Python tests focus on correctness and regression protection.
 - The k6 test focuses on performance thresholds and request latency/error rate.
