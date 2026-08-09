@@ -116,9 +116,16 @@ async function main() {
     for (const user of users) {
       await prisma.user.upsert({
         where: { email: user.email },
-        // Do not reset passwords or reactivate disabled users on container restart.
-        update: { name: user.name, role: user.role },
-        create: { ...user, passwordHash, isActive: true },
+        // Account lifecycle belongs to the administrator after first creation.
+        // Container restarts must not reset names, roles, passwords, or active state.
+        update: {},
+        create: {
+          ...user,
+          passwordHash,
+          isActive: true,
+          mustChangePassword: false,
+          passwordChangedAt: new Date(),
+        },
       });
     }
   } else {

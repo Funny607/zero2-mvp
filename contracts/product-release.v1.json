@@ -7,6 +7,7 @@
   "releaseClassification": "STAGE1_SOURCE_RELEASE_CANDIDATE",
   "deliveryState": {
     "stage1BusinessUat": "PASS_REQUIRED",
+    "localUserAdministration": "DELIVERED",
     "clinicalOneApprovedSubjectComponent": "PASS",
     "clinicalOneNormalIncremental": "PENDING_EVENT_EVIDENCE",
     "clinicalOneCheckedInRuntime": "FAIL_CLOSED",
@@ -19,6 +20,7 @@
     "includedComponents": [
       "REACT_WEB",
       "NESTJS_API",
+      "LOCAL_USER_ADMINISTRATION",
       "BACKGROUND_WORKER",
       "POSTGRES_MIGRATIONS_AND_SEED",
       "FROZEN_CONTRACTS",
@@ -58,6 +60,7 @@
       "requiredJourneys": [
         "RUNTIME_AND_WEB_SHELL",
         "AUTHENTICATION_AND_RBAC",
+        "LOCAL_USER_ADMINISTRATION",
         "C1_CSV_IMPORT_AND_DURABLE_JOB",
         "DASHBOARD_RECONCILIATION",
         "SUBJECT_LIST_DETAIL_AND_PROJECTION",
@@ -86,7 +89,8 @@
     "manifestRequired": true
   },
   "qualification": {
-    "sourceCommand": "npm run verify:batch8c",
+    "sourceCommand": "npm run verify:batch8e",
+    "userAdministrationCommand": "npm run account:check",
     "businessUatCommand": "npm run stage1:uat",
     "evidenceCommand": "npm run release:check -- --latest-report",
     "windowsCommand": "scripts/verify_product_rc.ps1",

@@ -37,35 +37,39 @@ $ResolvedBackupRoot = Resolve-ProjectPath $BackupRoot
 
 Push-Location $ProjectRoot
 try {
-  Write-Host "[1/7] npm run ops:check"
+  Write-Host "[1/8] npm run ops:check"
   & $NpmCommand run ops:check
   Assert-LastExitCode "Batch 8D operations contract"
 
-  Write-Host "[2/7] npm run release:check"
+  Write-Host "[2/8] npm run release:check"
   & $NpmCommand run release:check
   Assert-LastExitCode "Product release contract"
 
-  Write-Host "[3/7] npm run ops:preflight"
+  Write-Host "[3/8] npm run account:check"
+  & $NpmCommand run account:check
+  Assert-LastExitCode "Batch 8E user administration contract"
+
+  Write-Host "[4/8] npm run ops:preflight"
   & $NpmCommand run ops:preflight
   Assert-LastExitCode "Local operations preflight"
 
-  Write-Host "[4/7] Verifying the current stack before backup"
+  Write-Host "[5/8] Verifying the current stack before backup"
   & $NpmCommand run dev:verify
   Assert-LastExitCode "Pre-update stack verification"
 
-  Write-Host "[5/7] npm run ops:backup"
+  Write-Host "[6/8] npm run ops:backup"
   & $NpmCommand run ops:backup -- --output $ResolvedBackupRoot
   Assert-LastExitCode "Pre-update backup"
 
-  Write-Host "[6/7] Rebuilding, migrating, and verifying the current source"
+  Write-Host "[7/8] Rebuilding, migrating, and verifying the current source"
   & $NpmCommand run dev:up -- --timeout-seconds $WaitTimeoutSeconds
   Assert-LastExitCode "Current-source local stack update"
 
-  Write-Host "[7/7] npm run ops:diagnostics"
+  Write-Host "[8/8] npm run ops:diagnostics"
   & $NpmCommand run ops:diagnostics
   Assert-LastExitCode "Post-update diagnostics"
 
-  Write-Host "ZERO2 Batch 8D local update passed." -ForegroundColor Green
+  Write-Host "ZERO2 Batch 8E local update passed." -ForegroundColor Green
   Write-Host "Sensitive backup root: $ResolvedBackupRoot"
 } catch {
   Write-Warning "The update stopped safely. Existing Docker volumes were not deleted."

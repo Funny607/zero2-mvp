@@ -14,6 +14,12 @@ export type ClinicalOneActionCapability = {
   reason: string | null;
 };
 
+export type ClinicalOneRuntimeState =
+  | 'UNAVAILABLE'
+  | 'READY'
+  | 'SAFELY_DISABLED'
+  | 'BLOCKED';
+
 export type ClinicalOneActionCapabilities = Record<
   ClinicalOneAction,
   ClinicalOneActionCapability
@@ -25,6 +31,43 @@ function blocked(reason: string): ClinicalOneActionCapability {
 
 function allowed(): ClinicalOneActionCapability {
   return { allowed: true, reason: null };
+}
+
+function readinessCodes(status?: ApiC1Status | null): Set<string> {
+  const readiness = status?.readiness;
+  return new Set([
+    ...(readiness?.activationBlockers ?? []),
+    ...(readiness?.reasons ?? []),
+    ...(readiness?.codes ?? []),
+  ]);
+}
+
+/**
+ * Separates an intentionally fail-closed local runtime from a broken runtime.
+ * Actions remain blocked in both cases; this function only controls honest UI
+ * presentation. A malformed API-gate configuration is never treated as safe
+ * standby.
+ */
+export function clinicalOneRuntimeState(
+  status?: ApiC1Status | null,
+): ClinicalOneRuntimeState {
+  if (!status) return 'UNAVAILABLE';
+  if (status.readiness?.runnable ?? status.readiness?.ready ?? false) {
+    return 'READY';
+  }
+
+  const source = status.configuration?.source ?? status.source;
+  const schedule = status.configuration?.schedule ?? status.schedule;
+  const codes = readinessCodes(status);
+  const intentionallyFailClosed =
+    source === 'API' &&
+    status.readiness?.apiGateEnabled === false &&
+    schedule?.enabled !== true &&
+    codes.has('API_SOURCE_NOT_ENABLED') &&
+    !codes.has('API_GATE_CONFIGURATION_INVALID') &&
+    !status.activeRun;
+
+  return intentionallyFailClosed ? 'SAFELY_DISABLED' : 'BLOCKED';
 }
 
 function baseReadinessReason(status?: ApiC1Status | null): string | null {

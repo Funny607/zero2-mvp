@@ -54,6 +54,9 @@ jobs:
       - name: Verify the optional local operations contract
         run: npm run ops:check
 
+      - name: Verify the local user administration contract
+        run: npm run account:check
+
       - name: Audit backend dependency tree
         run: npm audit --audit-level=high
 

@@ -5,7 +5,9 @@
 > [CURRENT_PRODUCT_SCOPE.md](./CURRENT_PRODUCT_SCOPE.md). Stage 2 finalisation,
 > Stage 3, SSO, production-platform operations, and another UI redesign are
 > explicitly excluded from the current Stage 1 MVP and are not open Batch 8A
-> backlog items.
+> backlog items. Batch 8E has since delivered the local user lifecycle,
+> temporary-password reset/change flow, disablement, and session revocation;
+> the older account/SSO decision item below is retained only as audit history.
 
 Release: `2.3.0-code-audit`
 

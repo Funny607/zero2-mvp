@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   clinicalOneActionCapabilities,
   clinicalOneRetryCapability,
+  clinicalOneRuntimeState,
 } from './clinical-one-capabilities';
 import type { ApiC1Status } from './new-ui-types';
 
@@ -45,6 +46,55 @@ describe('Clinical One UI action capabilities', () => {
     expect(capabilities.MANUAL_INCREMENTAL.reason).toContain(
       'UAT_ACCEPTANCE_NOT_CONFIGURED',
     );
+  });
+
+  it('presents the intentionally fail-closed local API runtime as safely disabled', () => {
+    const current: ApiC1Status = {
+      configuration: {
+        source: 'API',
+        schedule: { enabled: false },
+      },
+      readiness: {
+        runnable: false,
+        apiGateEnabled: false,
+        mappingStatus: 'DRAFT',
+        reasons: [
+          'API_SOURCE_NOT_ENABLED',
+          'MAPPING_NOT_PUBLISHED',
+          'UAT_ACCEPTANCE_NOT_CONFIGURED',
+        ],
+      },
+    };
+
+    expect(clinicalOneRuntimeState(current)).toBe('SAFELY_DISABLED');
+    expect(
+      Object.values(clinicalOneActionCapabilities(current)).every(
+        (capability) => !capability.allowed,
+      ),
+    ).toBe(true);
+  });
+
+  it('keeps invalid or partially enabled Clinical One configurations blocked', () => {
+    expect(clinicalOneRuntimeState({
+      configuration: { source: 'API', schedule: { enabled: false } },
+      readiness: {
+        runnable: false,
+        apiGateEnabled: false,
+        reasons: [
+          'API_SOURCE_NOT_ENABLED',
+          'API_GATE_CONFIGURATION_INVALID',
+        ],
+      },
+    })).toBe('BLOCKED');
+
+    expect(clinicalOneRuntimeState({
+      configuration: { source: 'API', schedule: { enabled: true } },
+      readiness: {
+        runnable: false,
+        apiGateEnabled: false,
+        reasons: ['API_SOURCE_NOT_ENABLED'],
+      },
+    })).toBe('BLOCKED');
   });
 
   it('preserves the unrestricted local fixture workflow', () => {

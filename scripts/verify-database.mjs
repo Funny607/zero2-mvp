@@ -286,6 +286,45 @@ export async function verifyClinicalOneSyncIntegrity(client) {
   };
 }
 
+export async function verifyLocalUserIntegrity(client) {
+  const [invalidAccounts, duplicateEmails, activeAdministrators] = await Promise.all([
+    client.$queryRawUnsafe(`
+      SELECT COUNT(*)::int AS "count"
+      FROM "User"
+      WHERE length(btrim("email")) = 0
+         OR "email" <> lower(btrim("email"))
+         OR length(btrim("name")) = 0
+         OR length("passwordHash") = 0
+         OR "tokenVersion" < 0
+         OR ("mustChangePassword" = true AND "passwordChangedAt" IS NULL)
+    `),
+    client.$queryRawUnsafe(`
+      SELECT COUNT(*)::int AS "count"
+      FROM (
+        SELECT lower(btrim("email"))
+        FROM "User"
+        GROUP BY lower(btrim("email"))
+        HAVING COUNT(*) > 1
+      ) AS duplicate_emails
+    `),
+    client.$queryRawUnsafe(`
+      SELECT COUNT(*)::int AS "count"
+      FROM "User"
+      WHERE "role" = 'ADMIN'
+        AND "isActive" = true
+    `),
+  ]);
+  const count = (rows) => Number(rows?.[0]?.count ?? 0);
+  assert(count(invalidAccounts) === 0, 'Local user accounts contain invalid security state');
+  assert(count(duplicateEmails) === 0, 'Local user emails are not normalized-unique');
+  assert(count(activeAdministrators) >= 1, 'At least one active administrator is required');
+  return {
+    invalidAccountCount: count(invalidAccounts),
+    duplicateNormalizedEmailCount: count(duplicateEmails),
+    activeAdministratorCount: count(activeAdministrators),
+  };
+}
+
 async function main() {
   const prisma = new PrismaClient();
   try {
@@ -295,11 +334,12 @@ async function main() {
     await verifyStage1Integrity(prisma);
     await verifySavedFilterIntegrity(prisma);
     await verifyClinicalOneSyncIntegrity(prisma);
+    await verifyLocalUserIntegrity(prisma);
     console.log(
       `Database verification passed: ${migrationCount} migrations, ` +
         `${seed.siteCount} required sites, ${seed.filterCount} filters, ` +
         `${seed.demoUserCount} expected demo users, Stage 1, saved-filter, and ` +
-        `Clinical One sync invariants valid.`,
+        `Clinical One sync and local user invariants valid.`,
     );
   } finally {
     await prisma.$disconnect();

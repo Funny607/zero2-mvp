@@ -17,6 +17,7 @@ export const Permission = {
   SAVED_FILTER_MANAGE: 'saved-filter:manage',
   REPORT_READ: 'report:read',
   REPORT_MANAGE: 'report:manage',
+  USER_MANAGE: 'user:manage',
 } as const;
 
 export type PermissionName = (typeof Permission)[keyof typeof Permission];

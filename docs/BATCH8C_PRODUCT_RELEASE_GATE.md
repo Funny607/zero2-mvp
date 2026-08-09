@@ -22,8 +22,8 @@ explicit in the generated manifest.
 `contracts/product-release.v1.json` binds the release to:
 
 - the approved Batch 8A scope and application version;
-- all eight complete-product source components;
-- the exact ten Batch 8B business journeys;
+- all nine complete-product source components, including local user administration;
+- the exact eleven Stage 1 business journeys;
 - a sanitized local synthetic UAT report with `overall: PASS`;
 - clean, reviewed `main` matching `origin/main`;
 - Git-based archive provenance and SHA-256 integrity;
@@ -93,10 +93,10 @@ npm run release:check
 node --test scripts/verify-product-release.test.mjs
 ```
 
-Complete credential-free source qualification:
+Complete credential-free source qualification, including Batch 8E:
 
 ```powershell
-npm run verify:batch8c
+npm run verify:batch8e
 ```
 
 Live evidence qualification against the running local stack:

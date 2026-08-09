@@ -38,7 +38,7 @@ function clone(value) {
 test('accepts the complete Stage 1 business UAT contract and implementation', async () => {
   const report = await validateStage1BusinessUat();
   assert.equal(report.ok, true, report.errors.join('\n'));
-  assert.equal(report.journeyCount, 10);
+  assert.equal(report.journeyCount, 11);
   assert.ok(report.tracedApiOperationCount >= 20);
 });
 
@@ -64,7 +64,7 @@ test('rejects a missing journey or operation absent from frozen OpenAPI', async 
   changed.manifest.journeys[0].operations.push('GET /api/v1/stage3/follow-up');
   const report = await validateStage1BusinessUat({ documents: changed });
   assert.equal(report.ok, false);
-  assert.match(report.errors.join('\n'), /approved Batch 8B registry and order/);
+  assert.match(report.errors.join('\n'), /approved current registry and order/);
   assert.match(report.errors.join('\n'), /absent from frozen OpenAPI/);
 });
 
@@ -92,6 +92,7 @@ test('rejects CI or accepted-UI integration drift', async () => {
   assert.equal(report.ok, false);
   assert.match(report.errors.join('\n'), /Docker CI must execute/);
   assert.match(report.errors.join('\n'), /personal saved-filter journeys/);
+  assert.match(report.errors.join('\n'), /permission-gated local user administration/);
   assert.match(report.errors.join('\n'), /READ_ONLY synchronisation boundary/);
   assert.match(report.errors.join('\n'), /Web role types must use READ_ONLY/);
 });

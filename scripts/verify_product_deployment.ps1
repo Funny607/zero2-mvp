@@ -28,8 +28,8 @@ function Invoke-CheckedNpm {
 
 Push-Location $ProjectRoot
 try {
-  Write-Host "[1/5] npm run verify:batch8d"
-  Invoke-CheckedNpm -Arguments @("run", "verify:batch8d") -Step "Batch 8D static and regression verification"
+  Write-Host "[1/5] npm run verify:batch8e"
+  Invoke-CheckedNpm -Arguments @("run", "verify:batch8e") -Step "Batch 8E static and regression verification"
 
   Write-Host "[2/5] npm run ops:preflight"
   Invoke-CheckedNpm -Arguments @("run", "ops:preflight") -Step "Local operations preflight"
@@ -49,7 +49,7 @@ try {
     Write-Host "[5/5] Backup/restore acceptance skipped. Add -RunBackupRestoreTest to execute it."
   }
 
-  Write-Host "ZERO2 Batch 8D local deployment verification passed." -ForegroundColor Green
+  Write-Host "ZERO2 Batch 8E local deployment verification passed." -ForegroundColor Green
 } finally {
   Pop-Location
 }

@@ -24,6 +24,8 @@ activation mode. The acceptance runner:
 The run changes the local test database by importing the fixed fixture and
 setting one synthetic subject's NSC assignment to `B8B`. Repeated imports are
 supported. The temporary personal saved filter is always deleted in cleanup.
+Batch 8E also reuses one synthetic local account and always leaves it
+deactivated.
 
 An unassigned NSC is a valid pre-assignment state. In that state the subject
 detail contract exposes `nsc`/`nscAssignment` explicitly as `null`; it does not
@@ -41,19 +43,21 @@ history endpoint.
 ## Accepted product journeys
 
 The machine-readable registry is
-`contracts/stage1-business-uat.v1.json`. All ten journeys must pass:
+`contracts/stage1-business-uat.v1.json`. All eleven journeys must pass:
 
 1. API readiness, database/storage/worker health, and the served web shell;
 2. login and effective permissions for `ADMIN`, `NCC_MONITOR`, and `READ_ONLY`;
-3. asynchronous Clinical One-format CSV import and durable job completion;
-4. exact reconciliation of all five Dashboard status counters;
-5. subject list, subject detail, approved Stage 1 contract/projection, and the
+3. administrator-owned local account creation/edit/reset, mandatory password
+   change, session revocation, redacted audit, and deactivation cleanup;
+4. asynchronous Clinical One-format CSV import and durable job completion;
+5. exact reconciliation of all five Dashboard status counters;
+6. subject list, subject detail, approved Stage 1 contract/projection, and the
    registration-date-plus-14-days rule;
-6. monitor-owned NSC assignment, assigned work queue, and assignment history;
-7. personal saved-filter creation, execution, owner isolation, and cleanup;
-8. current-result, selected-row, and saved-view CSV exports;
-9. subject history, provenance, and redacted global audit summaries;
-10. negative permission and NSC-only write-boundary checks.
+7. monitor-owned NSC assignment, assigned work queue, and assignment history;
+8. personal saved-filter creation, execution, owner isolation, and cleanup;
+9. current-result, selected-row, and saved-view CSV exports;
+10. subject history, provenance, and redacted global audit summaries;
+11. negative permission, user-administration, and NSC-only write-boundary checks.
 
 The UI work in this batch exposes the existing personal saved-filter API on the
 Subjects page and centralizes route authorization. In particular, a

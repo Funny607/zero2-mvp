@@ -11,6 +11,7 @@ const DOCUMENT_PATHS = Object.freeze({
   scope: 'contracts/product-scope.v1.json',
   traceability: 'contracts/requirements-traceability.v1.json',
   stage1Uat: 'contracts/stage1-business-uat.v1.json',
+  userAdministration: 'contracts/user-administration.v1.json',
   contractManifest: 'contracts/contract-manifest.json',
   package: 'package.json',
 });
@@ -18,6 +19,7 @@ const DOCUMENT_PATHS = Object.freeze({
 const EXPECTED_COMPONENTS = Object.freeze([
   'REACT_WEB',
   'NESTJS_API',
+  'LOCAL_USER_ADMINISTRATION',
   'BACKGROUND_WORKER',
   'POSTGRES_MIGRATIONS_AND_SEED',
   'FROZEN_CONTRACTS',
@@ -48,6 +50,7 @@ const EXPECTED_FORBIDDEN_PATHS = Object.freeze([
 const EXPECTED_JOURNEYS = Object.freeze([
   'RUNTIME_AND_WEB_SHELL',
   'AUTHENTICATION_AND_RBAC',
+  'LOCAL_USER_ADMINISTRATION',
   'C1_CSV_IMPORT_AND_DURABLE_JOB',
   'DASHBOARD_RECONCILIATION',
   'SUBJECT_LIST_DETAIL_AND_PROJECTION',
@@ -113,6 +116,7 @@ function validateReleaseBoundary(documents, errors) {
   const release = documents.release;
   const scope = documents.scope;
   const stage1 = documents.stage1Uat;
+  const userAdministration = documents.userAdministration;
   const packageDocument = documents.package;
   const contractManifest = documents.contractManifest;
 
@@ -122,6 +126,11 @@ function validateReleaseBoundary(documents, errors) {
   }
   if (release?.scopeId !== scope?.scopeId || release?.scopeId !== stage1?.scopeId) {
     add(errors, 'Release, product scope, and Stage 1 UAT scope IDs must match.');
+  }
+  if (userAdministration?.scopeId !== release?.scopeId
+      || userAdministration?.applicationVersion !== release?.applicationVersion
+      || userAdministration?.authenticationMode !== 'LOCAL_PASSWORD_JWT_NO_SSO') {
+    add(errors, 'Local user administration must match the release scope, version, and no-SSO boundary.');
   }
   const versions = [
     release?.applicationVersion,
@@ -137,6 +146,9 @@ function validateReleaseBoundary(documents, errors) {
   const delivery = release?.deliveryState;
   if (delivery?.stage1BusinessUat !== 'PASS_REQUIRED') {
     add(errors, 'Stage 1 business UAT must remain required for a source candidate.');
+  }
+  if (delivery?.localUserAdministration !== 'DELIVERED') {
+    add(errors, 'Local user administration must remain delivered in the source candidate.');
   }
   if (delivery?.clinicalOneApprovedSubjectComponent !== 'PASS') {
     add(errors, 'Approved-subject Clinical One component UAT must remain PASS.');
@@ -205,7 +217,8 @@ function validateReleaseBoundary(documents, errors) {
   }
 
   const qualification = release?.qualification;
-  if (qualification?.sourceCommand !== 'npm run verify:batch8c'
+  if (qualification?.sourceCommand !== 'npm run verify:batch8e'
+      || qualification?.userAdministrationCommand !== 'npm run account:check'
       || qualification?.businessUatCommand !== 'npm run stage1:uat'
       || qualification?.evidenceCommand !== 'npm run release:check -- --latest-report'
       || qualification?.windowsCommand !== 'scripts/verify_product_rc.ps1'
@@ -279,8 +292,9 @@ export function validateStage1BusinessUatEvidence(report, releaseContract) {
   }
   if (report.cleanup?.savedFilterCreated !== true
       || report.cleanup?.savedFilterDeleted !== true
+      || report.cleanup?.managedAccountDeactivated !== true
       || report.cleanup?.accessTokensPersisted !== false) {
-    add(errors, 'UAT cleanup must delete the temporary filter and persist no tokens.');
+    add(errors, 'UAT cleanup must delete the temporary filter, deactivate the synthetic account, and persist no tokens.');
   }
   if (report.overall !== expected?.requiredOverall || report.failure !== undefined) {
     add(errors, 'UAT report overall outcome must be PASS without a failure block.');

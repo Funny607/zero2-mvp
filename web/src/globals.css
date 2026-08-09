@@ -631,6 +631,15 @@ code {
   padding-left: 20px;
 }
 
+.sync-readiness-alert details {
+  margin-top: 8px;
+}
+
+.sync-readiness-alert summary {
+  cursor: pointer;
+  font-weight: 750;
+}
+
 .sync-overview-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1046,7 +1055,8 @@ td small {
 .status-badge--pending,
 .status-badge--running,
 .status-badge--blue,
-.status-badge--draft {
+.status-badge--draft,
+.status-badge--safely_disabled {
   color: var(--blue-700);
   background: var(--blue-50);
   border-color: var(--blue-100);
@@ -3396,4 +3406,33 @@ input:disabled {
 
 .workspace-alert .icon-button {
   color: inherit;
+}
+
+.user-metric-grid .metric-card {
+  min-height: 126px;
+  cursor: default;
+}
+
+.user-filter-panel {
+  grid-template-columns: minmax(260px, 1fr) minmax(180px, 0.35fr) minmax(160px, 0.3fr);
+  margin-top: 18px;
+}
+
+.empty-table-state {
+  padding: 34px 20px;
+  color: var(--grey-500);
+  text-align: center;
+}
+
+.form-hint {
+  margin: -2px 0 2px;
+  color: var(--grey-500);
+  font-size: 0.74rem;
+  line-height: 1.45;
+}
+
+@media (max-width: 850px) {
+  .user-filter-panel {
+    grid-template-columns: 1fr;
+  }
 }

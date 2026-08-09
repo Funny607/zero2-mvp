@@ -152,7 +152,7 @@ the update fails, the existing volumes and completed backup remain available.
 .\scripts\verify_product_deployment.ps1 -RunBackupRestoreTest
 ```
 
-This runs the inherited Batch 8C qualification, Batch 8D contract, preflight,
+This now runs the inherited Batch 8E qualification, Batch 8D operations contract, preflight,
 live stack verification, diagnostics, and the isolated backup/restore path.
 
 ## Explicit exclusions

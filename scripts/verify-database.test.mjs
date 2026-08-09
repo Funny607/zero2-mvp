@@ -6,6 +6,7 @@ import test from 'node:test';
 import {
   expectedMigrationNames,
   verifyClinicalOneSyncIntegrity,
+  verifyLocalUserIntegrity,
   verifyMigrations,
   verifySeed,
   verifySavedFilterIntegrity,
@@ -66,6 +67,24 @@ test('Clinical One demo migration retains safe error-record guards and run owner
     source,
     /FOREIGN KEY \("runId"\) REFERENCES "ClinicalOneSyncRun"\("id"\)[\s\S]*ON DELETE CASCADE/,
   );
+});
+
+test('local user administration migration retains normalized identity and security guards', async () => {
+  const source = await readFile(
+    join(
+      projectRoot,
+      'prisma',
+      'migrations',
+      '20260809020000_local_user_administration',
+      'migration.sql',
+    ),
+    'utf8',
+  );
+  assert.match(source, /User_email_normalized_key/);
+  assert.match(source, /User_email_normalized_check/);
+  assert.match(source, /lower\(btrim\("email"\)\)/);
+  assert.match(source, /User_token_version_nonnegative_check/);
+  assert.match(source, /User_forced_change_timestamp_check/);
 });
 
 test('migration verification rejects a missing applied migration', async () => {
@@ -246,5 +265,24 @@ test('Clinical One sync integrity rejects an unapproved persisted schedule inter
   await assert.rejects(
     verifyClinicalOneSyncIntegrity(client),
     /unapproved schedule interval/,
+  );
+});
+
+test('local user integrity accepts safe accounts and an active administrator', async () => {
+  const responses = [[{ count: 0 }], [{ count: 0 }], [{ count: 1 }]];
+  const client = { $queryRawUnsafe: async () => responses.shift() };
+  assert.deepEqual(await verifyLocalUserIntegrity(client), {
+    invalidAccountCount: 0,
+    duplicateNormalizedEmailCount: 0,
+    activeAdministratorCount: 1,
+  });
+});
+
+test('local user integrity rejects removal of every active administrator', async () => {
+  const responses = [[{ count: 0 }], [{ count: 0 }], [{ count: 0 }]];
+  const client = { $queryRawUnsafe: async () => responses.shift() };
+  await assert.rejects(
+    verifyLocalUserIntegrity(client),
+    /At least one active administrator/,
   );
 });

@@ -30,6 +30,12 @@ diagnostic, logging, deploy and update helpers do not change the clinical
 product or claim organisation production hosting. Existing data volumes are
 never deleted and in-place restoration remains prohibited.
 
+Batch 8E adds `contracts/user-administration.v1.json` and an administrator-only
+local account workspace. It deliberately retains local JWT/password identity;
+SSO remains excluded. Account deletion is not supported: administrators create,
+edit, activate, deactivate, and reset accounts, while users replace temporary
+passwords through the authenticated self-service path.
+
 Changing the current scope requires an intentional edit to both JSON contracts,
 matching code and tests, and review through a separate pull request. Historical
 text alone cannot expand the product.
@@ -41,6 +47,9 @@ The product is a Stage 1 central-review monitoring MVP:
 - local JWT login and verified browser sessions;
 - primary product personas `ADMIN`, `NCC_MONITOR`, and `READ_ONLY`;
 - supporting least-privilege backend roles `DATA_MANAGER` and `AUDITOR`;
+- administrator-only local user lifecycle management, mandatory temporary
+  password replacement, session revocation, last-active-admin protection, and
+  redacted account audit history;
 - Stage 1 subject list, detail, monitoring fields, due date, traffic-light
   status, workload and data-freshness overview;
 - search, approved filters, sorting, pagination and the central-review work

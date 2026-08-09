@@ -12,6 +12,7 @@ import {
 const JOURNEYS = [
   'RUNTIME_AND_WEB_SHELL',
   'AUTHENTICATION_AND_RBAC',
+  'LOCAL_USER_ADMINISTRATION',
   'C1_CSV_IMPORT_AND_DURABLE_JOB',
   'DASHBOARD_RECONCILIATION',
   'SUBJECT_LIST_DETAIL_AND_PROJECTION',
@@ -32,6 +33,7 @@ async function documents() {
     scope: await json('contracts/product-scope.v1.json'),
     traceability: await json('contracts/requirements-traceability.v1.json'),
     stage1Uat: await json('contracts/stage1-business-uat.v1.json'),
+    userAdministration: await json('contracts/user-administration.v1.json'),
     contractManifest: await json('contracts/contract-manifest.json'),
     package: await json('package.json'),
   };
@@ -63,6 +65,7 @@ function passingReport() {
     cleanup: {
       savedFilterCreated: true,
       savedFilterDeleted: true,
+      managedAccountDeactivated: true,
       accessTokensPersisted: false,
     },
     overall: 'PASS',
@@ -72,14 +75,14 @@ function passingReport() {
 test('accepts the complete Batch 8C product release contract and wiring', async () => {
   const result = await validateProductRelease();
   assert.equal(result.ok, true, result.errors.join('\n'));
-  assert.equal(result.componentCount, 8);
+  assert.equal(result.componentCount, 9);
 });
 
-test('accepts the exact sanitized ten-journey Batch 8B evidence', async () => {
+test('accepts the exact sanitized eleven-journey Stage 1 evidence', async () => {
   const current = await documents();
   const result = validateStage1BusinessUatEvidence(passingReport(), current.release);
   assert.equal(result.ok, true, result.errors.join('\n'));
-  assert.equal(result.journeyCount, 10);
+  assert.equal(result.journeyCount, 11);
 });
 
 test('rejects failed, sensitive, remote, or Clinical One-activating UAT evidence', async () => {

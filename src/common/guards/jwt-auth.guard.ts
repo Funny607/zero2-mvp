@@ -44,6 +44,7 @@ export class JwtAuthGuard implements CanActivate {
           name: true,
           role: true,
           isActive: true,
+          mustChangePassword: true,
           tokenVersion: true,
         },
       });
@@ -59,6 +60,7 @@ export class JwtAuthGuard implements CanActivate {
         name: user.name,
         role: user.role,
         tokenVersion: user.tokenVersion,
+        mustChangePassword: user.mustChangePassword,
       };
       return true;
     } catch (error) {

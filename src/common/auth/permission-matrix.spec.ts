@@ -29,6 +29,7 @@ const EXPECTED_ROLE_PERMISSIONS: Record<
     Permission.SAVED_FILTER_MANAGE,
     Permission.REPORT_READ,
     Permission.REPORT_MANAGE,
+    Permission.USER_MANAGE,
   ],
   [UserRoleName.DATA_MANAGER]: [
     Permission.SUBJECT_READ,

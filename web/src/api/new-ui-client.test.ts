@@ -57,6 +57,24 @@ describe('integrated ZERO2 API client', () => {
     expect(String(fetchMock.mock.calls[1][0])).toContain('page=2');
   });
 
+  it('loads every managed-user page instead of silently stopping at 100 accounts', async () => {
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      const page = new URL(url, 'http://zero2.test').searchParams.get('page');
+      const body = page === '2'
+        ? { data: [{ id: 'user-101' }], pagination: { page: 2, pageSize: 100, total: 101, totalPages: 2 } }
+        : { data: Array.from({ length: 100 }, (_, index) => ({ id: `user-${index + 1}` })), pagination: { page: 1, pageSize: 100, total: 101, totalPages: 2 } };
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await api.allUsers();
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(result.data).toHaveLength(101);
+    expect(result.data.at(-1)?.id).toBe('user-101');
+    expect(String(fetchMock.mock.calls[1][0])).toContain('page=2');
+  });
+
   it('posts the exact displayed subject selection for full CSV export', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response('\uFEFFzeroId\r\nZ08-0001', {
       status: 200,

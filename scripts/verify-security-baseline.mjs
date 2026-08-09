@@ -218,7 +218,7 @@ async function verifyFrozenContracts() {
   assert.equal(manifest.applicationVersion, packageJson.version);
   assert.equal(packageLock.version, packageJson.version);
   assert.equal(packageLock.packages[''].version, packageJson.version);
-  assert.equal(authorization.routes.length, 67);
+  assert.equal(authorization.routes.length, 75);
   assert.equal(Object.keys(authorization.rolePermissions).length, 5);
 
   const operationIds = new Set();
@@ -285,6 +285,18 @@ async function verifyFrozenContracts() {
     'GET /api/v1/health/system',
     'POST /api/v1/auth/login',
   ]);
+  const userAdministrationRoutes = authorization.routes.filter(
+    (route) => route.path.startsWith('/api/v1/users'),
+  );
+  assert.equal(userAdministrationRoutes.length, 7);
+  for (const route of userAdministrationRoutes) {
+    assert.deepEqual(route.permissions, ['user:manage']);
+    assert.deepEqual(route.allowedRoles, ['ADMIN']);
+  }
+  const changePassword = authorization.routes.find(
+    (route) => route.method === 'POST' && route.path === '/api/v1/auth/change-password',
+  );
+  assert.equal(changePassword?.authenticatedOnly, true);
 }
 
 async function main() {
