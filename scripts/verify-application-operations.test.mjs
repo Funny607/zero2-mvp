@@ -1,12 +1,35 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { validateApplicationOperations } from './verify-application-operations.mjs';
+import {
+  probes,
+  verifyAuthorizationProbeCoverage,
+} from './verify-backend-rc-runtime.mjs';
 
 test('accepts the complete Batch 8G contract and implementation', async () => {
   const result = await validateApplicationOperations();
   assert.equal(result.ok, true, result.errors.join('\n'));
   assert.equal(result.capabilityCount, 9);
   assert.equal(result.alertCount, 6);
+});
+
+test('covers every frozen runtime authorization shape, including Batch 8E and 8G', () => {
+  const coverage = verifyAuthorizationProbeCoverage();
+  assert.ok(coverage.probeSignatures.includes('user:manage'));
+  assert.ok(coverage.probeSignatures.includes('operations:read'));
+
+  for (const requiredPath of [
+    '/api/v1/users',
+    '/api/v1/health/operations',
+  ]) {
+    const incompleteProbes = probes.filter(
+      (probe) => probe.policy[1] !== requiredPath,
+    );
+    assert.throws(
+      () => verifyAuthorizationProbeCoverage(undefined, incompleteProbes),
+      /Runtime probes do not cover every frozen authorization policy shape/,
+    );
+  }
 });
 
 test('rejects central-platform claims, SSO, Clinical One activation, or identifier metrics', async () => {
