@@ -13,6 +13,28 @@ import pytest
 import requests
 
 
+@pytest.hookimpl(trylast=True)
+def pytest_collection_modifyitems(items):
+    """Keep quota-exhausting stress checks from contaminating later API tests.
+
+    The application intentionally owns one bounded, in-memory write bucket per
+    authenticated actor. A stress check that sends 100 mutations may therefore
+    leave fewer than the requests needed by ordinary functional fixtures. The
+    stress check still runs against the real limiter, but only after every test
+    that requires a successful setup write has completed.
+    """
+    ordinary = []
+    rate_limit_exhausting = []
+    for item in items:
+        target = (
+            rate_limit_exhausting
+            if item.get_closest_marker("rate_limit_exhausting")
+            else ordinary
+        )
+        target.append(item)
+    items[:] = ordinary + rate_limit_exhausting
+
+
 def pytest_addoption(parser):
     parser.addoption("--base-url", action="store", default=os.getenv("ZERO2_BASE_URL", "http://localhost:3000"))
     parser.addoption("--admin-email", action="store", default=os.getenv("ZERO2_ADMIN_EMAIL", "admin@zero2.local"))
