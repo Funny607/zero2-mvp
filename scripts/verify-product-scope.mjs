@@ -16,6 +16,7 @@ const DOCUMENT_PATHS = Object.freeze({
 const EXPECTED_REQUIREMENTS = new Map([
   ['AUTH-LOCAL-JWT', 'DELIVERED'],
   ['RBAC-CURRENT-ROLES', 'DELIVERED'],
+  ['USER-ADMIN-LOCAL', 'DELIVERED'],
   ['DASHBOARD-STAGE1', 'DELIVERED'],
   ['SUBJECT-STAGE1-DETAIL', 'DELIVERED'],
   ['STATUS-DUE-RULES', 'DELIVERED'],
@@ -229,10 +230,10 @@ function validateRequirementRegistry(scope, traceability, errors) {
   const scopeIds = sortedUnique([...scopeById.keys()]);
   const traceIds = sortedUnique([...traceById.keys()]);
   if (!arraysEqual(scopeIds, expectedIds)) {
-    addError(errors, 'Scope requirements do not match the approved Batch 8A registry.');
+    addError(errors, 'Scope requirements do not match the approved current registry.');
   }
   if (!arraysEqual(traceIds, expectedIds)) {
-    addError(errors, 'Traceability entries do not cover the approved Batch 8A registry exactly.');
+    addError(errors, 'Traceability entries do not cover the approved current registry exactly.');
   }
 
   for (const [id, expectedStatus] of EXPECTED_REQUIREMENTS) {

@@ -14,7 +14,8 @@ export type Permission =
   | 'saved-filter:read'
   | 'saved-filter:manage'
   | 'report:read'
-  | 'report:manage';
+  | 'report:manage'
+  | 'user:manage';
 
 export type ApiUserRole =
   | 'ADMIN'
@@ -29,6 +30,23 @@ export type ApiUser = {
   name?: string | null;
   role: ApiUserRole;
   permissions: Permission[];
+  mustChangePassword: boolean;
+};
+
+export type ApiManagedUser = {
+  id: string;
+  email: string;
+  name: string;
+  role: ApiUserRole;
+  isActive: boolean;
+  mustChangePassword: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ApiManagedUserList = {
+  data: ApiManagedUser[];
+  pagination: ApiPagination;
 };
 
 export type ApiPagination = { page: number; pageSize: number; total: number; totalPages: number };

@@ -66,6 +66,12 @@
       "status": "DELIVERED"
     },
     {
+      "id": "USER-ADMIN-LOCAL",
+      "title": "Administrator-managed local account lifecycle without SSO",
+      "deliveryClass": "CURRENT",
+      "status": "DELIVERED"
+    },
+    {
       "id": "DASHBOARD-STAGE1",
       "title": "Stage 1 overview, workload and freshness dashboard",
       "deliveryClass": "CURRENT",

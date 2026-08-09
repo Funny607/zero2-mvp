@@ -23,12 +23,14 @@ const sourcePaths = Object.freeze({
   workflow: '.github/workflows/ci.yml',
   gitignore: '.gitignore',
   dashboard: 'web/src/Zero2Dashboard.tsx',
+  userAdministration: 'web/src/UserAdministration.tsx',
   webTypes: 'web/src/api/new-ui-types.ts',
 });
 
 const expectedJourneyIds = [
   'RUNTIME_AND_WEB_SHELL',
   'AUTHENTICATION_AND_RBAC',
+  'LOCAL_USER_ADMINISTRATION',
   'C1_CSV_IMPORT_AND_DURABLE_JOB',
   'DASHBOARD_RECONCILIATION',
   'SUBJECT_LIST_DETAIL_AND_PROJECTION',
@@ -113,6 +115,9 @@ function validateBoundary(manifest, scope, packageDocument, errors) {
   if (acceptance?.savedFilterCleanupRequired !== true) {
     add(errors, 'Saved-filter cleanup must remain mandatory.');
   }
+  if (acceptance?.managedAccountDeactivationRequired !== true) {
+    add(errors, 'Synthetic managed-account deactivation must remain mandatory.');
+  }
   if (acceptance?.dashboardCountReconciliationRequired !== true) {
     add(errors, 'Dashboard count reconciliation must remain mandatory.');
   }
@@ -144,7 +149,7 @@ function validatePersonas(manifest, authorization, errors) {
 function validateJourneys(manifest, openApi, errors) {
   const ids = (manifest?.journeys ?? []).map((journey) => journey.id);
   if (!equalArray(ids, expectedJourneyIds)) {
-    add(errors, 'UAT journeys must match the approved Batch 8B registry and order.');
+    add(errors, 'UAT journeys must match the approved current registry and order.');
   }
   const seenOperations = new Set();
   let operationCount = 0;
@@ -208,6 +213,8 @@ function validateImplementation(sources, packageDocument, errors) {
     'assertSanitizedReport',
     'clinicalOneTriggerOrConfigurationEndpointsCalled: false',
     'savedFilterDeleted',
+    'managedAccountDeactivated',
+    "runJourney('LOCAL_USER_ADMINISTRATION'",
     'dashboardCountsReconcile',
     "expected: [403]",
   ];
@@ -243,13 +250,18 @@ function validateImplementation(sources, packageDocument, errors) {
     add(errors, 'Docker CI must execute the live Stage 1 business UAT.');
   }
   if (!sources.documentation.includes('does not read `../clinical_one.json`')
-    || !sources.documentation.toLowerCase().includes('all ten journeys must pass')) {
+    || !sources.documentation.toLowerCase().includes('all eleven journeys must pass')) {
     add(errors, 'Batch 8B documentation must preserve the credential-free, all-pass boundary.');
   }
   if (!sources.dashboard.includes('Personal saved views')
     || !sources.dashboard.includes('api.createSavedFilter')
     || !sources.dashboard.includes('api.querySavedFilter')) {
     add(errors, 'The accepted React UI must expose personal saved-filter journeys.');
+  }
+  if (!sources.dashboard.includes("view === 'users'")
+    || !sources.dashboard.includes("permissions.includes('user:manage')")
+    || !sources.userAdministration.includes('User administration')) {
+    add(errors, 'The accepted React UI must expose permission-gated local user administration.');
   }
   if (!sources.dashboard.includes('canViewSync')
     || sources.dashboard.includes("role: 'VIEWER'")) {

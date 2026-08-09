@@ -71,10 +71,10 @@ subject writes, fabricated Clinical One acceptance, or excluded SSO/Stage 3
 routes entering the frozen API.
 Batch 8B adds a synthetic Stage 1 end-to-end business UAT, completes the React
 personal saved-view workflow, closes direct-navigation synchronization gaps for
-`READ_ONLY`, and runs the ten-journey acceptance in Docker CI. It neither reads
+`READ_ONLY`, and runs the Stage 1 acceptance in Docker CI. It neither reads
 Clinical One credentials nor changes the Batch 7 real-tenant acceptance state.
 Batch 8C replaces the historical backend-only packaging assumption with a
-complete-product source release gate. It binds a sanitized ten-journey Batch 8B
+complete-product source release gate. It binds a sanitized Stage 1 UAT
 PASS report to the release manifest by SHA-256, packages the React web app, API,
 worker, migrations, contracts, tools, and documentation together, and preserves
 the honest fail-closed Clinical One and excluded-SSO boundaries.
@@ -85,6 +85,11 @@ isolated restore verification, sanitized diagnostics, bounded Docker logs, and
 safe deployment/update wrappers. It never deletes an existing application
 volume or performs an in-place restore, and it does not claim organisation
 production-platform approval.
+Batch 8E completes local account administration without SSO. Administrators can
+list, search, create, edit, activate/deactivate, and reset local users; temporary
+passwords require immediate replacement, security changes revoke sessions, the
+last active administrator is protected, and account audit snapshots exclude
+identity and password material.
 
 ## Documentation
 
@@ -93,6 +98,7 @@ production-platform approval.
 - [Batch 8B Stage 1 business acceptance](docs/BATCH8B_STAGE1_BUSINESS_UAT.md)
 - [Batch 8C complete product release gate](docs/BATCH8C_PRODUCT_RELEASE_GATE.md)
 - [Batch 8D safe single-host local operations](docs/BATCH8D_LOCAL_OPERATIONS.md)
+- [Batch 8E local user administration](docs/BATCH8E_LOCAL_USER_ADMINISTRATION.md)
 - [Sprint 1 implementation, corrected problems, and improvement roadmap](docs/SPRINT1_IMPLEMENTATION_FIXES_AND_ROADMAP.md)
 - [Backend API reference](docs/API_REFERENCE.md)
 - [Code-audit handoff, preserved behaviour, and remaining approvals](docs/CODE_AUDIT_HANDOFF.md)
@@ -141,28 +147,32 @@ the supplied Clinical One long-form data:
 - PostgreSQL backup restored into an isolated database with all compared table
   counts matching.
 
-The current Batch 8C source qualification has passed 74 backend Jest suites
-(425 tests), 65 foundation/contract tests, 4 frontend Vitest files (21 tests),
+The current Batch 8E source qualification has passed 76 backend Jest suites
+(434 tests), 79 foundation/contract tests, 5 frontend Vitest files (25 tests),
 both production builds, ESLint, Prisma client generation/schema validation,
-the frozen 62-path/67-operation OpenAPI contract, and all 67 route authorization
+the frozen 68-path/75-operation OpenAPI contract, and all 75 route authorization
 policies. Production, complete backend, and complete reference-client npm
 dependency audits report zero known vulnerabilities.
-Batch 8A adds 19 explicitly classified requirements, 25 traced API operations,
-and five scope-drift tests. `npm run verify:batch8a` runs the scope gate together
+The current scope contains 20 explicitly classified requirements, 33 traced
+API operations, and scope-drift tests. `npm run verify:batch8a` runs the scope gate together
 with the complete Batch 7 regression, builds, contracts, lint, and dependency
 audits.
-Batch 8B adds 10 executable Stage 1 business journeys over 26 frozen API
-operations, 12 UAT contract/safety tests, and four additional web tests.
+Batch 8B and Batch 8E now provide 11 executable Stage 1 business journeys over
+the frozen API, with contract/safety and frontend verification.
 `npm run verify:batch8b` retains the complete Batch 8A qualification and adds
 the UAT contract gate; the Docker CI job also executes the live synthetic path.
 Batch 8C adds six product-release and sanitized-evidence tests, a complete
-eight-component source artifact contract, and a clean-main package generator.
+nine-component source artifact contract, and a clean-main package generator.
 `npm run verify:batch8c` retains every earlier gate and adds the release contract
 verification.
 Batch 8D adds seven local-operations contract/safety tests, six PowerShell entry
 points, bounded logging for all six Compose services, and a Docker CI
 backup/isolated-restore acceptance. `npm run verify:batch8d` retains the complete
 Batch 8C qualification and adds the optional operations gate.
+Batch 8E adds administrator-only local account lifecycle APIs and UI, forced
+password change, session revocation, redacted account audit, one migration, an
+executable safety contract, and an eleventh end-to-end business journey.
+`npm run verify:batch8e` retains every earlier gate and adds the account contract.
 Coverage includes durable sync windows, scheduling claims, cursor/lease safety, API/mapping gates,
 snapshot projection, report projection, permissions, DTOs, worker ownership,
 dependency health, import integration, sensitive-detail contracts, web API
@@ -703,6 +713,10 @@ explicitly.
 - `/api/sync/clinical-one` — guarded durable Clinical One status, mapping
   registry, full/incremental/reprocess runs, retry, history, and
   administrator-only mapping/schedule control.
+- `/api/users` — administrator-only local account list, creation, profile/role
+  updates, activation/deactivation, and password reset; hard deletion is absent.
+- `/api/auth/change-password` — authenticated self-service password change with
+  mandatory reauthentication and session revocation.
 
 Every group is also exposed beneath `/api/v1`. OpenAPI is available when
 `ENABLE_API_DOCS=true`.

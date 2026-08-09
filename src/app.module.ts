@@ -3,6 +3,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { PermissionsGuard } from './common/guards/permissions.guard';
+import { PasswordChangeRequiredGuard } from './common/guards/password-change-required.guard';
 import { DatabaseModule } from './database/database.module';
 import { AuthModule } from './modules/auth.module';
 import { DashboardModule } from './modules/dashboard.module';
@@ -14,6 +15,7 @@ import { ConfigurationModule } from './configuration/configuration.module';
 import { ReportsModule } from './reports/reports.module';
 import { RuntimeModule } from './runtime/runtime.module';
 import { SavedFilterModule } from './saved-filters/saved-filter.module';
+import { UsersModule } from './users/users.module';
 
 @Module({
   imports: [
@@ -28,9 +30,11 @@ import { SavedFilterModule } from './saved-filters/saved-filter.module';
     SavedFilterModule,
     ReportsModule,
     RuntimeModule,
+    UsersModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: PasswordChangeRequiredGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
     { provide: APP_GUARD, useClass: PermissionsGuard },
   ],

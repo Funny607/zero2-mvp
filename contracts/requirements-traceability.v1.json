@@ -60,6 +60,48 @@
       "apiOperations": []
     },
     {
+      "requirementId": "USER-ADMIN-LOCAL",
+      "status": "DELIVERED",
+      "implementation": [
+        {
+          "path": "src/users/users.service.ts",
+          "contains": ["USER_CREATED", "USER_DEACTIVATED", "USER_PASSWORD_RESET", "assertAnotherActiveAdmin"]
+        },
+        {
+          "path": "src/common/guards/password-change-required.guard.ts",
+          "contains": ["Password change required before accessing this operation"]
+        },
+        {
+          "path": "web/src/UserAdministration.tsx",
+          "contains": ["User administration", "Create local user", "Password change required"]
+        }
+      ],
+      "verification": [
+        {
+          "path": "src/users/users.service.spec.ts",
+          "contains": ["creates an active forced-change account and omits identity and password from audit state", "preserves the last active administrator during role changes", "resets another user to a forced-change password without returning password material"]
+        },
+        {
+          "path": "src/common/guards/password-change-required.guard.spec.ts",
+          "contains": ["blocks normal operations until the required password change is completed"]
+        },
+        {
+          "path": "web/src/UserAdministration.test.tsx",
+          "contains": ["shows only safe account state and protects self-deactivation and self-reset controls"]
+        }
+      ],
+      "apiOperations": [
+        "POST /api/v1/auth/change-password",
+        "GET /api/v1/users",
+        "POST /api/v1/users",
+        "GET /api/v1/users/{id}",
+        "PATCH /api/v1/users/{id}",
+        "POST /api/v1/users/{id}/activate",
+        "POST /api/v1/users/{id}/deactivate",
+        "POST /api/v1/users/{id}/reset-password"
+      ]
+    },
+    {
       "requirementId": "DASHBOARD-STAGE1",
       "status": "DELIVERED",
       "implementation": [

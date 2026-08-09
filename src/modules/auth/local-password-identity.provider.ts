@@ -7,7 +7,7 @@ import { AuthenticatedIdentity, IdentityProvider } from './identity-provider';
 // reduces the response-time difference between an unknown email and a wrong
 // password without exposing or creating a real account.
 const DUMMY_PASSWORD_HASH =
-  '$2a$10$nfyqzjtOBtNkof.qP/DrNui1ZPYT0QhBrj2sc9IpF.B64ZIZQW9xW';
+  '$2a$12$sAlinn3MNuOpDMqjZql0PuGDOyGD2dvKuOIm/YAvpvrGqX6F1KVm.';
 
 @Injectable()
 export class LocalPasswordIdentityProvider implements IdentityProvider {
@@ -32,6 +32,7 @@ export class LocalPasswordIdentityProvider implements IdentityProvider {
       name: user.name,
       role: user.role,
       tokenVersion: user.tokenVersion,
+      mustChangePassword: user.mustChangePassword,
     };
   }
 }

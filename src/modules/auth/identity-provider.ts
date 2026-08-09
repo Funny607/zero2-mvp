@@ -8,6 +8,7 @@ export type AuthenticatedIdentity = {
   name: string;
   role: UserRoleName;
   tokenVersion: number;
+  mustChangePassword: boolean;
 };
 
 export interface IdentityProvider {

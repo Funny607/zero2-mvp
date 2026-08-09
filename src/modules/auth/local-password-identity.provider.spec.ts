@@ -8,7 +8,7 @@ describe('LocalPasswordIdentityProvider', () => {
 
   beforeEach(() => jest.clearAllMocks());
 
-  it('performs a dummy bcrypt comparison when the email does not exist', async () => {
+  it('performs a policy-cost dummy bcrypt comparison when the email does not exist', async () => {
     const prisma = {
       user: { findUnique: jest.fn().mockResolvedValue(null) },
     };
@@ -20,7 +20,7 @@ describe('LocalPasswordIdentityProvider', () => {
     ).resolves.toBeNull();
     expect(compare).toHaveBeenCalledWith(
       'wrong-password',
-      expect.stringMatching(/^\$2a\$10\$/),
+      expect.stringMatching(/^\$2a\$12\$/),
     );
   });
 
@@ -33,6 +33,7 @@ describe('LocalPasswordIdentityProvider', () => {
           name: 'Disabled',
           role: 'READ_ONLY',
           tokenVersion: 2,
+          mustChangePassword: false,
           passwordHash: 'stored-hash',
           isActive: false,
         }),
@@ -58,6 +59,7 @@ describe('LocalPasswordIdentityProvider', () => {
           name: 'Active',
           role: 'NCC_MONITOR',
           tokenVersion: 3,
+          mustChangePassword: true,
           passwordHash: 'stored-hash',
           isActive: true,
         }),
@@ -74,6 +76,7 @@ describe('LocalPasswordIdentityProvider', () => {
       name: 'Active',
       role: 'NCC_MONITOR',
       tokenVersion: 3,
+      mustChangePassword: true,
     });
   });
 });

@@ -19,7 +19,8 @@
       "saved-filter:read",
       "saved-filter:manage",
       "report:read",
-      "report:manage"
+      "report:manage",
+      "user:manage"
     ],
     "AUDITOR": [
       "subject:read",
@@ -147,6 +148,23 @@
       "permissions": [
         "audit:read"
       ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "DATA_MANAGER",
+        "NCC_MONITOR",
+        "AUDITOR",
+        "READ_ONLY"
+      ],
+      "authenticatedOnly": true,
+      "controller": "AuthController",
+      "handler": "changePassword",
+      "method": "POST",
+      "path": "/api/v1/auth/change-password",
+      "permissions": [],
       "public": false,
       "roles": []
     },
@@ -1196,6 +1214,111 @@
       "path": "/api/v1/sync/clinical-one/status",
       "permissions": [
         "sync:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN"
+      ],
+      "authenticatedOnly": false,
+      "controller": "UsersController",
+      "handler": "list",
+      "method": "GET",
+      "path": "/api/v1/users",
+      "permissions": [
+        "user:manage"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN"
+      ],
+      "authenticatedOnly": false,
+      "controller": "UsersController",
+      "handler": "create",
+      "method": "POST",
+      "path": "/api/v1/users",
+      "permissions": [
+        "user:manage"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN"
+      ],
+      "authenticatedOnly": false,
+      "controller": "UsersController",
+      "handler": "get",
+      "method": "GET",
+      "path": "/api/v1/users/{id}",
+      "permissions": [
+        "user:manage"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN"
+      ],
+      "authenticatedOnly": false,
+      "controller": "UsersController",
+      "handler": "update",
+      "method": "PATCH",
+      "path": "/api/v1/users/{id}",
+      "permissions": [
+        "user:manage"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN"
+      ],
+      "authenticatedOnly": false,
+      "controller": "UsersController",
+      "handler": "activate",
+      "method": "POST",
+      "path": "/api/v1/users/{id}/activate",
+      "permissions": [
+        "user:manage"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN"
+      ],
+      "authenticatedOnly": false,
+      "controller": "UsersController",
+      "handler": "deactivate",
+      "method": "POST",
+      "path": "/api/v1/users/{id}/deactivate",
+      "permissions": [
+        "user:manage"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN"
+      ],
+      "authenticatedOnly": false,
+      "controller": "UsersController",
+      "handler": "resetPassword",
+      "method": "POST",
+      "path": "/api/v1/users/{id}/reset-password",
+      "permissions": [
+        "user:manage"
       ],
       "public": false,
       "roles": []

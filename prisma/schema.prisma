@@ -121,15 +121,17 @@ enum FilterOperator {
 }
 
 model User {
-  id           String       @id @default(uuid())
-  email        String       @unique
-  name         String
-  passwordHash String
-  role         UserRoleName
-  isActive     Boolean      @default(true)
-  tokenVersion Int          @default(0)
-  createdAt    DateTime     @default(now())
-  updatedAt    DateTime     @updatedAt
+  id                 String       @id @default(uuid())
+  email              String       @unique
+  name               String
+  passwordHash       String
+  role               UserRoleName
+  isActive           Boolean      @default(true)
+  mustChangePassword Boolean      @default(false)
+  passwordChangedAt  DateTime?
+  tokenVersion       Int          @default(0)
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
 
   auditLogs             AuditLog[]
   importBatches         ImportBatch[]
@@ -143,6 +145,8 @@ model User {
   configurationVersions ConfigurationVersion[]         @relation("ConfigurationVersionCreator")
   savedSubjectFilters   SavedSubjectFilter[]
   c1SyncConfigurations  ClinicalOneSyncConfiguration[]
+
+  @@index([role, isActive])
 }
 
 model Site {

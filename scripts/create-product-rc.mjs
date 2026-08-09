@@ -11,6 +11,7 @@ import {
   validateStage1BusinessUatEvidence,
 } from './verify-product-release.mjs';
 import { validateLocalOperations } from './verify-local-operations.mjs';
+import { validateUserAdministration } from './verify-user-administration.mjs';
 
 const SCRIPT_DIRECTORY = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(SCRIPT_DIRECTORY, '..');
@@ -59,6 +60,8 @@ async function main() {
   if (!staticGate.ok) throw new Error(staticGate.errors.join('\n'));
   const operationsGate = await validateLocalOperations();
   if (!operationsGate.ok) throw new Error(operationsGate.errors.join('\n'));
+  const accountGate = await validateUserAdministration();
+  if (!accountGate.ok) throw new Error(accountGate.errors.join('\n'));
   const releaseContract = staticGate.documents.release;
   const requestedReport = parseArguments(process.argv.slice(2));
   const reportPath = requestedReport ?? await latestStage1UatReport(PROJECT_ROOT);
@@ -125,6 +128,7 @@ async function main() {
     'contracts/product-scope.v1.json',
     'contracts/requirements-traceability.v1.json',
     'contracts/stage1-business-uat.v1.json',
+    'contracts/user-administration.v1.json',
   ];
   const dependencyPaths = ['package-lock.json', 'web/package-lock.json'];
   const migrationPaths = trackedPaths.filter((relativePath) => (

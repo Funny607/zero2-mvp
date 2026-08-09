@@ -76,6 +76,7 @@ import {
   CLINICAL_ONE_SCHEDULE_INTERVALS,
   clinicalOneActionCapabilities,
   clinicalOneRetryCapability,
+  clinicalOneRuntimeState,
   type ClinicalOneAction,
 } from './api/clinical-one-capabilities';
 import {
@@ -94,6 +95,7 @@ import type {
   ApiC1Status,
   ApiDashboardSummary,
   ApiHealth,
+  ApiManagedUser,
   ApiReportList,
   ApiSavedFilter,
   ApiSavedCriterion,
@@ -101,8 +103,9 @@ import type {
   ApiSubjectDetail,
   ApiUser,
 } from './api/new-ui-types';
+import { ChangePasswordRequiredPage, UserAdministrationPage } from './UserAdministration';
 
-type View = 'dashboard' | 'clinical' | 'subjects' | 'filters' | 'provenance' | 'sync' | 'imports' | 'jobs' | 'configuration' | 'audit' | 'system' | 'subject';
+type View = 'dashboard' | 'clinical' | 'subjects' | 'filters' | 'provenance' | 'sync' | 'imports' | 'jobs' | 'configuration' | 'users' | 'audit' | 'system' | 'subject';
 type SubjectTab = 'monitoring' | 'reports' | 'provenance' | 'audit';
 type DueFilter = '' | 'OVERDUE' | 'NEXT_7_DAYS' | 'LATER';
 type SubjectFilterSeed = {
@@ -188,7 +191,7 @@ function ProgressBar({ value }: { value: number }) {
   );
 }
 
-function LoginPage({ onSignIn }: { onSignIn: (email: string, password: string) => Promise<void> }) {
+function LoginPage({ onSignIn, notice }: { onSignIn: (email: string, password: string) => Promise<void>; notice?: string | null }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -216,6 +219,7 @@ function LoginPage({ onSignIn }: { onSignIn: (email: string, password: string) =
       <section className="login-card" aria-labelledby="sign-in-title">
         <div><p className="eyebrow">Secure access</p><h2 id="sign-in-title">Login</h2><p>Use your organisation account to continue.</p></div>
         <form onSubmit={submit} className="form-stack">
+          {notice ? <div className="inline-alert" role="status"><CheckCircle2 size={18} /><div><strong>Account updated</strong><p>{notice}</p></div></div> : null}
           <label>Email address<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="username" required autoFocus /></label>
           <label>Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required /></label>
           {error ? <div className="inline-alert inline-alert--error" role="alert"><AlertTriangle size={18} /><div><strong>Unable to sign in</strong><p>{error}</p></div></div> : null}
@@ -238,6 +242,7 @@ export function canAccessView(view: View, permissions: ApiUser['permissions']) {
   if (view === 'filters' || view === 'configuration') return permissions.includes('config:read');
   if (view === 'sync') return permissions.includes('sync:read');
   if (view === 'imports' || view === 'jobs') return permissions.includes('import:manage');
+  if (view === 'users') return permissions.includes('user:manage');
   if (view === 'audit') return permissions.includes('audit:read');
   return false;
 }
@@ -254,6 +259,7 @@ const operationsNavigation: NavigationItem[] = [
   { key: 'imports', label: 'Imports', icon: UploadCloud },
   { key: 'jobs', label: 'Background jobs', icon: BriefcaseBusiness },
   { key: 'configuration', label: 'Configuration', icon: FileCog },
+  { key: 'users', label: 'User administration', icon: Users },
   { key: 'audit', label: 'Audit', icon: ClipboardList },
   { key: 'system', label: 'System health', icon: Activity },
 ];
@@ -380,7 +386,14 @@ function ClinicalOnePage({ subjects, contract, c1Status, canViewSync, onOpenSubj
   const recentlyUpdated = [...subjects].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 5);
   const approvalStatus = contract?.approvalStatus ?? 'UNAVAILABLE';
   const mappingStatus = c1Status?.readiness?.mappingStatus ?? 'UNAVAILABLE';
-  const integrationStatus = c1Status ? (syncIsRunnable(c1Status) ? 'Operational' : 'Blocked') : 'Unavailable';
+  const runtimeState = clinicalOneRuntimeState(c1Status);
+  const integrationStatus = runtimeState === 'READY'
+    ? 'Operational'
+    : runtimeState === 'SAFELY_DISABLED'
+      ? 'SAFELY_DISABLED'
+      : runtimeState === 'UNAVAILABLE'
+        ? 'Unavailable'
+        : 'Blocked';
 
   return <div className="page">
     <PageHeader eyebrow="Clinical data workspace" title="Clinical One" description="Review mapped clinical data, central-review readiness, field provenance and synchronisation from one dedicated area." actions={<div className="button-row"><StatusBadge status={integrationStatus} />{canViewSync ? <button type="button" className="button button--primary" onClick={onOpenSync}><RefreshCw size={17} /> Open synchronisation</button> : null}</div>} />
@@ -455,7 +468,7 @@ function FieldProvenancePage({ subjects, contract }: { subjects: Subject[]; cont
   </div>;
 }
 
-function ClinicalSyncPage({ jobs, status, contract, runs, canTrigger, canViewJobs, canManageSchedule, onSync, onRetry, onReprocess, onOpenJobs, onRefresh, onSchedule }: { jobs: BackgroundJob[]; status?: ApiC1Status | null; contract?: ApiStage1Contract | null; runs?: ApiC1Run[]; canTrigger: boolean; canViewJobs: boolean; canManageSchedule: boolean; onSync: (execution: 'FULL' | 'INCREMENTAL') => void; onRetry: (id: string) => void; onReprocess: (id: string) => void; onOpenJobs: () => void; onRefresh: () => void; onSchedule: (enabled: boolean, intervalMinutes: number) => void }) {
+export function ClinicalSyncPage({ jobs, status, contract, runs, canTrigger, canViewJobs, canManageSchedule, onSync, onRetry, onReprocess, onOpenJobs, onRefresh, onSchedule }: { jobs: BackgroundJob[]; status?: ApiC1Status | null; contract?: ApiStage1Contract | null; runs?: ApiC1Run[]; canTrigger: boolean; canViewJobs: boolean; canManageSchedule: boolean; onSync: (execution: 'FULL' | 'INCREMENTAL') => void; onRetry: (id: string) => void; onReprocess: (id: string) => void; onOpenJobs: () => void; onRefresh: () => void; onSchedule: (enabled: boolean, intervalMinutes: number) => void }) {
   const syncJobs = jobs.filter((job) => job.type === 'C1_INCREMENTAL_SYNC');
   const configuration = status?.configuration;
   const schedule = configuration?.schedule ?? status?.schedule;
@@ -467,6 +480,8 @@ function ClinicalSyncPage({ jobs, status, contract, runs, canTrigger, canViewJob
   const mode = configuration?.mode ?? status?.mode;
   const mappingVersion = configuration?.mappingVersion ?? status?.selectedMappingVersion;
   const runnable = syncIsRunnable(status);
+  const runtimeState = clinicalOneRuntimeState(status);
+  const safelyDisabled = runtimeState === 'SAFELY_DISABLED';
   const capabilities = clinicalOneActionCapabilities(status);
   const readinessReasons = syncReadinessReasons(status);
   const subjectsChecked = latest?.processedSubjects ?? latest?.subjectsProcessed ?? 0;
@@ -479,8 +494,10 @@ function ClinicalSyncPage({ jobs, status, contract, runs, canTrigger, canViewJob
   return <div className="page">
     <PageHeader eyebrow="Clinical One" title="Synchronisation" description="Monitor the one-way Clinical One data refresh, new-subject detection and mapped-value processing." actions={<button type="button" className="button button--secondary" onClick={onRefresh}><RefreshCw size={17} /> Refresh status</button>} />
     <Card className="sync-command-card">
-      <div className="sync-command-card__heading"><div className="sync-command-card__icon"><RefreshCw size={22} /></div><div><span className="eyebrow">Automatic data refresh</span><h2>Clinical One synchronisation</h2><p>{status ? `${source ?? 'Configured'} source · ${mode ?? 'TEST'} mode · mapping ${mappingVersion ?? 'not selected'}` : 'Sync status has not been loaded.'}</p></div><StatusBadge status={runnable ? 'Operational' : 'Blocked'} /></div>
-      {!runnable ? <div className="inline-alert inline-alert--error sync-readiness-alert" role="alert"><AlertTriangle size={18} /><div><strong>Synchronisation is not ready to run</strong><p>Resolve the active backend or mapping configuration blockers before triggering another run.</p>{readinessReasons.length ? <ul>{readinessReasons.map((reason) => <li key={reason}>{humanize(reason)}</li>)}</ul> : null}</div></div> : null}
+      <div className="sync-command-card__heading"><div className="sync-command-card__icon"><RefreshCw size={22} /></div><div><span className="eyebrow">Automatic data refresh</span><h2>Clinical One synchronisation</h2><p>{status ? `${source ?? 'Configured'} source · ${mode ?? 'TEST'} mode · mapping ${mappingVersion ?? 'not selected'}` : 'Sync status has not been loaded.'}</p></div><StatusBadge status={runnable ? 'Operational' : safelyDisabled ? 'SAFELY_DISABLED' : runtimeState === 'UNAVAILABLE' ? 'Unavailable' : 'Blocked'} /></div>
+      {safelyDisabled ? <div className="inline-alert sync-readiness-alert"><ShieldCheck size={18} /><div><strong>Clinical One API is safely disabled</strong><p>The local runtime is intentionally fail-closed. Existing ZERO2 data and completed sync history remain available; no new Clinical One request can start until an administrator completes controlled activation.</p>{readinessReasons.length ? <details><summary>Requirements before activation</summary><ul>{readinessReasons.map((reason) => <li key={reason}>{humanize(reason)}</li>)}</ul></details> : null}</div></div> : null}
+      {runtimeState === 'BLOCKED' ? <div className="inline-alert inline-alert--error sync-readiness-alert" role="alert"><AlertTriangle size={18} /><div><strong>Synchronisation configuration needs attention</strong><p>Resolve the active backend or mapping configuration blockers before triggering another run.</p>{readinessReasons.length ? <ul>{readinessReasons.map((reason) => <li key={reason}>{humanize(reason)}</li>)}</ul> : null}</div></div> : null}
+      {runtimeState === 'UNAVAILABLE' ? <div className="inline-alert inline-alert--warning sync-readiness-alert"><Info size={18} /><div><strong>Synchronisation status is unavailable</strong><p>Refresh the workspace to load the current backend status. Sync actions remain disabled.</p></div></div> : null}
       {runnable && source === 'API' ? <div className="inline-alert"><ShieldCheck size={18} /><div><strong>Accepted TEST operations</strong><p>Incremental: {capabilities.MANUAL_INCREMENTAL.allowed ? 'approved' : 'blocked'} · Full: {capabilities.MANUAL_FULL.allowed ? 'approved' : 'blocked'} · Reprocess: {capabilities.MANUAL_REPROCESS.allowed ? 'approved' : 'blocked'} · Automatic: {capabilities.AUTOMATIC_SCHEDULE.allowed ? 'approved' : 'blocked'}</p></div></div> : null}
       <div className="sync-stat-grid"><div><span>Last successful run</span><strong>{latest?.finishedAt ? formatDateTime(latest.finishedAt) : 'No completed run'}</strong><small>{latest?.execution ? humanize(latest.execution) : 'No run metadata'}</small></div><div><span>Subjects checked</span><strong>{subjectsChecked}</strong><small>{latest?.failedSubjects ?? latest?.subjectsFailed ?? 0} failed</small></div><div><span>Mapped values updated</span><strong>{mappedValuesUpdated}</strong><small>{latest?.unchangedSnapshots ?? Math.max(subjectsChecked - mappedValuesUpdated, 0)} unchanged</small></div><div><span>New subjects detected</span><strong>{newSubjectsDetected}</strong><small>{cursorValue ? `Cursor ${formatDateTime(cursorValue)}` : `${scheduleEnabled ? `Every ${schedule?.intervalMinutes ?? interval} minutes` : 'Schedule disabled'}`}</small></div></div>
       <div className="card-actions">{canTrigger ? <><button type="button" className="button button--primary" onClick={() => onSync('INCREMENTAL')} disabled={!capabilities.MANUAL_INCREMENTAL.allowed} title={capabilities.MANUAL_INCREMENTAL.reason ?? undefined}><RefreshCw size={16} /> Incremental sync</button><button type="button" className="button button--secondary" onClick={() => onSync('FULL')} disabled={!capabilities.MANUAL_FULL.allowed} title={capabilities.MANUAL_FULL.reason ?? undefined}><Database size={16} /> Full sync</button></> : null}{canViewJobs ? <button type="button" className="button button--secondary" onClick={onOpenJobs}><BriefcaseBusiness size={16} /> Open all background jobs</button> : null}</div>
@@ -1141,6 +1158,7 @@ function JobsPage({ jobs, canRecalculate, onOpenJob, onRetry, onRecalculate, onR
 
 function ConfigurationPage({ status, contract, canManageSchedule, onSaveSchedule }: { status?: ApiC1Status | null; contract?: ApiStage1Contract | null; canManageSchedule: boolean; onSaveSchedule: (enabled: boolean, intervalMinutes: number) => void }) {
   const schedule = status?.configuration?.schedule ?? status?.schedule;
+  const runtimeState = clinicalOneRuntimeState(status);
   const [interval, setInterval] = useState(String(schedule?.intervalMinutes ?? 60));
   const capabilities = clinicalOneActionCapabilities(status);
   const contractStatus = contract?.approvalStatus ?? 'UNAVAILABLE';
@@ -1154,7 +1172,7 @@ function ConfigurationPage({ status, contract, canManageSchedule, onSaveSchedule
       <Card className="configuration-rule-card"><div className="rule-icon rule-icon--grey"><EyeOff size={20} /></div><h2>Blinded information</h2><p>Care-team and patient-location monitoring is reduced to presence checks.</p><ul><li>State or country value hidden</li><li>Postcode value hidden</li><li>Oncologist contact value hidden</li></ul></Card>
     </div>
     <div className="configuration-lower-grid">
-      <Card><div className="card-heading"><div><h2>Synchronisation schedule</h2><p>Automatic Clinical One refresh with manual refresh available to authorised roles.</p></div><StatusBadge status={!capabilities.AUTOMATIC_SCHEDULE.allowed ? 'Blocked' : schedule?.enabled === false ? 'Disabled' : 'Operational'} /></div><div className="form-grid"><label>Refresh interval<select value={interval} onChange={(event) => setInterval(event.target.value)} disabled={!canManageSchedule || !capabilities.AUTOMATIC_SCHEDULE.allowed}>{CLINICAL_ONE_SCHEDULE_INTERVALS.map((minutes) => <option key={minutes} value={minutes}>{minutes === 60 ? 'Every hour' : `Every ${minutes} minutes`}</option>)}</select></label><label>Timezone<input value="Australia/Melbourne" disabled /></label></div>{!capabilities.AUTOMATIC_SCHEDULE.allowed ? <p className="label-hint">{capabilities.AUTOMATIC_SCHEDULE.reason}</p> : null}<div className="card-actions">{canManageSchedule ? <><button type="button" className="button button--primary" onClick={() => onSaveSchedule(true, Number(interval))} disabled={!capabilities.AUTOMATIC_SCHEDULE.allowed} title={capabilities.AUTOMATIC_SCHEDULE.reason ?? undefined}><CheckCircle2 size={16} /> Save and enable</button><button type="button" className="button button--ghost" onClick={() => onSaveSchedule(false, Number(interval))}>Disable schedule</button></> : <span className="label-hint">Schedule management requires the sync:manage permission.</span>}</div></Card>
+      <Card><div className="card-heading"><div><h2>Synchronisation schedule</h2><p>Automatic Clinical One refresh with manual refresh available to authorised roles.</p></div><StatusBadge status={!capabilities.AUTOMATIC_SCHEDULE.allowed ? runtimeState === 'SAFELY_DISABLED' ? 'SAFELY_DISABLED' : 'Blocked' : schedule?.enabled === false ? 'Disabled' : 'Operational'} /></div><div className="form-grid"><label>Refresh interval<select value={interval} onChange={(event) => setInterval(event.target.value)} disabled={!canManageSchedule || !capabilities.AUTOMATIC_SCHEDULE.allowed}>{CLINICAL_ONE_SCHEDULE_INTERVALS.map((minutes) => <option key={minutes} value={minutes}>{minutes === 60 ? 'Every hour' : `Every ${minutes} minutes`}</option>)}</select></label><label>Timezone<input value="Australia/Melbourne" disabled /></label></div>{!capabilities.AUTOMATIC_SCHEDULE.allowed ? <p className="label-hint">{runtimeState === 'SAFELY_DISABLED' ? 'The schedule is intentionally disabled by the local fail-closed runtime.' : capabilities.AUTOMATIC_SCHEDULE.reason}</p> : null}<div className="card-actions">{canManageSchedule ? <><button type="button" className="button button--primary" onClick={() => onSaveSchedule(true, Number(interval))} disabled={!capabilities.AUTOMATIC_SCHEDULE.allowed} title={capabilities.AUTOMATIC_SCHEDULE.reason ?? undefined}><CheckCircle2 size={16} /> Save and enable</button><button type="button" className="button button--ghost" onClick={() => onSaveSchedule(false, Number(interval))}>Disable schedule</button></> : <span className="label-hint">Schedule management requires the sync:manage permission.</span>}</div></Card>
       <Card><div className="card-heading"><div><h2>Monitoring status meanings</h2><p>Consistent outcomes used across the dashboard and tracker export.</p></div></div><div className="status-rule-list"><div><StatusBadge status="COMPLETE" /><span>Required data and monitoring outcome are complete.</span></div><div><StatusBadge status="PENDING" /><span>Work has started but is not ready for central review.</span></div><div><StatusBadge status="MISSING" /><span>A required source value or verification outcome is absent.</span></div><div><StatusBadge status="OVERDUE" /><span>The calculated review due date has passed with outstanding work.</span></div><div><StatusBadge status="NOT_APPLICABLE" /><span>The conditional requirement does not apply.</span></div></div></Card>
     </div>
   </div>;
@@ -1181,9 +1199,11 @@ function AuditPage({ entries, onRefresh }: { entries?: ApiAuditEntry[]; onRefres
   return <div className="page"><PageHeader eyebrow="Governance" title="Audit" description="Review NSC changes, Clinical One refreshes and calculated status changes." actions={<div className="button-row"><button type="button" className="button button--secondary" onClick={exportVisible}><Download size={17} /> Export visible CSV</button><button type="button" className="button button--secondary" onClick={onRefresh}><RefreshCw size={17} /> Refresh audit</button></div>} /><section className="filter-panel filter-panel--compact"><label className="search-field">Search activity<div><Search size={18} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Action, user or subject" /></div></label><label>Activity type<select value={activityType} onChange={(event) => setActivityType(event.target.value)}><option value="">All activity</option><option value="user">User action</option><option value="sync">Clinical One sync</option><option value="system">System event</option></select></label></section><div className="inline-alert"><ShieldCheck size={18} /><div><strong>Audit snapshots are redacted by default</strong><p>Sensitive before/after details require a deliberate, separately authorised reveal and are never loaded into this list.</p></div></div><section className="table-card"><div className="table-card__header"><div><h2>Recent activity</h2><p>{filtered.length} audit entries</p></div></div><div className="audit-list">{filtered.map((entry) => <article key={entry.id} className="audit-entry"><div className="audit-entry__summary"><div><strong>{entry.action}</strong><span>{entry.actor} · {entry.createdAt}</span></div><p>{entry.entity} · {entry.detail}</p></div></article>)}</div></section></div>;
 }
 
-function SystemPage({ health, c1Status, contract, auditEntries, onRefresh }: { health?: ApiHealth | null; c1Status?: ApiC1Status | null; contract?: ApiStage1Contract | null; auditEntries?: ApiAuditEntry[]; onRefresh: () => void }) {
+export function SystemPage({ health, c1Status, contract, auditEntries, onRefresh }: { health?: ApiHealth | null; c1Status?: ApiC1Status | null; contract?: ApiStage1Contract | null; auditEntries?: ApiAuditEntry[]; onRefresh: () => void }) {
   const healthOperational = !health || ['operational', 'ok', 'healthy'].includes(health.status.toLowerCase());
   const c1Runnable = syncIsRunnable(c1Status);
+  const c1RuntimeState = clinicalOneRuntimeState(c1Status);
+  const c1SafelyDisabled = c1RuntimeState === 'SAFELY_DISABLED';
   const mappingVersion = c1Status?.configuration?.mappingVersion ?? c1Status?.selectedMappingVersion;
   const mappingStatus = c1Status?.readiness?.mappingStatus ?? 'UNAVAILABLE';
   const contractStatus = contract?.approvalStatus ?? 'UNAVAILABLE';
@@ -1195,15 +1215,16 @@ function SystemPage({ health, c1Status, contract, auditEntries, onRefresh }: { h
     { name: 'Upload storage', detail: `Persisted storage is ${health.storage ?? 'unknown'}`, status: health.storage === 'writable' ? 'Operational' : 'Degraded', checked: 'Just now' },
     { name: 'Background processing', detail: `${health.activeWorkers ?? 0} active worker${health.activeWorkers === 1 ? '' : 's'}`, status: health.worker === 'reachable' ? 'Operational' : 'Degraded', checked: 'Just now' },
     ...(c1Status ? [
-      { name: 'Clinical One connection', detail: c1Runnable ? 'Configuration is ready to run' : 'Configuration has active blockers', status: c1Runnable ? 'Operational' : 'Degraded', checked: 'Just now' },
-      { name: 'Data freshness', detail: latestSync ? `Latest successful sync ${formatDateTime(latestSync)}` : 'No successful run has been recorded', status: latestSync ? 'Operational' : 'Degraded', checked: 'Just now' },
-      { name: 'Clinical One mapping', detail: mappingVersion ? `${mappingVersion} · ${humanize(mappingStatus)}` : 'No mapping version selected', status: mappingStatus === 'PUBLISHED' ? 'Operational' : 'Degraded', checked: 'Just now' },
+      { name: 'Clinical One connection', detail: c1Runnable ? 'Configuration is ready to run' : c1SafelyDisabled ? 'API execution is intentionally fail-closed' : 'Configuration has active blockers', status: c1Runnable ? 'Operational' : c1SafelyDisabled ? 'SAFELY_DISABLED' : 'Degraded', checked: 'Just now' },
+      { name: 'Data freshness', detail: latestSync ? `Latest successful sync ${formatDateTime(latestSync)}` : c1SafelyDisabled ? 'No active refresh while API execution is safely disabled' : 'No successful run has been recorded', status: latestSync ? 'Operational' : c1SafelyDisabled ? 'SAFELY_DISABLED' : 'Degraded', checked: 'Just now' },
+      { name: 'Clinical One mapping', detail: mappingVersion ? `${mappingVersion} · ${humanize(mappingStatus)}` : 'No mapping version selected', status: mappingStatus === 'PUBLISHED' ? 'Operational' : c1SafelyDisabled ? 'SAFELY_DISABLED' : 'Degraded', checked: 'Just now' },
     ] : []),
     { name: 'Stage 1 contract', detail: contract ? `${contract.ruleVersion} · ${humanize(contractStatus)}` : 'Stage 1 contract unavailable', status: contractStatus === 'APPROVED' ? 'Operational' : 'Degraded', checked: 'Just now' },
     ...(auditEntries ? [{ name: 'Audit recording', detail: latestAudit ? `Latest event ${formatDateTime(latestAudit)}` : 'No audit events loaded', status: latestAudit ? 'Operational' : 'Degraded', checked: 'Just now' }] : []),
   ] : [{ name: 'Application API', detail: 'System health has not been loaded', status: 'Degraded', checked: 'Not available' }];
-  const operational = checks.every((check) => check.status === 'Operational');
-  return <div className="page"><PageHeader eyebrow="Service status" title="System health" description="View application, Clinical One, mapping, audit and processing availability." actions={<button type="button" className="button button--secondary" onClick={onRefresh}><RefreshCw size={17} /> Refresh status</button>} /><Card className="health-overview"><div><span className="eyebrow">Overall status</span><h2>{operational ? 'All monitored services operational' : 'One or more services need attention'}</h2><p>Last checked {new Date().toLocaleString('en-AU')}</p></div><StatusBadge status={operational ? 'Operational' : 'Degraded'} /></Card><section className="health-grid">{checks.map((check) => <Card key={check.name} className="health-card"><div><Activity size={20} /><span><strong>{check.name}</strong><small>{check.detail}</small></span></div><StatusBadge status={check.status} /><small>Checked {check.checked}</small></Card>)}</section></div>;
+  const degraded = checks.some((check) => check.status === 'Degraded');
+  const safelyDisabled = !degraded && checks.some((check) => check.status === 'SAFELY_DISABLED');
+  return <div className="page"><PageHeader eyebrow="Service status" title="System health" description="View application, Clinical One, mapping, audit and processing availability." actions={<button type="button" className="button button--secondary" onClick={onRefresh}><RefreshCw size={17} /> Refresh status</button>} /><Card className="health-overview"><div><span className="eyebrow">Overall status</span><h2>{degraded ? 'One or more services need attention' : safelyDisabled ? 'Core services healthy; Clinical One safely disabled' : 'All monitored services operational'}</h2><p>Last checked {new Date().toLocaleString('en-AU')}</p></div><StatusBadge status={degraded ? 'Degraded' : safelyDisabled ? 'SAFELY_DISABLED' : 'Operational'} /></Card><section className="health-grid">{checks.map((check) => <Card key={check.name} className="health-card"><div><Activity size={20} /><span><strong>{check.name}</strong><small>{check.detail}</small></span></div><StatusBadge status={check.status} /><small>Checked {check.checked}</small></Card>)}</section></div>;
 }
 
 function Modal({ title, children, footer, onClose }: { title: string; children: ReactNode; footer: ReactNode; onClose: () => void }) {
@@ -1240,9 +1261,11 @@ export default function App() {
   const [signedIn, setSignedIn] = useState(false);
   const [sessionChecked, setSessionChecked] = useState(() => !getAccessToken());
   const sessionRestore = useRef<Promise<void> | null>(null);
-  const [user, setUser] = useState<ApiUser>({ id: '', email: '', role: 'READ_ONLY', permissions: [] });
+  const [user, setUser] = useState<ApiUser>({ id: '', email: '', role: 'READ_ONLY', permissions: [], mustChangePassword: false });
   const [busy, setBusy] = useState(false);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
+  const workspaceErrorTimer = useRef<number | null>(null);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [view, setView] = useState<View>('dashboard');
   const [subjectParent, setSubjectParent] = useState<'subjects' | 'clinical'>('subjects');
   const [subjects, setSubjects] = useState<Subject[]>([]);
@@ -1266,6 +1289,12 @@ export default function App() {
   const [health, setHealth] = useState<ApiHealth | null>(null);
   const [c1Status, setC1Status] = useState<ApiC1Status | null>(null);
   const [c1Runs, setC1Runs] = useState<ApiC1Run[] | undefined>(undefined);
+  const [managedUsers, setManagedUsers] = useState<ApiManagedUser[]>([]);
+  useEffect(() => () => {
+    if (workspaceErrorTimer.current !== null) {
+      window.clearTimeout(workspaceErrorTimer.current);
+    }
+  }, []);
   const selectedSubject = savedSubjectResult?.data.find((subject) => subject.id === selectedId)
     ?? configuredSubjectResult?.data.find((subject) => subject.id === selectedId)
     ?? subjects.find((subject) => subject.id === selectedId)
@@ -1290,13 +1319,21 @@ export default function App() {
     setHealth(null);
     setC1Status(null);
     setC1Runs(undefined);
+    setManagedUsers([]);
   };
   const endSession = () => {
     setAccessToken(null);
     setSignedIn(false);
-    setUser({ id: '', email: '', role: 'READ_ONLY', permissions: [] });
+    setUser({ id: '', email: '', role: 'READ_ONLY', permissions: [], mustChangePassword: false });
     clearWorkspaceState();
     setView('dashboard');
+  };
+  const clearWorkspaceError = () => {
+    if (workspaceErrorTimer.current !== null) {
+      window.clearTimeout(workspaceErrorTimer.current);
+      workspaceErrorTimer.current = null;
+    }
+    setWorkspaceError(null);
   };
   const reportError = (failure: unknown) => {
     if (failure instanceof ApiError && failure.status === 401) {
@@ -1305,12 +1342,16 @@ export default function App() {
     const message = failure instanceof ApiError
       ? `${failure.message}${failure.requestId ? ` Support reference: ${failure.requestId}.` : ''}`
       : failure instanceof Error ? failure.message : 'Unexpected backend error.';
+    clearWorkspaceError();
     setWorkspaceError(message);
-    window.setTimeout(() => setWorkspaceError(null), 7000);
+    workspaceErrorTimer.current = window.setTimeout(() => {
+      workspaceErrorTimer.current = null;
+      setWorkspaceError(null);
+    }, 7000);
   };
   const runAction = async (work: () => Promise<void>) => {
     setBusy(true);
-    setWorkspaceError(null);
+    clearWorkspaceError();
     try { await work(); } catch (failure) { reportError(failure); } finally { setBusy(false); }
   };
   const navigate = (next: Exclude<View, 'subject'>) => {
@@ -1318,6 +1359,7 @@ export default function App() {
       reportError(new Error('Your current role cannot open this workspace.'));
       return;
     }
+    clearWorkspaceError();
     setView(next);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -1371,6 +1413,9 @@ export default function App() {
       optionalTasks.push(api.c1Status().then(setC1Status));
       optionalTasks.push(api.c1Runs().then((response) => setC1Runs(Array.isArray(response) ? response : response.data)));
     }
+    if (permissions.has('user:manage')) {
+      optionalTasks.push(api.allUsers().then((response) => setManagedUsers(response.data)));
+    }
     const results = await Promise.allSettled(optionalTasks);
     const rejected = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
     if (rejected?.reason instanceof ApiError && rejected.reason.status === 401) throw rejected.reason;
@@ -1380,6 +1425,11 @@ export default function App() {
     const result = await api.login(email, password);
     setAccessToken(result.accessToken);
     setUser(result.user);
+    setAuthNotice(null);
+    if (result.user.mustChangePassword) {
+      setSignedIn(true);
+      return;
+    }
     try {
       await loadLiveData(result.user);
       setSignedIn(true);
@@ -1400,7 +1450,7 @@ export default function App() {
         try {
           const identity = await api.me();
           setUser(identity.user);
-          await loadLiveData(identity.user);
+          if (!identity.user.mustChangePassword) await loadLiveData(identity.user);
           setSignedIn(true);
         } catch {
           endSession();
@@ -1412,6 +1462,60 @@ export default function App() {
     }
   }, [sessionChecked]);
   const refreshLiveWorkspace = () => void runAction(async () => { await loadLiveData(user); notify('Workspace refreshed from the backend.'); });
+  const changeRequiredPassword = async (currentPassword: string, newPassword: string) => {
+    await api.changePassword(currentPassword, newPassword);
+    setAuthNotice('Password changed successfully. Sign in again with the new password.');
+    endSession();
+  };
+  const refreshManagedUsers = async () => {
+    const response = await api.allUsers();
+    setManagedUsers(response.data);
+  };
+  const runUserAdministrationAction = async (
+    work: () => Promise<void>,
+    errorSurface: 'INLINE' | 'GLOBAL',
+  ) => {
+    setBusy(true);
+    clearWorkspaceError();
+    try {
+      await work();
+    } catch (failure) {
+      if (errorSurface === 'GLOBAL') {
+        reportError(failure);
+        return;
+      }
+      throw failure;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const userAdministrationActions = {
+    create: (body: { email: string; name: string; role: ApiUser['role']; initialPassword: string }) => runUserAdministrationAction(async () => {
+      await api.createUser(body);
+      await refreshManagedUsers();
+      notify('Local user created with a required password change.');
+    }, 'INLINE'),
+    update: (id: string, body: { name: string; role: ApiUser['role'] }) => runUserAdministrationAction(async () => {
+      await api.updateUser(id, body);
+      await refreshManagedUsers();
+      notify('Local user profile updated.');
+    }, 'INLINE'),
+    setActive: (target: ApiManagedUser, active: boolean) => runUserAdministrationAction(async () => {
+      if (active) await api.activateUser(target.id);
+      else await api.deactivateUser(target.id);
+      await refreshManagedUsers();
+      notify(`Local user ${active ? 'activated' : 'deactivated'}.`);
+    }, 'GLOBAL'),
+    resetPassword: (id: string, temporaryPassword: string) => runUserAdministrationAction(async () => {
+      await api.resetUserPassword(id, temporaryPassword);
+      await refreshManagedUsers();
+      notify('Temporary password set and existing sessions revoked.');
+    }, 'INLINE'),
+    refresh: () => runUserAdministrationAction(async () => {
+      await refreshManagedUsers();
+      notify('User administration refreshed.');
+    }, 'GLOBAL'),
+  };
   const refreshImports = () => {
     void runAction(async () => {
       const [items, response] = await Promise.all([api.importBatches(), api.jobs()]);
@@ -1588,11 +1692,12 @@ export default function App() {
   } : undefined;
 
   if (!sessionChecked) return <SessionRestorePage />;
-  if (!signedIn) return <LoginPage onSignIn={handleLiveSignIn} />;
+  if (!signedIn) return <LoginPage onSignIn={handleLiveSignIn} notice={authNotice} />;
+  if (user.mustChangePassword) return <ChangePasswordRequiredPage user={user} onChangePassword={changeRequiredPassword} onLogout={endSession} />;
   const selectedDetail = subjectDetails[selectedId];
   const selectedFields = selectedDetail ? fieldsFromApi(selectedDetail) : undefined;
   return <AppShell view={view} subjectParent={subjectParent} user={user} busy={busy} onNavigate={(next) => { if (next === 'subjects') setFilterSeed({}); navigate(next); }} onLogout={endSession}>
-    {workspaceError ? <div className="workspace-alert" role="alert"><AlertTriangle size={19} /><div><strong>Backend request did not complete</strong><p>{workspaceError}</p></div><button type="button" className="icon-button" aria-label="Dismiss" onClick={() => setWorkspaceError(null)}><X size={17} /></button></div> : null}
+    {workspaceError ? <div className="workspace-alert" role="alert"><AlertTriangle size={19} /><div><strong>Request could not be completed</strong><p>{workspaceError}</p></div><button type="button" className="icon-button" aria-label="Dismiss" onClick={clearWorkspaceError}><X size={17} /></button></div> : null}
     {view === 'dashboard' ? <DashboardPage subjects={subjects} summary={dashboardSummary} canViewSync={hasPermission('sync:read')} onOpenSubjects={openSubjects} onOpenSubject={openSubject} onOpenSync={() => navigate('sync')} onRefresh={refreshLiveWorkspace} /> : null}
     {view === 'clinical' ? <ClinicalOnePage subjects={subjects} contract={stage1Contract} c1Status={c1Status} canViewSync={hasPermission('sync:read')} onOpenSubjects={openSubjects} onOpenProvenance={() => navigate('provenance')} onOpenSync={() => navigate('sync')} onOpenSubject={(subject) => openSubject(subject, 'clinical')} /> : null}
     {view === 'subjects' ? <SubjectsPage key={JSON.stringify(filterSeed)} subjects={subjects} configuredResult={configuredSubjectResult} savedResult={savedSubjectResult} seed={filterSeed} profiles={filterProfiles} personalSavedFilters={personalSavedFilters} canExport={hasPermission('export:read')} canManageSavedFilters={hasPermission('saved-filter:manage')} onRunConfiguredFilter={applyConfiguredFilterResults} onApplySavedFilter={applyPersonalSavedFilter} onCreateSavedFilter={createPersonalSavedFilter} onDeleteSavedFilter={deletePersonalSavedFilter} onExportSavedFilter={exportPersonalSavedFilter} onOpenSubject={openSubject} onExport={(current) => void runAction(async () => { await api.exportSubjectSelection(current.map((subject) => subject.id)); notify(`${current.length} current subject result${current.length === 1 ? '' : 's'} exported.`); })} /> : null}
@@ -1603,6 +1708,7 @@ export default function App() {
     {view === 'imports' ? <ImportsPage batches={batches} onQueue={queueImport} onOpenJobs={() => { navigate('jobs'); refreshJobs(); }} onRefresh={refreshImports} /> : null}
     {view === 'jobs' ? <JobsPage jobs={jobs} canRecalculate={hasPermission('status:manage')} onOpenJob={openJobDetails} onRetry={retryJob} onRecalculate={queueRecalculation} onRefresh={refreshJobs} /> : null}
     {view === 'configuration' ? <ConfigurationPage status={c1Status} contract={stage1Contract} canManageSchedule={hasPermission('sync:manage')} onSaveSchedule={updateSchedule} /> : null}
+    {view === 'users' ? <UserAdministrationPage users={managedUsers} currentUser={user} busy={busy} actions={userAdministrationActions} /> : null}
     {view === 'audit' ? <AuditPage entries={auditEntries} onRefresh={refreshAudit} /> : null}
     {view === 'system' ? <SystemPage health={health} c1Status={c1Status} contract={stage1Contract} auditEntries={auditEntries} onRefresh={refreshHealth} /> : null}
     {nscOpen && selectedSubject ? <NscModal subject={selectedSubject} onClose={() => setNscOpen(false)} onSave={saveNsc} /> : null}

@@ -27,7 +27,8 @@
         "export:read",
         "audit:read",
         "saved-filter:read",
-        "saved-filter:manage"
+        "saved-filter:manage",
+        "user:manage"
       ]
     },
     {
@@ -74,6 +75,22 @@
       "operations": [
         "POST /api/v1/auth/login",
         "GET /api/v1/auth/me"
+      ]
+    },
+    {
+      "id": "LOCAL_USER_ADMINISTRATION",
+      "title": "An administrator manages a synthetic local account through forced password change and session revocation",
+      "operations": [
+        "GET /api/v1/users",
+        "POST /api/v1/users",
+        "PATCH /api/v1/users/{id}",
+        "POST /api/v1/users/{id}/activate",
+        "POST /api/v1/users/{id}/deactivate",
+        "POST /api/v1/users/{id}/reset-password",
+        "POST /api/v1/auth/login",
+        "GET /api/v1/auth/me",
+        "POST /api/v1/auth/change-password",
+        "GET /api/v1/audit"
       ]
     },
     {
@@ -134,7 +151,8 @@
       "title": "NSC changes are auditable without exposing sensitive before/after payloads",
       "operations": [
         "GET /api/v1/subjects/{id}/history",
-        "GET /api/v1/audit"
+        "GET /api/v1/audit",
+        "GET /api/v1/users"
       ]
     },
     {
@@ -154,6 +172,7 @@
     "requiredImportTerminalStatuses": ["SUCCESS", "PARTIAL_SUCCESS"],
     "requiredJobAttemptMinimum": 1,
     "savedFilterCleanupRequired": true,
+    "managedAccountDeactivationRequired": true,
     "dashboardCountReconciliationRequired": true,
     "clinicalOneTriggerOrConfigurationEndpointsMustNotBeCalled": true
   }

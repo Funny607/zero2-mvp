@@ -10,6 +10,8 @@ import type {
   ApiHealth,
   ApiImportBatch,
   ApiJob,
+  ApiManagedUser,
+  ApiManagedUserList,
   ApiReportList,
   ApiSavedCriterion,
   ApiSavedFilter,
@@ -141,9 +143,43 @@ async function collectSubjectPages<T extends ApiSubjectList>(
   };
 }
 
+async function collectUserPages(
+  loadPage: (page: number, pageSize: number) => Promise<ApiManagedUserList>,
+): Promise<ApiManagedUserList> {
+  const pageSize = 100;
+  const first = await loadPage(1, pageSize);
+  if (first.pagination.totalPages > 1_000) {
+    throw new ApiError('The user result is too large to load safely.', 0);
+  }
+  const records = [...first.data];
+  for (let page = 2; page <= first.pagination.totalPages; page += 1) {
+    records.push(...(await loadPage(page, pageSize)).data);
+  }
+  const unique = [...new Map(records.map((user) => [user.id, user])).values()];
+  return {
+    data: unique,
+    pagination: {
+      page: 1,
+      pageSize: unique.length,
+      total: first.pagination.total,
+      totalPages: 1,
+    },
+  };
+}
+
 export const api = {
   login: (email: string, password: string) => apiRequest<{ accessToken: string; user: ApiUser }>('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
   me: () => apiRequest<{ user: ApiUser }>('/auth/me'),
+  changePassword: (currentPassword: string, newPassword: string) => apiRequest<{ changed: boolean; reauthenticationRequired: boolean; passwordReturned: false }>('/auth/change-password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) }),
+  users: (query: Record<string, string | number | boolean | null | undefined> = {}) => apiRequest<ApiManagedUserList>(`/users${queryString(query)}`),
+  allUsers: (query: Record<string, string | number | boolean | null | undefined> = {}) => collectUserPages(
+    (page, pageSize) => apiRequest<ApiManagedUserList>(`/users${queryString({ ...query, page, pageSize })}`),
+  ),
+  createUser: (body: { email: string; name: string; role: ApiUser['role']; initialPassword: string }) => apiRequest<ApiManagedUser>('/users', { method: 'POST', body: JSON.stringify(body) }),
+  updateUser: (id: string, body: { name?: string; role?: ApiUser['role'] }) => apiRequest<ApiManagedUser>(`/users/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  activateUser: (id: string) => apiRequest<ApiManagedUser>(`/users/${encodeURIComponent(id)}/activate`, { method: 'POST' }),
+  deactivateUser: (id: string) => apiRequest<ApiManagedUser>(`/users/${encodeURIComponent(id)}/deactivate`, { method: 'POST' }),
+  resetUserPassword: (id: string, temporaryPassword: string) => apiRequest<{ user: ApiManagedUser; reauthenticationRequired: boolean; temporaryPasswordReturned: false }>(`/users/${encodeURIComponent(id)}/reset-password`, { method: 'POST', body: JSON.stringify({ temporaryPassword }) }),
   dashboard: () => apiRequest<ApiDashboardSummary>('/dashboard/summary'),
   stage1Contract: () => apiRequest<ApiStage1Contract>('/subjects/stage-definitions/stage1'),
   subjects: (query: Record<string, string | number | boolean | null | undefined> = {}) => apiRequest<ApiSubjectList>(`/subjects${queryString(query)}`),

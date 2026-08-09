@@ -7,6 +7,11 @@ const manifestPath = resolve(projectRoot, 'contracts/stage1-business-uat.v1.json
 const terminalImportStatuses = new Set(['SUCCESS', 'PARTIAL_SUCCESS', 'FAILED', 'CANCELLED']);
 const successfulImportStatuses = new Set(['SUCCESS', 'PARTIAL_SUCCESS']);
 const expectedSubjectNumbers = ['Z08-B8B-001', 'Z08-B8B-002'];
+const managedAccountCredentials = Object.freeze({
+  email: 'batch8e.uat@zero2.local',
+  temporaryPassword: 'Batch8eTemp1!',
+  finalPassword: 'Batch8eFinal2!',
+});
 const deniedReportKeys = new Set([
   'accessToken',
   'authorization',
@@ -377,10 +382,12 @@ export async function runStage1BusinessUat(options = {}) {
     importJob: null,
     subjects: [],
     savedFilter: null,
+    managedAccount: null,
   };
   const forbiddenReportValues = [
     ...expectedSubjectNumbers,
     ...Object.values(resolvedOptions.accounts).flatMap((account) => [account.email, account.password]),
+    ...Object.values(managedAccountCredentials),
   ];
   const report = {
     reportVersion: 1,
@@ -407,6 +414,7 @@ export async function runStage1BusinessUat(options = {}) {
     cleanup: {
       savedFilterCreated: false,
       savedFilterDeleted: false,
+      managedAccountDeactivated: false,
       accessTokensPersisted: false,
     },
     overall: 'RUNNING',
@@ -508,6 +516,126 @@ export async function runStage1BusinessUat(options = {}) {
           'NCC_MONITOR_EFFECTIVE_PERMISSIONS',
           'READ_ONLY_EFFECTIVE_PERMISSIONS',
           'TOKENS_KEPT_IN_MEMORY_ONLY',
+        ],
+      };
+    });
+
+    await runJourney('LOCAL_USER_ADMINISTRATION', async () => {
+      const listed = (await api.request(`/users${query({
+        query: managedAccountCredentials.email,
+        page: 1,
+        pageSize: 100,
+      })}`, { token: tokens.ADMIN })).value;
+      let managed = listData(listed).find(
+        (user) => String(user?.email).toLowerCase() === managedAccountCredentials.email,
+      );
+      if (!managed) {
+        managed = (await api.request('/users', {
+          method: 'POST',
+          token: tokens.ADMIN,
+          expected: [200, 201],
+          json: {
+            email: managedAccountCredentials.email,
+            name: 'Batch 8E Synthetic User',
+            role: 'READ_ONLY',
+            initialPassword: managedAccountCredentials.temporaryPassword,
+          },
+        })).value;
+      } else if (!managed.isActive) {
+        managed = (await api.request(`/users/${managed.id}/activate`, {
+          method: 'POST',
+          token: tokens.ADMIN,
+          expected: [200, 201],
+        })).value;
+      }
+      invariant(typeof managed?.id === 'string', 'USER_ADMIN_ACCOUNT_REFERENCE');
+      internal.managedAccount = { id: managed.id, active: true };
+
+      managed = (await api.request(`/users/${managed.id}`, {
+        method: 'PATCH',
+        token: tokens.ADMIN,
+        json: { name: 'Batch 8E Synthetic User', role: 'READ_ONLY' },
+      })).value;
+      invariant(managed?.role === 'READ_ONLY' && managed?.isActive === true, 'USER_ADMIN_PROFILE_ROLE');
+
+      const reset = (await api.request(`/users/${managed.id}/reset-password`, {
+        method: 'POST',
+        token: tokens.ADMIN,
+        expected: [200, 201],
+        json: { temporaryPassword: managedAccountCredentials.temporaryPassword },
+      })).value;
+      invariant(reset?.user?.mustChangePassword === true, 'USER_ADMIN_RESET_FORCE_CHANGE');
+      invariant(reset?.temporaryPasswordReturned === false, 'USER_ADMIN_RESET_PASSWORD_EXPOSURE');
+
+      const temporaryLogin = (await api.request('/auth/login', {
+        method: 'POST',
+        expected: [200, 201],
+        json: {
+          email: managedAccountCredentials.email,
+          password: managedAccountCredentials.temporaryPassword,
+        },
+      })).value;
+      invariant(temporaryLogin?.user?.mustChangePassword === true, 'USER_ADMIN_TEMPORARY_LOGIN');
+      invariant(typeof temporaryLogin?.accessToken === 'string', 'USER_ADMIN_TEMPORARY_TOKEN');
+      const temporaryToken = temporaryLogin.accessToken;
+      await api.request('/dashboard/summary', {
+        token: temporaryToken,
+        expected: [403],
+      });
+
+      const changed = (await api.request('/auth/change-password', {
+        method: 'POST',
+        token: temporaryToken,
+        expected: [200, 201],
+        json: {
+          currentPassword: managedAccountCredentials.temporaryPassword,
+          newPassword: managedAccountCredentials.finalPassword,
+        },
+      })).value;
+      invariant(changed?.changed === true, 'USER_ADMIN_SELF_PASSWORD_CHANGE');
+      invariant(changed?.passwordReturned === false, 'USER_ADMIN_CHANGE_PASSWORD_EXPOSURE');
+      await api.request('/auth/me', { token: temporaryToken, expected: [401] });
+
+      const finalLogin = (await api.request('/auth/login', {
+        method: 'POST',
+        expected: [200, 201],
+        json: {
+          email: managedAccountCredentials.email,
+          password: managedAccountCredentials.finalPassword,
+        },
+      })).value;
+      invariant(finalLogin?.user?.mustChangePassword === false, 'USER_ADMIN_FINAL_LOGIN');
+      invariant(typeof finalLogin?.accessToken === 'string', 'USER_ADMIN_FINAL_TOKEN');
+
+      const deactivated = (await api.request(`/users/${managed.id}/deactivate`, {
+        method: 'POST',
+        token: tokens.ADMIN,
+        expected: [200, 201],
+      })).value;
+      invariant(deactivated?.isActive === false, 'USER_ADMIN_DEACTIVATION');
+      internal.managedAccount.active = false;
+      report.cleanup.managedAccountDeactivated = true;
+      await api.request('/auth/me', { token: finalLogin.accessToken, expected: [401] });
+
+      const audit = (await api.request('/audit?take=100', { token: tokens.ADMIN })).value;
+      invariant(Array.isArray(audit), 'USER_ADMIN_AUDIT_COLLECTION');
+      const actions = new Set(audit.map((entry) => entry?.action));
+      for (const action of ['USER_PASSWORD_RESET', 'USER_PASSWORD_CHANGED', 'USER_DEACTIVATED']) {
+        invariant(actions.has(action), `USER_ADMIN_AUDIT_${action}`);
+      }
+      invariant(
+        audit.filter((entry) => String(entry?.action).startsWith('USER_'))
+          .every((entry) => entry?.sensitiveDetails?.redacted === true),
+        'USER_ADMIN_AUDIT_REDACTION',
+      );
+      return {
+        checks: [
+          'ADMIN_LIST_CREATE_EDIT_RESET_AND_STATE_CONTROL',
+          'TEMPORARY_PASSWORD_BLOCKED_FROM_WORKSPACE',
+          'SELF_PASSWORD_CHANGE_SUCCEEDED',
+          'SECURITY_CHANGES_REVOKED_OLD_SESSIONS',
+          'ACCOUNT_AUDIT_REDACTED',
+          'SYNTHETIC_ACCOUNT_DEACTIVATED',
         ],
       };
     });
@@ -862,6 +990,10 @@ export async function runStage1BusinessUat(options = {}) {
         token: tokens.NCC_MONITOR,
         expected: [403],
       });
+      await api.request('/users?page=1&pageSize=1', {
+        token: tokens.NCC_MONITOR,
+        expected: [403],
+      });
       await api.request(`/subjects/${subject.id}/manual-fields`, {
         method: 'PATCH',
         token: tokens.ADMIN,
@@ -877,6 +1009,7 @@ export async function runStage1BusinessUat(options = {}) {
           'READ_ONLY_NSC_WRITE_DENIED',
           'READ_ONLY_EXPORT_DENIED',
           'MONITOR_AUDIT_DENIED',
+          'MONITOR_USER_ADMINISTRATION_DENIED',
           'NON_NSC_LOCAL_WRITE_DENIED',
         ],
       };
@@ -888,6 +1021,27 @@ export async function runStage1BusinessUat(options = {}) {
       ...sanitizedFailure(error),
     };
   } finally {
+    if (internal.managedAccount?.active) {
+      try {
+        const deactivated = (await api.request(
+          `/users/${internal.managedAccount.id}/deactivate`,
+          {
+            method: 'POST',
+            token: tokens.ADMIN,
+            expected: [200, 201],
+          },
+        )).value;
+        report.cleanup.managedAccountDeactivated = deactivated?.isActive === false;
+        if (!report.cleanup.managedAccountDeactivated && !primaryFailure) {
+          primaryFailure = new Stage1UatFailure('MANAGED_ACCOUNT_CLEANUP');
+        }
+      } catch (error) {
+        report.cleanup.managedAccountDeactivated = false;
+        if (!primaryFailure) primaryFailure = error;
+      }
+    } else if (!internal.managedAccount) {
+      report.cleanup.managedAccountDeactivated = true;
+    }
     if (internal.savedFilter) {
       try {
         const deleted = (await api.request(
@@ -920,6 +1074,7 @@ export async function runStage1BusinessUat(options = {}) {
   report.overall = !primaryFailure
     && everyJourneyPassed
     && report.cleanup.savedFilterDeleted
+    && report.cleanup.managedAccountDeactivated
     ? 'PASS'
     : 'FAILED';
   if (primaryFailure && !report.failure) {

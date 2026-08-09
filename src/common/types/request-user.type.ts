@@ -6,4 +6,5 @@ export type RequestUser = {
   name: string;
   role: UserRoleName;
   tokenVersion: number;
+  mustChangePassword: boolean;
 };

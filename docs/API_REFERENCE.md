@@ -40,13 +40,13 @@ used for authorization.
 
 ## 2. Roles
 
-| Role | Subjects | Approved subject writes | Subject history | Stage 2 reports | Import/jobs | Configuration | Personal saved filters | Export | Global audit | Clinical One sync |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `ADMIN` | Read | Yes | Yes | Read/rebuild | Manage | Manage | Own only | Yes | Yes | Manage |
-| `DATA_MANAGER` | Read | No | No | Read/rebuild | Manage | Read/query | Own only | Yes | No | No |
-| `NCC_MONITOR` | Read | Yes | Yes | Read | No | Read/query | Own only | Yes | No | Read/trigger |
-| `AUDITOR` | Read | No | Yes | Read | No | Read/query | Own only | No | Yes | No |
-| `READ_ONLY` | Read | No | No | Read | No | Read/query | Own only | No | No | No |
+| Role | Subjects | Approved subject writes | Subject history | Stage 2 reports | Import/jobs | Configuration | Personal saved filters | Export | Global audit | Clinical One sync | Local users |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `ADMIN` | Read | Yes | Yes | Read/rebuild | Manage | Manage | Own only | Yes | Yes | Manage | Manage |
+| `DATA_MANAGER` | Read | No | No | Read/rebuild | Manage | Read/query | Own only | Yes | No | No | No |
+| `NCC_MONITOR` | Read | Yes | Yes | Read | No | Read/query | Own only | Yes | No | Read/trigger | No |
+| `AUDITOR` | Read | No | Yes | Read | No | Read/query | Own only | No | Yes | No | No |
+| `READ_ONLY` | Read | No | No | Read | No | Read/query | Own only | No | No | No | No |
 
 Authorization is permission-based. The role names are demonstration defaults;
 the permission map is centralized in `src/common/auth/permission.ts` so future
@@ -149,8 +149,8 @@ Common status codes:
 | `400` | Invalid query, body, date, boolean, sort, or upload |
 | `401` | Missing, invalid, expired token, or bad credentials |
 | `403` | Authenticated user lacks the required permission |
-| `404` | Subject, saved filter, report instance, import batch, or background job not found |
-| `409` | Configuration/report conflict, stale saved-filter revision, incompatible rebase, or concurrent controlled write |
+| `404` | Subject, user, saved filter, report instance, import batch, or background job not found |
+| `409` | Last-active-admin protection, account conflict, configuration/report conflict, stale saved-filter revision, incompatible rebase, or concurrent controlled write |
 | `503` | API dependencies are unavailable or no fresh worker heartbeat exists |
 
 ## 4. Endpoint index
@@ -159,6 +159,14 @@ Common status codes:
 | --- | --- | --- | --- |
 | `POST` | `/auth/login` | Public | Authenticate and receive JWT |
 | `GET` | `/auth/me` | Authenticated | Current token identity |
+| `POST` | `/auth/change-password` | Authenticated | Change own local password and revoke sessions |
+| `GET` | `/users` | Admin | Search and paginate local accounts |
+| `POST` | `/users` | Admin | Create an active account with a temporary password |
+| `GET` | `/users/:id` | Admin | Read safe account state |
+| `PATCH` | `/users/:id` | Admin | Change name or role |
+| `POST` | `/users/:id/activate` | Admin | Activate an account and revoke prior sessions |
+| `POST` | `/users/:id/deactivate` | Admin | Deactivate an account and revoke sessions |
+| `POST` | `/users/:id/reset-password` | Admin | Apply a temporary password and require replacement |
 | `GET` | `/health/live` | Public | Process liveness |
 | `GET` | `/health/ready` | Public | Database and upload-storage readiness |
 | `GET` | `/health/system` | Public | Database, storage, and worker health |
@@ -267,8 +275,10 @@ Response:
       "saved-filter:read",
       "saved-filter:manage",
       "report:read",
-      "report:manage"
-    ]
+      "report:manage",
+      "user:manage"
+    ],
+    "mustChangePassword": false
   }
 }
 ```
@@ -315,8 +325,10 @@ Response:
       "config:read",
       "config:manage",
       "report:read",
-      "report:manage"
-    ]
+      "report:manage",
+      "user:manage"
+    ],
+    "mustChangePassword": false
   }
 }
 ```
@@ -326,6 +338,49 @@ name, email, and effective role are loaded from PostgreSQL. Both login and
 `/auth/me` return the server-computed effective permission list so the web
 application can hide unavailable navigation and actions without treating a
 role name as an authorization contract. The API remains the enforcement point.
+
+### `POST /auth/change-password`
+
+This is the only supported way to change the signed-in user's own password. It
+is also available while `mustChangePassword` is true; all clinical and
+administrative routes remain blocked until that required change succeeds.
+
+```json
+{
+  "currentPassword": "<current-password>",
+  "newPassword": "<new-private-password>"
+}
+```
+
+Passwords must contain 12–128 characters with uppercase, lowercase, number,
+and symbol characters. The new password must differ from the current password.
+Success increments `tokenVersion`, so the caller must discard the old JWT and
+sign in again. No password value is returned or written to an audit snapshot.
+
+### Local user administration
+
+Every `/users` route requires `user:manage`, which is granted only to `ADMIN`.
+List query parameters are `query`, `role`, `status=ACTIVE|INACTIVE`, `page`, and
+`pageSize` (maximum 100). Responses expose only ID, email, display name, role,
+active state, required-password-change state, and timestamps; `passwordHash`,
+`passwordChangedAt`, and `tokenVersion` are omitted.
+
+Create:
+
+```json
+{
+  "email": "new.user@example.test",
+  "name": "New User",
+  "role": "READ_ONLY",
+  "initialPassword": "<temporary-password>"
+}
+```
+
+`PATCH /users/:id` accepts `name` and/or `role`. Reset accepts
+`temporaryPassword`. New and reset accounts have `mustChangePassword: true`.
+Role, active-state, and password changes revoke existing sessions. An
+administrator cannot deactivate their own account or demote/deactivate the last
+active administrator. There is intentionally no hard-delete endpoint.
 
 ## 6. Health
 
