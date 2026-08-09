@@ -153,7 +153,7 @@ $stage1Definition = Invoke-RestMethod `
   -Uri "$ApiBase/subjects/stage-definitions/stage1" `
   -Headers $headers
 Assert-True ($stage1Definition.ruleVersion -eq "stage1-v2") "Stage 1 rule version is unavailable"
-Assert-True ($stage1Definition.approvalStatus -eq "PROVISIONAL") "Stage 1 approval boundary is missing"
+Assert-True ($stage1Definition.approvalStatus -eq "APPROVED") "Stage 1 approval status is missing"
 Assert-True ([int]$stage1Definition.dueDateRule.offsetCalendarDays -eq 14) "Stage 1 due-date rule changed"
 $priority = @($stage1Definition.statusPriority) -join ","
 Assert-True ($priority -eq "OVERDUE,MISSING,PENDING,COMPLETE,NOT_APPLICABLE") "Stage 1 status priority changed"

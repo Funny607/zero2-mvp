@@ -9,12 +9,13 @@ import {
   STAGE1_TRAFFIC_LIGHT_BY_STATUS,
 } from './stage1-monitoring';
 
-export const STAGE1_CONTRACT_APPROVAL_STATUS = 'PROVISIONAL' as const;
+export const STAGE1_CONTRACT_APPROVAL_STATUS = 'APPROVED' as const;
 
 /**
  * Public, read-only rule metadata for API clients. It prevents the UI from
- * becoming an independent source of truth while final customer approval is
- * still outstanding.
+ * becoming an independent source of truth. Batch 7H records formal project
+ * approval of the current Stage 1 fields, status, due-date, and retention
+ * rules without changing their calculation behaviour.
  */
 export function buildStage1Contract() {
   const fields = [
@@ -82,7 +83,7 @@ export function buildStage1Contract() {
     ruleVersion: STAGE1_RULE_VERSION,
     approvalStatus: STAGE1_CONTRACT_APPROVAL_STATUS,
     approvalNote:
-      'Implemented development baseline; final fields and conditional rules still require project/customer approval.',
+      'Batch 7H approved the current Stage 1 fields, status, due-date, and retention rules.',
     businessTimeZone: STAGE1_BUSINESS_TIME_ZONE,
     dueDateRule: {
       sourceFieldKey: 'registration_date',

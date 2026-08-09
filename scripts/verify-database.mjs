@@ -242,7 +242,7 @@ export async function verifySavedFilterIntegrity(client) {
 }
 
 export async function verifyClinicalOneSyncIntegrity(client) {
-  const [invalidErrorRows, reprocessCursorMutations] = await Promise.all([
+  const [invalidErrorRows, reprocessCursorMutations, invalidScheduleRows] = await Promise.all([
     client.$queryRawUnsafe(`
       SELECT COUNT(*)::int AS "count"
       FROM "ClinicalOneSyncErrorRecord"
@@ -260,6 +260,11 @@ export async function verifyClinicalOneSyncIntegrity(client) {
         AND "status" = 'SUCCESS'
         AND "cursorBefore" IS DISTINCT FROM "cursorAfter"
     `),
+    client.$queryRawUnsafe(`
+      SELECT COUNT(*)::int AS "count"
+      FROM "ClinicalOneSyncConfiguration"
+      WHERE "intervalMinutes" NOT IN (10, 30, 60)
+    `),
   ]);
   const count = (rows) => Number(rows?.[0]?.count ?? 0);
   assert(
@@ -270,9 +275,14 @@ export async function verifyClinicalOneSyncIntegrity(client) {
     count(reprocessCursorMutations) === 0,
     'Successful Clinical One REPROCESS runs changed the incremental cursor',
   );
+  assert(
+    count(invalidScheduleRows) === 0,
+    'Clinical One sync configuration contains an unapproved schedule interval',
+  );
   return {
     invalidErrorRowCount: count(invalidErrorRows),
     reprocessCursorMutationCount: count(reprocessCursorMutations),
+    invalidScheduleRowCount: count(invalidScheduleRows),
   };
 }
 

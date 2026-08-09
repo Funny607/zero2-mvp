@@ -22,6 +22,8 @@ import {
 } from './clinical-one.validation';
 
 const ORACLE_ID_PATTERN = /^[A-F0-9]{32}$/;
+const ORACLE_ID_CASE_INSENSITIVE_PATTERN = /^[A-Fa-f0-9]{32}$/;
+const SUBJECT_NUMBER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/;
 const SAFE_ERROR_CODE_PATTERN = /^[A-Za-z0-9_.:-]{1,80}$/;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const EVENT_FILTERS = new Set<string>([
@@ -47,6 +49,23 @@ export interface ClinicalOneResponseSchemaObservation {
 interface CachedToken {
   accessToken: string;
   expiresAt: number;
+}
+
+function jsonRecord(value: unknown): Record<string, unknown> | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return undefined;
+  }
+  return value as Record<string, unknown>;
+}
+
+function safeOracleErrorCode(value: unknown): string | undefined {
+  const body = jsonRecord(value);
+  const errorData = jsonRecord(body?.errorData);
+  const candidate =
+    errorData?.errorCode ?? body?.errorCode ?? body?.code ?? body?.error;
+  return typeof candidate === 'string' && SAFE_ERROR_CODE_PATTERN.test(candidate)
+    ? candidate
+    : undefined;
 }
 
 function pad(value: number, length = 2): string {
@@ -140,11 +159,23 @@ export class ClinicalOneClient {
 
     const result = parseSubjectEvents(await this.authorizedJson('subject events', url));
     if (
-      (result.studyId && result.studyId !== this.config.studyId) ||
-      (result.mode && result.mode !== this.config.mode) ||
-      result.events.some((event) => event.subjects.some((subjectId) => !ORACLE_ID_PATTERN.test(subjectId)))
+      result.studyId &&
+      result.studyId.toUpperCase() !== this.config.studyId.toUpperCase()
     ) {
-      throw new ClinicalOneContractError('subject events');
+      throw new ClinicalOneContractError(
+        'subject events',
+        'STUDY_ID_MISMATCH',
+      );
+    }
+    if (result.mode && result.mode.toLowerCase() !== this.config.mode.toLowerCase()) {
+      throw new ClinicalOneContractError('subject events', 'MODE_MISMATCH');
+    }
+    if (
+      result.events.some((event) =>
+        event.subjects.some((subjectId) => !ORACLE_ID_PATTERN.test(subjectId)),
+      )
+    ) {
+      throw new ClinicalOneContractError('subject events', 'SUBJECT_ID_FORMAT');
     }
     return result;
   }
@@ -159,6 +190,54 @@ export class ClinicalOneClient {
       throw new ClinicalOneContractError('subject details');
     }
     return result;
+  }
+
+  async findSubjectIdByExactNumber(subjectNumber: string): Promise<string | null> {
+    if (
+      typeof subjectNumber !== 'string' ||
+      !SUBJECT_NUMBER_PATTERN.test(subjectNumber)
+    ) {
+      throw new ClinicalOneConfigError('Clinical One subject number is invalid');
+    }
+    const url = this.apiUrl(
+      `/ec-dc-svc/rest/v8.0/studies/${this.config.studyId}/${this.config.mode}/subjects/sitestudyversion`,
+    );
+    url.searchParams.append('exactSearchKeyword', subjectNumber);
+
+    const value = await this.authorizedJson('subject lookup', url);
+    const candidates = (Array.isArray(value) ? value : [value]).map((entry) => {
+      const source = jsonRecord(entry);
+      const returnedStudyId = source?.studyId;
+      if (
+        returnedStudyId !== undefined &&
+        (typeof returnedStudyId !== 'string' ||
+          returnedStudyId.toUpperCase() !== this.config.studyId.toUpperCase())
+      ) {
+        throw new ClinicalOneContractError(
+          'subject lookup',
+          'STUDY_ID_MISMATCH',
+        );
+      }
+      return parseSubjectIdentity(entry);
+    });
+    const exactMatches = candidates.filter(
+      (candidate) => candidate.subjectNumber === subjectNumber,
+    );
+    if (exactMatches.length === 0) return null;
+    if (exactMatches.length !== 1) {
+      throw new ClinicalOneContractError(
+        'subject lookup',
+        'SUBJECT_NUMBER_AMBIGUOUS',
+      );
+    }
+    const subjectId = exactMatches[0].id;
+    if (!ORACLE_ID_CASE_INSENSITIVE_PATTERN.test(subjectId)) {
+      throw new ClinicalOneContractError(
+        'subject lookup',
+        'SUBJECT_ID_FORMAT',
+      );
+    }
+    return subjectId.toUpperCase();
   }
 
   async getSubjectItems(subjectId: string, itemIds: string[]): Promise<ClinicalOneItem[]> {
@@ -272,7 +351,49 @@ export class ClinicalOneClient {
     if (!response.ok) {
       throw await this.requestError(endpoint, response);
     }
-    return this.readJson(response, endpoint);
+    const value = await this.readJson(response, endpoint);
+    return this.unwrapApiResponse(endpoint, response.status, value);
+  }
+
+  private unwrapApiResponse(
+    endpoint: string,
+    httpStatus: number,
+    value: unknown,
+  ): unknown {
+    const envelope = jsonRecord(value);
+    if (
+      !envelope ||
+      !('status' in envelope) ||
+      !('result' in envelope) ||
+      !('errorData' in envelope)
+    ) {
+      // Oracle documents direct 200 payloads for these endpoints. The ZERO2
+      // test tenant can additionally wrap the same payload in RestResponse.
+      return value;
+    }
+
+    const envelopeStatus =
+      typeof envelope.status === 'string'
+        ? envelope.status.toLowerCase()
+        : undefined;
+    if (envelopeStatus === 'failed') {
+      throw new ClinicalOneRequestError(
+        endpoint,
+        httpStatus,
+        safeOracleErrorCode(envelope),
+        false,
+      );
+    }
+    if (envelopeStatus !== 'success') {
+      throw new ClinicalOneContractError(endpoint, 'ENVELOPE_STATUS_INVALID');
+    }
+    if (envelope.errorData !== null) {
+      throw new ClinicalOneContractError(
+        endpoint,
+        'ENVELOPE_ERROR_DATA_INCONSISTENT',
+      );
+    }
+    return envelope.result;
   }
 
   private async getToken(): Promise<CachedToken> {
@@ -437,15 +558,7 @@ export class ClinicalOneClient {
   ): Promise<ClinicalOneRequestError> {
     let code: string | undefined;
     try {
-      const body = (await response.json()) as Record<string, unknown>;
-      const errorData =
-        body?.errorData && typeof body.errorData === 'object'
-          ? (body.errorData as Record<string, unknown>)
-          : undefined;
-      const candidate = errorData?.errorCode ?? body?.errorCode ?? body?.code ?? body?.error;
-      if (typeof candidate === 'string' && SAFE_ERROR_CODE_PATTERN.test(candidate)) {
-        code = candidate;
-      }
+      code = safeOracleErrorCode(await response.json());
     } catch {
       // Error bodies are deliberately ignored except for a short, safe Oracle code.
     }

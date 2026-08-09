@@ -17,6 +17,7 @@ import {
   JobStatus,
 } from '@prisma/client';
 import { ISO_TIMESTAMP_WITH_TIMEZONE_PATTERN } from '../utils/value.util';
+import { CLINICAL_ONE_SCHEDULE_INTERVAL_MINUTES } from '../config/clinical-one-schedule.constants';
 
 export class TriggerClinicalOneSyncDto {
   @IsOptional()
@@ -50,8 +51,7 @@ export class UpdateClinicalOneScheduleDto {
 
   @Type(() => Number)
   @IsInt()
-  @Min(1)
-  @Max(1_440)
+  @IsIn([...CLINICAL_ONE_SCHEDULE_INTERVAL_MINUTES])
   intervalMinutes!: number;
 
   @Type(() => Number)

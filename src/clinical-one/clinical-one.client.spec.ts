@@ -52,7 +52,38 @@ function eventsResponse() {
   };
 }
 
+function successfulEnvelope(result: unknown) {
+  return {
+    status: 'success',
+    result,
+    errorData: null,
+  };
+}
+
 describe('ClinicalOneClient', () => {
+  it('unwraps the successful RestResponse shape observed in the ZERO2 test tenant', async () => {
+    const wrappedEvents = {
+      ...eventsResponse(),
+      studyId: STUDY_ID.toLowerCase(),
+      mode: 'TEST',
+      events: [],
+    };
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(tokenResponse())
+      .mockResolvedValueOnce(
+        jsonResponse({
+          ...successfulEnvelope(wrappedEvents),
+          status: 'SUCCESS',
+        }),
+      );
+    const client = new ClinicalOneClient(config(), { fetch: fetchMock });
+
+    await expect(
+      client.getSubjectEvents({ events: ['DataElement_Change'] }),
+    ).resolves.toEqual(wrappedEvents);
+  });
+
   it('uses client credentials and encodes repeated event filters with UTC dates', async () => {
     const fetchMock = jest
       .fn()
@@ -93,6 +124,67 @@ describe('ClinicalOneClient', () => {
     expect(parsedUrl.searchParams.get('startDate')).toBe('22-May-2026 01:02:03.004');
     expect(parsedUrl.searchParams.get('endDate')).toBe('22-May-2026 11:12:13.014');
     expect(eventsInit.headers.Authorization).toBe('Bearer test-access-token');
+  });
+
+  it('resolves one exact V8 subject number without retaining sensitive fields', async () => {
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(tokenResponse())
+      .mockResolvedValueOnce(
+        jsonResponse(
+          successfulEnvelope({
+            id: SUBJECT_ID.toLowerCase(),
+            subjectNumber: 'Z08-0001',
+            studyId: STUDY_ID.toLowerCase(),
+            studyVersion: '1.0.0.37',
+            state: 'Enrolled',
+            dob: 'PRIVATE-DOB',
+            comment: 'PRIVATE-COMMENT',
+          }),
+        ),
+      );
+    const client = new ClinicalOneClient(config(), { fetch: fetchMock });
+
+    await expect(
+      client.findSubjectIdByExactNumber('Z08-0001'),
+    ).resolves.toBe(SUBJECT_ID);
+    const url = new URL(String(fetchMock.mock.calls[1][0]));
+    expect(url.pathname).toBe(
+      `/ec-dc-svc/rest/v8.0/studies/${STUDY_ID}/test/subjects/sitestudyversion`,
+    );
+    expect(url.searchParams.getAll('exactSearchKeyword')).toEqual(['Z08-0001']);
+    expect([...url.searchParams.keys()]).toEqual(['exactSearchKeyword']);
+  });
+
+  it('returns no V8 subject ID when no exact subject number matches', async () => {
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(tokenResponse())
+      .mockResolvedValueOnce(jsonResponse([]));
+    const client = new ClinicalOneClient(config(), { fetch: fetchMock });
+
+    await expect(
+      client.findSubjectIdByExactNumber('Z08-0001'),
+    ).resolves.toBeNull();
+  });
+
+  it('rejects ambiguous exact V8 subject-number results', async () => {
+    const candidate = {
+      id: SUBJECT_ID,
+      subjectNumber: 'Z08-0001',
+      studyId: STUDY_ID,
+      studyVersion: '1.0.0.37',
+      state: 'Enrolled',
+    };
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(tokenResponse())
+      .mockResolvedValueOnce(jsonResponse([candidate, candidate]));
+    const client = new ClinicalOneClient(config(), { fetch: fetchMock });
+
+    await expect(
+      client.findSubjectIdByExactNumber('Z08-0001'),
+    ).rejects.toMatchObject({ contractCode: 'SUBJECT_NUMBER_AMBIGUOUS' });
   });
 
   it('uses the configurable ZERO2 new-subject event without fallback', async () => {
@@ -261,24 +353,98 @@ describe('ClinicalOneClient', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it('returns a whitelist of subject identity fields and omits PHI fields', async () => {
+  it('treats a failed HTTP 200 RestResponse as a request failure without leaking details', async () => {
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(tokenResponse('private-token'))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          status: 'FAILED',
+          result: null,
+          errorData: {
+            errorCode: 'EVENT_QUERY_FAILED',
+            errorMessage: `private subject ${SUBJECT_ID} private-token`,
+          },
+        }),
+      );
+    const client = new ClinicalOneClient(config(), { fetch: fetchMock });
+
+    let error: unknown;
+    try {
+      await client.getSubjectEvents({ events: ['DataElement_Change'] });
+    } catch (caught) {
+      error = caught;
+    }
+
+    expect(error).toBeInstanceOf(ClinicalOneRequestError);
+    expect(error).toMatchObject({
+      endpoint: 'subject events',
+      status: 200,
+      oracleCode: 'EVENT_QUERY_FAILED',
+      retryable: false,
+    });
+    expect(String(error)).not.toContain(SUBJECT_ID);
+    expect(String(error)).not.toContain('private-token');
+  });
+
+  it('rejects an inconsistent successful RestResponse envelope', async () => {
     const fetchMock = jest
       .fn()
       .mockResolvedValueOnce(tokenResponse())
       .mockResolvedValueOnce(
         jsonResponse({
-          id: SUBJECT_ID,
-          subjectNumber: 'Z08-0001',
-          screeningNumber: 'SCR-1',
-          siteId: '33333333333333333333333333333333',
-          studyVersion: '1.0.0.37',
-          state: 'Enrolled',
-          stateDate: '2026-05-22T00:00:00Z',
-          operationType: 'CREATED',
-          dob: '2010-01-01',
-          gender: 'private',
-          comment: 'private comment',
+          status: 'success',
+          result: eventsResponse(),
+          errorData: { errorCode: 'INCONSISTENT' },
         }),
+      );
+    const client = new ClinicalOneClient(config(), { fetch: fetchMock });
+
+    await expect(
+      client.getSubjectEvents({ events: ['DataElement_Change'] }),
+    ).rejects.toMatchObject({
+      contractCode: 'ENVELOPE_ERROR_DATA_INCONSISTENT',
+    });
+  });
+
+  it('reports a safe code for an unknown RestResponse status', async () => {
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(tokenResponse())
+      .mockResolvedValueOnce(
+        jsonResponse({
+          status: 'completed',
+          result: eventsResponse(),
+          errorData: null,
+        }),
+      );
+    const client = new ClinicalOneClient(config(), { fetch: fetchMock });
+
+    await expect(
+      client.getSubjectEvents({ events: ['DataElement_Change'] }),
+    ).rejects.toMatchObject({ contractCode: 'ENVELOPE_STATUS_INVALID' });
+  });
+
+  it('returns a whitelist of subject identity fields and omits PHI fields', async () => {
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(tokenResponse())
+      .mockResolvedValueOnce(
+        jsonResponse(
+          successfulEnvelope({
+            id: SUBJECT_ID,
+            subjectNumber: 'Z08-0001',
+            screeningNumber: 'SCR-1',
+            siteId: '33333333333333333333333333333333',
+            studyVersion: '1.0.0.37',
+            state: 'Enrolled',
+            stateDate: '2026-05-22T00:00:00Z',
+            operationType: 'CREATED',
+            dob: '2010-01-01',
+            gender: 'private',
+            comment: 'private comment',
+          }),
+        ),
       );
     const client = new ClinicalOneClient(config(), { fetch: fetchMock });
 
@@ -313,33 +479,37 @@ describe('ClinicalOneClient', () => {
       .fn()
       .mockResolvedValueOnce(tokenResponse())
       .mockResolvedValueOnce(
-        jsonResponse([
-          {
-            id: '44444444444444444444444444444444',
-            studyVersion: '1.0.0.37',
-            subjectId: SUBJECT_ID,
-            itemId: ITEM_1,
-            value: 'Yes',
-            operationType: 'MODIFIED',
-          },
-          {
-            id: '55555555555555555555555555555555',
-            studyVersion: '1.0.0.37',
-            subjectId: SUBJECT_ID,
-            itemId: ITEM_2,
-            value: 'No',
-          },
-        ]),
+        jsonResponse(
+          successfulEnvelope([
+            {
+              id: '44444444444444444444444444444444',
+              studyVersion: '1.0.0.37',
+              subjectId: SUBJECT_ID,
+              itemId: ITEM_1,
+              value: 'Yes',
+              operationType: 'MODIFIED',
+            },
+            {
+              id: '55555555555555555555555555555555',
+              studyVersion: '1.0.0.37',
+              subjectId: SUBJECT_ID,
+              itemId: ITEM_2,
+              value: 'No',
+            },
+          ]),
+        ),
       )
       .mockResolvedValueOnce(
-        jsonResponse([
-          {
-            studyVersion: '1.0.0.37',
-            subjectId: SUBJECT_ID,
-            itemId: ITEM_3,
-            value: null,
-          },
-        ]),
+        jsonResponse(
+          successfulEnvelope([
+            {
+              studyVersion: '1.0.0.37',
+              subjectId: SUBJECT_ID,
+              itemId: ITEM_3,
+              value: null,
+            },
+          ]),
+        ),
       );
     const client = new ClinicalOneClient(config({ itemIdsPerRequest: 2 }), {
       fetch: fetchMock,
@@ -361,30 +531,32 @@ describe('ClinicalOneClient', () => {
       .fn()
       .mockResolvedValueOnce(tokenResponse())
       .mockResolvedValueOnce(
-        jsonResponse({
-          dataElements: [
-            {
-              studyVersion: '1.0.0.37',
-              subjectId: SUBJECT_ID,
-              eventId: EVENT_ID,
-              itemId: ITEM_1,
-              itemR: '1',
-              itemF: 'Yes',
-              itemD: 'YES',
-              verifiedStatus: 'VERIFIED',
-              repeatFormNumber: 2,
-            },
-          ],
-          formsAssociations: [
-            {
-              subjectId: SUBJECT_ID,
-              srcEventId: EVENT_ID,
-              srcItemId: ITEM_1,
-              associatedFormId: '66666666666666666666666666666666',
-              associatedRepeatFormNumber: 2,
-            },
-          ],
-        }),
+        jsonResponse(
+          successfulEnvelope({
+            dataElements: [
+              {
+                studyVersion: '1.0.0.37',
+                subjectId: SUBJECT_ID,
+                eventId: EVENT_ID,
+                itemId: ITEM_1,
+                itemR: '1',
+                itemF: 'Yes',
+                itemD: 'YES',
+                verifiedStatus: 'VERIFIED',
+                repeatFormNumber: 2,
+              },
+            ],
+            formsAssociations: [
+              {
+                subjectId: SUBJECT_ID,
+                srcEventId: EVENT_ID,
+                srcItemId: ITEM_1,
+                associatedFormId: '66666666666666666666666666666666',
+                associatedRepeatFormNumber: 2,
+              },
+            ],
+          }),
+        ),
       );
     const client = new ClinicalOneClient(config(), { fetch: fetchMock });
 

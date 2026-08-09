@@ -60,7 +60,7 @@ describe('Clinical One sync DTO contracts', () => {
     for (const value of [
       {
         enabled: true,
-        intervalMinutes: 0,
+        intervalMinutes: 15,
         overlapSeconds: 60,
         initialLookbackMinutes: 60,
       },
@@ -85,5 +85,19 @@ describe('Clinical One sync DTO contracts', () => {
         }),
       ).rejects.toBeInstanceOf(BadRequestException);
     }
+  });
+
+  it.each([10, 30, 60])('accepts the approved %i-minute schedule interval', async (intervalMinutes) => {
+    await expect(
+      pipe.transform(
+        {
+          enabled: false,
+          intervalMinutes,
+          overlapSeconds: 60,
+          initialLookbackMinutes: 60,
+        },
+        { type: 'body', metatype: UpdateClinicalOneScheduleDto },
+      ),
+    ).resolves.toMatchObject({ intervalMinutes });
   });
 });

@@ -441,4 +441,40 @@ describe('ClinicalOneSyncJobHandler', () => {
       expect.objectContaining({ processed: 1, failed: 1 }),
     );
   });
+
+  it('marks a UAT acceptance gate failure as non-retryable', async () => {
+    process.env.NODE_ENV = 'test';
+    const persistence = {
+      startRun: jest.fn().mockResolvedValue({
+        runId: 'run-1',
+        cursorId: 'cursor-1',
+        cursorBefore: null,
+        alreadyCovered: false,
+      }),
+      recordError: jest.fn(),
+      failRun: jest.fn(),
+    };
+    const source = {
+      source: ClinicalOneSyncSource.FIXTURE,
+      discoverSubjectIds: jest
+        .fn()
+        .mockRejectedValue(
+          new ClinicalOneSyncError('UAT_ACCEPTANCE_NOT_CONFIGURED'),
+        ),
+      loadSubjectSnapshot: jest.fn(),
+    };
+    const handler = createHandler(persistence, source);
+
+    await expect(handler.handle(job, jest.fn())).rejects.toMatchObject({
+      code: 'UAT_ACCEPTANCE_NOT_CONFIGURED',
+      retryable: false,
+    });
+    expect(persistence.recordError).toHaveBeenCalledWith(
+      'job-c1-1',
+      1,
+      ClinicalOneSyncErrorPhase.DISCOVERY,
+      'UAT_ACCEPTANCE_NOT_CONFIGURED',
+      { retryable: false },
+    );
+  });
 });

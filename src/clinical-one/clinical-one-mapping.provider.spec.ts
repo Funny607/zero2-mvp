@@ -2,6 +2,9 @@ import { ClinicalOneConfigError } from './clinical-one.errors';
 import { ClinicalOneMappingProvider } from './clinical-one-mapping.provider';
 
 const MAPPING_VERSION = 'zero2-test-stage1-1.0.0.37-v1';
+const EVIDENCE_MAPPING_VERSION = 'zero2-test-stage1-1.0.0.37-v2';
+const MULTI_PROBE_MAPPING_VERSION = 'zero2-test-stage1-1.0.0.37-v3';
+const PUBLISHED_MAPPING_VERSION = 'zero2-test-stage1-1.0.0.37-v4';
 
 describe('ClinicalOneMappingProvider', () => {
   it('loads, fingerprints, freezes, and caches a registered mapping', async () => {
@@ -44,6 +47,41 @@ describe('ClinicalOneMappingProvider', () => {
           fieldCount: 30,
           fingerprint: expect.stringMatching(/^[a-f0-9]{64}$/),
         }),
+        expect.objectContaining({
+          mappingVersion: EVIDENCE_MAPPING_VERSION,
+          status: 'DRAFT',
+          sourceCount: 25,
+          fieldCount: 30,
+          activationBlockers: [
+            'C1_VERIFICATION_BEHAVIOUR_PROBE_REQUIRED',
+            'C1_REPEAT_ASSOCIATION_RULE_REVIEW_REQUIRED',
+            'C1_ZERO_COUNT_SOURCE_COVERAGE_REVIEW_REQUIRED',
+            'C1_BUSINESS_MAPPING_APPROVAL_REQUIRED',
+          ],
+        }),
+        expect.objectContaining({
+          mappingVersion: MULTI_PROBE_MAPPING_VERSION,
+          status: 'DRAFT',
+          sourceCount: 25,
+          fieldCount: 30,
+          activationBlockers: [
+            'C1_REPEAT_ASSOCIATION_RULE_REVIEW_REQUIRED',
+            'C1_BUSINESS_MAPPING_APPROVAL_REQUIRED',
+          ],
+        }),
+        expect.objectContaining({
+          mappingVersion: PUBLISHED_MAPPING_VERSION,
+          status: 'PUBLISHED',
+          sourceCount: 25,
+          fieldCount: 30,
+          activationBlockers: [],
+          repeatAssociationRule: {
+            associationSourceKey: 'link_appropriate_event',
+            sequenceSource: 'SOURCE_REPEAT_SEQUENCE_NUMBER',
+            missingSourceSequence: 'REJECT_SUBJECT_SNAPSHOT',
+            allowAssociatedSequenceFallback: false,
+          },
+        }),
       ]),
     );
     await expect(provider.describe(MAPPING_VERSION)).resolves.toMatchObject({
@@ -51,6 +89,25 @@ describe('ClinicalOneMappingProvider', () => {
       activationBlockers: expect.arrayContaining([
         'C1_STUDY_VERSION_PROBE_REQUIRED',
       ]),
+    });
+    await expect(provider.describe(EVIDENCE_MAPPING_VERSION)).resolves.toMatchObject({
+      mappingVersion: EVIDENCE_MAPPING_VERSION,
+      status: 'DRAFT',
+      fingerprint:
+        '028adaca136c56cf8436bcaa4e320161cb011101fa22573536f8caa70a02393f',
+    });
+    await expect(provider.describe(MULTI_PROBE_MAPPING_VERSION)).resolves.toMatchObject({
+      mappingVersion: MULTI_PROBE_MAPPING_VERSION,
+      status: 'DRAFT',
+      fingerprint:
+        '7780ff31e2ab1c0b79cca0b0770a1ebc8e1cb4e58f2d925010fcc00cd4775e5e',
+    });
+    await expect(provider.describe(PUBLISHED_MAPPING_VERSION)).resolves.toMatchObject({
+      mappingVersion: PUBLISHED_MAPPING_VERSION,
+      status: 'PUBLISHED',
+      activationBlockers: [],
+      fingerprint:
+        '55817cf2b4e15f4dd60b619bafddad34e6b61f60f26d82d784c02cc83f489bc5',
     });
   });
 });

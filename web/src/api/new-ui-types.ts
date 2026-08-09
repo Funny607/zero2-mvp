@@ -247,6 +247,20 @@ export type ApiC1Status = Record<string, unknown> & {
     activationBlockers?: string[];
     reasons?: string[];
     codes?: string[];
+    uatAcceptance?: {
+      accepted?: boolean;
+      controlledUat?: boolean;
+      acceptanceId?: string | null;
+      fingerprint?: string | null;
+      reason?: string | null;
+      authorizations?: {
+        manualIncrementalTestSync?: boolean;
+        manualFullTestSync?: boolean;
+        manualReprocessTestSync?: boolean;
+        automaticTestSync?: boolean;
+        productionSync?: boolean;
+      };
+    };
   };
   schedule?: { enabled?: boolean; intervalMinutes?: number; overlapSeconds?: number; initialLookbackMinutes?: number; nextRunAt?: string | null };
   cursor?: { value?: string | null; updatedAt?: string | null; lastSuccessfulWindowEnd?: string | null; lastSuccessfulRunId?: string | null; leaseActive?: boolean; leaseExpiresAt?: string | null } | null;

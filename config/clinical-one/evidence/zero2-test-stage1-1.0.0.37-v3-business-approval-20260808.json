@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "decisionId": "zero2-test-stage1-1.0.0.37-v3-business-approval-20260808",
+  "recordType": "PROJECT_BUSINESS_APPROVAL",
+  "recordedAt": "2026-08-08T09:43:46.000Z",
+  "sourceMappingVersion": "zero2-test-stage1-1.0.0.37-v3",
+  "sourceMappingFingerprint": "7780ff31e2ab1c0b79cca0b0770a1ebc8e1cb4e58f2d925010fcc00cd4775e5e",
+  "technicalEvidence": {
+    "evidenceId": "zero2-test-stage1-1.0.0.37-v2-multi-probe-20260808",
+    "reportSetFingerprint": "239ad4ab722b8a2f99def5069d1f3245a9a3bc648374c2241ff6ef04dcc38fa2",
+    "uniqueReportCount": 11
+  },
+  "approvals": {
+    "repeatAssociationRule": {
+      "approved": true,
+      "associationSourceKey": "link_appropriate_event",
+      "sequenceSource": "SOURCE_REPEAT_SEQUENCE_NUMBER",
+      "missingSourceSequence": "REJECT_SUBJECT_SNAPSHOT",
+      "allowAssociatedSequenceFallback": false
+    },
+    "stage1BusinessRules": {
+      "approved": true,
+      "approvedConfiguration": "V3_SOURCE_AND_FIELD_DEFINITIONS",
+      "fieldCount": 30,
+      "statusRulesApproved": true,
+      "dueDateRulesApproved": true,
+      "retentionRulesApproved": true
+    }
+  },
+  "resolvedBlockers": [
+    "C1_REPEAT_ASSOCIATION_RULE_REVIEW_REQUIRED",
+    "C1_BUSINESS_MAPPING_APPROVAL_REQUIRED"
+  ],
+  "decision": {
+    "successorMappingVersion": "zero2-test-stage1-1.0.0.37-v4",
+    "successorMappingFingerprint": "55817cf2b4e15f4dd60b619bafddad34e6b61f60f26d82d784c02cc83f489bc5",
+    "successorStatus": "PUBLISHED",
+    "successorActivationBlockers": [],
+    "immutableSourceDefinitionsUnchanged": true,
+    "immutableFieldDefinitionsUnchanged": true
+  }
+}

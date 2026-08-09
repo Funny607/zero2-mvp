@@ -25,6 +25,11 @@ import { RequestUser } from '../common/types/request-user.type';
 import { parseTimestampValue } from '../common/utils/value.util';
 import { ClinicalOneConfigError } from '../clinical-one/clinical-one.errors';
 import { ClinicalOneMappingProvider } from '../clinical-one/clinical-one-mapping.provider';
+import {
+  ClinicalOneUatAcceptanceProvider,
+  ClinicalOneUatAcceptanceState,
+} from '../clinical-one/clinical-one-uat-acceptance.provider';
+import { CLINICAL_ONE_STAGE1_UAT_MAPPING } from '../clinical-one/clinical-one-uat-report';
 import { loadClinicalOneConfig } from '../clinical-one/clinical-one.config';
 import { ClinicalOneMode } from '../clinical-one/clinical-one.types';
 import { JobQueueService } from '../jobs/jobs.service';
@@ -42,6 +47,7 @@ export interface ClinicalOneSyncReadiness {
   clientConfigurationReady: boolean;
   mappingStatus: string | null;
   activationBlockers: string[];
+  uatAcceptance: ClinicalOneUatAcceptanceState;
   reasons: string[];
 }
 
@@ -51,6 +57,7 @@ export class SyncService {
     private readonly prisma: PrismaService,
     private readonly jobs: JobQueueService,
     private readonly mappingProvider: ClinicalOneMappingProvider,
+    private readonly uatAcceptanceProvider: ClinicalOneUatAcceptanceProvider,
   ) {}
 
   async status(now = new Date()) {
@@ -284,6 +291,12 @@ export class SyncService {
     const configuration = await this.ensureConfiguration(now);
     const readiness = await this.readiness(configuration);
     this.assertRunnable(readiness);
+    this.assertExecutionAccepted(
+      configuration,
+      body.execution ?? ClinicalOneSyncExecution.INCREMENTAL,
+      'MANUAL',
+      readiness,
+    );
     const job = await this.enqueue(
       configuration,
       body,
@@ -302,6 +315,15 @@ export class SyncService {
 
   async retry(user: RequestUser, id: string) {
     const run = await this.findRun(id);
+    const configuration = await this.ensureConfiguration();
+    const readiness = await this.readiness(configuration);
+    this.assertRunnable(readiness);
+    this.assertExecutionAccepted(
+      configuration,
+      run.execution,
+      run.trigger,
+      readiness,
+    );
     const job = await this.jobs.retry(run.jobId, user);
     return {
       job,
@@ -319,7 +341,14 @@ export class SyncService {
       );
     }
     const configuration = await this.ensureConfiguration(now);
-    this.assertRunnable(await this.readiness(configuration));
+    const readiness = await this.readiness(configuration);
+    this.assertRunnable(readiness);
+    this.assertExecutionAccepted(
+      configuration,
+      ClinicalOneSyncExecution.REPROCESS,
+      'MANUAL',
+      readiness,
+    );
     const job = await this.enqueue(
       configuration,
       {
@@ -348,7 +377,14 @@ export class SyncService {
   ) {
     const configuration = await this.ensureConfiguration(now);
     if (body.enabled) {
-      this.assertRunnable(await this.readiness(configuration));
+      const readiness = await this.readiness(configuration);
+      this.assertRunnable(readiness);
+      this.assertExecutionAccepted(
+        configuration,
+        ClinicalOneSyncExecution.INCREMENTAL,
+        'SCHEDULED',
+        readiness,
+      );
     }
     const updated = await this.prisma.$transaction(async (transaction) => {
       const result = await transaction.clinicalOneSyncConfiguration.update({
@@ -415,6 +451,17 @@ export class SyncService {
           configuration.id,
           null,
           readiness.reasons[0] ?? 'SYNC_NOT_READY',
+        );
+        return null;
+      }
+      if (
+        configuration.source === ClinicalOneSyncSource.API &&
+        !readiness.uatAcceptance.authorizations.automaticTestSync
+      ) {
+        await this.recordScheduleResult(
+          configuration.id,
+          null,
+          'AUTOMATIC_SCHEDULE_NOT_APPROVED',
         );
         return null;
       }
@@ -555,6 +602,20 @@ export class SyncService {
     let clientConfigurationReady = false;
     let mappingStatus: string | null = null;
     let activationBlockers: string[] = [];
+    let uatAcceptance: ClinicalOneUatAcceptanceState = {
+      accepted: false,
+      controlledUat: false,
+      acceptanceId: null,
+      fingerprint: null,
+      reason: null,
+      authorizations: {
+        manualIncrementalTestSync: false,
+        manualFullTestSync: false,
+        manualReprocessTestSync: false,
+        automaticTestSync: false,
+        productionSync: false,
+      },
+    };
 
     if (configuration.source === ClinicalOneSyncSource.FIXTURE) {
       if (process.env.NODE_ENV === 'production') {
@@ -570,10 +631,12 @@ export class SyncService {
         reasons.push('API_GATE_CONFIGURATION_INVALID');
       }
       if (!apiGateEnabled) reasons.push('API_SOURCE_NOT_ENABLED');
+      let mappingFingerprint: string | null = null;
       try {
-        const { mapping } = await this.mappingProvider.get(
+        const { mapping, fingerprint } = await this.mappingProvider.get(
           configuration.mappingVersion,
         );
+        mappingFingerprint = fingerprint;
         mappingStatus = mapping.status;
         activationBlockers = [...mapping.activationBlockers];
         if (mapping.status !== 'PUBLISHED') {
@@ -590,6 +653,21 @@ export class SyncService {
         }
       } catch {
         reasons.push('MAPPING_NOT_REGISTERED');
+      }
+
+      uatAcceptance = await this.uatAcceptanceProvider.state();
+      if (!uatAcceptance.accepted) {
+        reasons.push(
+          uatAcceptance.reason ?? 'UAT_ACCEPTANCE_NOT_CONFIGURED',
+        );
+      } else if (
+        configuration.studyId !== '6CB2D67E502542918EEE047B62361193' ||
+        configuration.mode !== 'test' ||
+        configuration.mappingVersion !==
+          CLINICAL_ONE_STAGE1_UAT_MAPPING.mappingVersion ||
+        mappingFingerprint !== CLINICAL_ONE_STAGE1_UAT_MAPPING.fingerprint
+      ) {
+        reasons.push('UAT_ACCEPTANCE_INVALID');
       }
 
       if (apiGateEnabled && reasons.length === 0) {
@@ -615,6 +693,7 @@ export class SyncService {
       clientConfigurationReady,
       mappingStatus,
       activationBlockers,
+      uatAcceptance,
       reasons: [...new Set(reasons)],
     };
   }
@@ -654,6 +733,36 @@ export class SyncService {
     if (!readiness.runnable) {
       throw new ServiceUnavailableException(
         `Clinical One sync is not ready (${readiness.reasons.join(', ')})`,
+      );
+    }
+  }
+
+  private assertExecutionAccepted(
+    configuration: ClinicalOneSyncConfiguration,
+    execution: ClinicalOneSyncExecution,
+    trigger: string,
+    readiness: ClinicalOneSyncReadiness,
+  ) {
+    if (configuration.source !== ClinicalOneSyncSource.API) return;
+    if (trigger === 'SCHEDULED') {
+      if (!readiness.uatAcceptance.authorizations.automaticTestSync) {
+        throw new ServiceUnavailableException(
+          'Clinical One automatic schedule is not approved (AUTOMATIC_SCHEDULE_NOT_APPROVED)',
+        );
+      }
+      return;
+    }
+    const authorizations = readiness.uatAcceptance.authorizations;
+    const accepted =
+      (execution === ClinicalOneSyncExecution.INCREMENTAL &&
+        authorizations.manualIncrementalTestSync) ||
+      (execution === ClinicalOneSyncExecution.FULL &&
+        authorizations.manualFullTestSync) ||
+      (execution === ClinicalOneSyncExecution.REPROCESS &&
+        authorizations.manualReprocessTestSync);
+    if (!accepted) {
+      throw new ServiceUnavailableException(
+        'Clinical One execution is not accepted (SYNC_EXECUTION_NOT_ACCEPTED)',
       );
     }
   }

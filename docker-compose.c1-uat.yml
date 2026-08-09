@@ -1,0 +1,36 @@
+services:
+  api:
+    environment:
+      C1_UAT_ACTIVE: "true"
+      C1_API_SYNC_ENABLED: "true"
+      C1_SYNC_SOURCE: API
+      C1_SYNC_MODE: test
+      C1_SYNC_MAPPING_VERSION: zero2-test-stage1-1.0.0.37-v4
+      C1_SYNC_SCHEDULE_ENABLED: "false"
+      C1_SYNC_MAX_WINDOW_MINUTES: "60"
+      C1_SYNC_UAT_ACCEPTANCE_ID: ""
+      C1_SYNC_UAT_ACCEPTANCE_FINGERPRINT: ""
+      CLINICAL_ONE_MODE: test
+      CLINICAL_ONE_CLIENT_ID: "${CLINICAL_ONE_CLIENT_ID:?Batch 7I UAT client ID is required}"
+      CLINICAL_ONE_CLIENT_SECRET: "${CLINICAL_ONE_CLIENT_SECRET:?Batch 7I UAT client secret is required}"
+      STATUS_RECALC_ENABLED: "false"
+      JOB_MAX_ATTEMPTS: "1"
+      MAX_C1_RETRIES: "1"
+
+  worker:
+    environment:
+      C1_UAT_ACTIVE: "true"
+      C1_API_SYNC_ENABLED: "true"
+      C1_SYNC_SOURCE: API
+      C1_SYNC_MODE: test
+      C1_SYNC_MAPPING_VERSION: zero2-test-stage1-1.0.0.37-v4
+      C1_SYNC_SCHEDULE_ENABLED: "false"
+      C1_SYNC_MAX_WINDOW_MINUTES: "60"
+      C1_SYNC_UAT_ACCEPTANCE_ID: ""
+      C1_SYNC_UAT_ACCEPTANCE_FINGERPRINT: ""
+      CLINICAL_ONE_MODE: test
+      CLINICAL_ONE_CLIENT_ID: "${CLINICAL_ONE_CLIENT_ID:?Batch 7I UAT client ID is required}"
+      CLINICAL_ONE_CLIENT_SECRET: "${CLINICAL_ONE_CLIENT_SECRET:?Batch 7I UAT client secret is required}"
+      STATUS_RECALC_ENABLED: "false"
+      JOB_MAX_ATTEMPTS: "1"
+      MAX_C1_RETRIES: "1"

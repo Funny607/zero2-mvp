@@ -1,5 +1,10 @@
 # Sprint 1 Backend Implementation, Fixes, and Improvement Roadmap
 
+> Historical baseline only. Later approved Stage 1 decisions supersede the
+> due-date override and hide/restore write workflows described below. The
+> current supported subject write is NSC Assignment only; see `README.md`,
+> `CLIENT_FEEDBACK_CHANGES.md`, and `CODE_AUDIT_HANDOFF.md`.
+
 Release baseline: `1.6.3-sprint1-backend-only`
 Documentation revision: 17 July 2026
 

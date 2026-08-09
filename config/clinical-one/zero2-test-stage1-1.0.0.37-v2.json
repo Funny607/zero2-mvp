@@ -1,0 +1,785 @@
+{
+  "schemaVersion": 1,
+  "mappingVersion": "zero2-test-stage1-1.0.0.37-v2",
+  "status": "DRAFT",
+  "studyId": "6CB2D67E502542918EEE047B62361193",
+  "mode": "test",
+  "stage": "STAGE1",
+  "studyVersions": ["1.0.0.37"],
+  "activationBlockers": [
+    "C1_VERIFICATION_BEHAVIOUR_PROBE_REQUIRED",
+    "C1_REPEAT_ASSOCIATION_RULE_REVIEW_REQUIRED",
+    "C1_ZERO_COUNT_SOURCE_COVERAGE_REVIEW_REQUIRED",
+    "C1_BUSINESS_MAPPING_APPROVAL_REQUIRED"
+  ],
+  "sources": [
+    {
+      "sourceKey": "registration_last_name",
+      "visitId": "168E5114173E46569A174B6FD4758492",
+      "visitTitle": "Registration",
+      "formId": "D5B5EF7BD9AF447A86120A25A407F028",
+      "formTitle": "Patient Demographics",
+      "itemId": "D6FE69549D51444688E6DB1BDFFABF33",
+      "itemRefName": "LNAME",
+      "questionLabel": "Last name",
+      "questionType": "text",
+      "fetchStrategy": "SUBJECT_ITEMS"
+    },
+    {
+      "sourceKey": "registration_monitoring",
+      "visitId": "168E5114173E46569A174B6FD4758492",
+      "visitTitle": "Registration",
+      "formId": "D5B5EF7BD9AF447A86120A25A407F028",
+      "formTitle": "Patient Demographics",
+      "itemId": "28EC42D6E7AB44F297FF5C66838B3ED5",
+      "itemRefName": "MONSTAT",
+      "questionLabel": "Remote monitoring complete?",
+      "questionType": "choice",
+      "fetchStrategy": "SUBJECT_ITEMS"
+    },
+    {
+      "sourceKey": "consent_type",
+      "visitId": "82E3871F859C474883B145E996DB60A3",
+      "visitTitle": "Consent",
+      "formId": "3141A004F8B24A9EB6AB413A60DC4F7F",
+      "formTitle": "Consent",
+      "itemId": "ED1E47607ADE408C9E1162124DE12402",
+      "itemRefName": "CONFRM",
+      "questionLabel": "Consent form",
+      "questionType": "choice",
+      "fetchStrategy": "SUBJECT_ITEMS"
+    },
+    {
+      "sourceKey": "consent_monitoring",
+      "visitId": "82E3871F859C474883B145E996DB60A3",
+      "visitTitle": "Consent",
+      "formId": "3141A004F8B24A9EB6AB413A60DC4F7F",
+      "formTitle": "Consent",
+      "itemId": "581190FC7B494ADEB58E5E49B3D9CAFF",
+      "itemRefName": "RMONST",
+      "questionLabel": "Remote monitoring complete?",
+      "questionType": "choice",
+      "fetchStrategy": "SUBJECT_ITEMS"
+    },
+    {
+      "sourceKey": "consent_delegated",
+      "visitId": "82E3871F859C474883B145E996DB60A3",
+      "visitTitle": "Consent",
+      "formId": "3141A004F8B24A9EB6AB413A60DC4F7F",
+      "formTitle": "Consent",
+      "itemId": "E8ADA11066C74F51B325C09E1EA70B23",
+      "itemRefName": "CONDISDEL",
+      "questionLabel": "Is the person who conducted the consent discussion delegated?",
+      "questionType": "choice",
+      "fetchStrategy": "SUBJECT_ITEMS"
+    },
+    {
+      "sourceKey": "oncologist",
+      "visitId": "C0713703578B41479EDE81522B71760B",
+      "visitTitle": "General Patient Information Log",
+      "formId": "CF920700824844EF87BE4FCA475B12DB",
+      "formTitle": "Current hospital/clinician details",
+      "itemId": "65CFAED33081485FBA6A0B37C2BEB683",
+      "itemRefName": "CURONC",
+      "questionLabel": "Current treating oncologist",
+      "questionType": "choice",
+      "fetchStrategy": "SUBJECT_ITEMS"
+    },
+    {
+      "sourceKey": "oncologist_email",
+      "visitId": "C0713703578B41479EDE81522B71760B",
+      "visitTitle": "General Patient Information Log",
+      "formId": "CF920700824844EF87BE4FCA475B12DB",
+      "formTitle": "Current hospital/clinician details",
+      "itemId": "431B71826FF74DCAB278052F538543B9",
+      "itemRefName": "CURONCEM",
+      "questionLabel": "Current treating oncologist email address",
+      "questionType": "choice",
+      "fetchStrategy": "SUBJECT_ITEMS"
+    },
+    {
+      "sourceKey": "patient_state",
+      "visitId": "C0713703578B41479EDE81522B71760B",
+      "visitTitle": "General Patient Information Log",
+      "formId": "F4F823C269EC4A3E87460F0B4F977D76",
+      "formTitle": "Patient Contact Details",
+      "itemId": "E09BA3E370984C1A99BCF811B3A655ED",
+      "itemRefName": "ADREGSTATE",
+      "questionLabel": "Patient's address at registration: State or country",
+      "questionType": "choice",
+      "fetchStrategy": "SUBJECT_ITEMS"
+    },
+    {
+      "sourceKey": "patient_postcode",
+      "visitId": "C0713703578B41479EDE81522B71760B",
+      "visitTitle": "General Patient Information Log",
+      "formId": "F4F823C269EC4A3E87460F0B4F977D76",
+      "formTitle": "Patient Contact Details",
+      "itemId": "32843BA3D39F4A2FA4745748944578FF",
+      "itemRefName": "ADDPC",
+      "questionLabel": "Patient's address at registration: Postcode",
+      "questionType": "text",
+      "fetchStrategy": "SUBJECT_ITEMS"
+    },
+    {
+      "sourceKey": "patient_events_monitoring",
+      "visitId": "84F4433C88094C9B8F6DF456E21DC265",
+      "visitTitle": "Patient Events",
+      "formId": "D1ED97CABD274A97BB61FF3EB960D2D0",
+      "formTitle": "NCC Remote Monitoring Status Patient Events",
+      "itemId": "6FA4711C96F34FBAAEC354938C10790D",
+      "itemRefName": "NREMMON",
+      "questionLabel": "Patient events at registration remote monitoring complete?",
+      "questionType": "choice",
+      "fetchStrategy": "SUBJECT_ITEMS_AND_VISIT_ASSOCIATIONS"
+    },
+    {
+      "sourceKey": "tumour_associated",
+      "visitId": "84F4433C88094C9B8F6DF456E21DC265",
+      "visitTitle": "Patient Events",
+      "formId": "A860D8BAB30C40A8A978BCC45CEF85C1",
+      "formTitle": "Patient Events",
+      "itemId": "198602032AFD4FC3BB0604B3F4CB672C",
+      "itemRefName": "TUSAMP",
+      "questionLabel": "Is there a tumour sample associated with this event?",
+      "questionType": "choice",
+      "fetchStrategy": "SUBJECT_ITEMS_AND_VISIT_ASSOCIATIONS"
+    },
+    {
+      "sourceKey": "registration_cohort",
+      "visitId": "84F4433C88094C9B8F6DF456E21DC265",
+      "visitTitle": "Patient Events",
+      "formId": "A860D8BAB30C40A8A978BCC45CEF85C1",
+      "formTitle": "Patient Events",
+      "itemId": "5420FBF4FB3D41D5B1E0C3B64B5C7776",
+      "itemRefName": "ZEROCOHO",
+      "questionLabel": "Select ZERO2 cohort at time of registration",
+      "questionType": "choice",
+      "fetchStrategy": "SUBJECT_ITEMS_AND_VISIT_ASSOCIATIONS"
+    },
+    {
+      "sourceKey": "post_registration_completed",
+      "visitId": "84F4433C88094C9B8F6DF456E21DC265",
+      "visitTitle": "Patient Events",
+      "formId": "A860D8BAB30C40A8A978BCC45CEF85C1",
+      "formTitle": "Patient Events",
+      "itemId": "1EFDC9A8C3E34368AFBDA23D2A18540D",
+      "itemRefName": "POSTREG",
+      "questionLabel": "Has the post-registration 'Diagnosis and Cohort Assignment' CRF been completed?",
+      "questionType": "choice",
+      "fetchStrategy": "SUBJECT_ITEMS_AND_VISIT_ASSOCIATIONS"
+    },
+    {
+      "sourceKey": "cohort_still_appropriate",
+      "visitId": "84F4433C88094C9B8F6DF456E21DC265",
+      "visitTitle": "Patient Events",
+      "formId": "A860D8BAB30C40A8A978BCC45CEF85C1",
+      "formTitle": "Patient Events",
+      "itemId": "7544E5E3B2BB4469BB23EA294B7A6584",
+      "itemRefName": "COHAPP",
+      "questionLabel": "Is the above ZERO2 cohort assignment still appropriate?",
+      "questionType": "choice",
+      "fetchStrategy": "SUBJECT_ITEMS_AND_VISIT_ASSOCIATIONS"
+    },
+    {
+      "sourceKey": "updated_cohort",
+      "visitId": "84F4433C88094C9B8F6DF456E21DC265",
+      "visitTitle": "Patient Events",
+      "formId": "A860D8BAB30C40A8A978BCC45CEF85C1",
+      "formTitle": "Patient Events",
+      "itemId": "009BF311D043409C9455F7F670FBAD95",
+      "itemRefName": "UPZCOH",
+      "questionLabel": "Select updated ZERO2 cohort",
+      "questionType": "choice",
+      "fetchStrategy": "SUBJECT_ITEMS_AND_VISIT_ASSOCIATIONS"
+    },
+    {
+      "sourceKey": "central_review_cohort",
+      "visitId": "86438C5526774A2D85994F94E36DF5C2",
+      "visitTitle": "Confirmation of Diagnosis and Risk - Entered by Oncologist",
+      "formId": "F3135694465D4B498764AE0B554D9776",
+      "formTitle": "Confirmation of Diagnosis and Risk - entered by Oncologist",
+      "itemId": "D396CDEE2ED44D568A114421074C41BB",
+      "itemRefName": "ZEROCOHORT",
+      "questionLabel": "ZERO2 Cohort",
+      "questionType": "choice",
+      "fetchStrategy": "SUBJECT_ITEMS_AND_VISIT_ASSOCIATIONS"
+    },
+    {
+      "sourceKey": "specimen_purpose",
+      "visitId": "E9343070780945DFA415EF65E15E3489",
+      "visitTitle": "Sample Submission",
+      "formId": "275A1938A2BF4536AD3D6DA222D73A2C",
+      "formTitle": "Sample Submission",
+      "itemId": "603BE9ABCF9746478DECB89B5FD0ED58",
+      "itemRefName": "SPECPUR",
+      "questionLabel": "Specimen purpose",
+      "questionType": "choice",
+      "fetchStrategy": "SUBJECT_ITEMS_AND_VISIT_ASSOCIATIONS"
+    },
+    {
+      "sourceKey": "collection_date",
+      "visitId": "E9343070780945DFA415EF65E15E3489",
+      "visitTitle": "Sample Submission",
+      "formId": "275A1938A2BF4536AD3D6DA222D73A2C",
+      "formTitle": "Sample Submission",
+      "itemId": "E4C76C50035742ABB0604BA9A4B46198",
+      "itemRefName": "SAMPDAT",
+      "questionLabel": "Collection date",
+      "questionType": "datetime",
+      "fetchStrategy": "SUBJECT_ITEMS_AND_VISIT_ASSOCIATIONS"
+    },
+    {
+      "sourceKey": "link_appropriate_event",
+      "visitId": "E9343070780945DFA415EF65E15E3489",
+      "visitTitle": "Sample Submission",
+      "formId": "275A1938A2BF4536AD3D6DA222D73A2C",
+      "formTitle": "Sample Submission",
+      "itemId": "710F209BCDDF4290B389D973A14683E3",
+      "itemRefName": "LINK",
+      "questionLabel": "Link appropriate event",
+      "questionType": "choice",
+      "fetchStrategy": "SUBJECT_ITEMS_AND_VISIT_ASSOCIATIONS"
+    },
+    {
+      "sourceKey": "final_sample_date",
+      "visitId": "E9343070780945DFA415EF65E15E3489",
+      "visitTitle": "Sample Submission",
+      "formId": "645B10BF143E4FF09AC59EF2616F924E",
+      "formTitle": "NCC Enrolment Sample Tracking",
+      "itemId": "BF3E1F21E63943E586998C7C51A500CD",
+      "itemRefName": "FSEQDAT",
+      "questionLabel": "Date final sample received for sequencing at CCI",
+      "questionType": "datetime",
+      "fetchStrategy": "SUBJECT_ITEMS_AND_VISIT_ASSOCIATIONS"
+    },
+    {
+      "sourceKey": "sample_comments",
+      "visitId": "E9343070780945DFA415EF65E15E3489",
+      "visitTitle": "Sample Submission",
+      "formId": "645B10BF143E4FF09AC59EF2616F924E",
+      "formTitle": "NCC Enrolment Sample Tracking",
+      "itemId": "A011C5EF37F14B8CB70F1C3B767C9C27",
+      "itemRefName": "NESCOM",
+      "questionLabel": "Sample Comments",
+      "questionType": "text",
+      "fetchStrategy": "SUBJECT_ITEMS_AND_VISIT_ASSOCIATIONS"
+    },
+    {
+      "sourceKey": "essential_documents",
+      "visitId": "E9343070780945DFA415EF65E15E3489",
+      "visitTitle": "Sample Submission",
+      "formId": "645B10BF143E4FF09AC59EF2616F924E",
+      "formTitle": "NCC Enrolment Sample Tracking",
+      "itemId": "E1C40AA41AE942FC8EC79433A5965B14",
+      "itemRefName": "ESSDOC",
+      "questionLabel": "Essential documents received",
+      "questionType": "choice",
+      "fetchStrategy": "SUBJECT_ITEMS_AND_VISIT_ASSOCIATIONS"
+    },
+    {
+      "sourceKey": "central_review_comments",
+      "visitId": "E9343070780945DFA415EF65E15E3489",
+      "visitTitle": "Sample Submission",
+      "formId": "645B10BF143E4FF09AC59EF2616F924E",
+      "formTitle": "NCC Enrolment Sample Tracking",
+      "itemId": "D25B352A38F043B6A2991872231585FB",
+      "itemRefName": "CENREVCOM",
+      "questionLabel": "Central review comments",
+      "questionType": "text",
+      "fetchStrategy": "SUBJECT_ITEMS_AND_VISIT_ASSOCIATIONS"
+    },
+    {
+      "sourceKey": "sent_for_central_review",
+      "visitId": "E9343070780945DFA415EF65E15E3489",
+      "visitTitle": "Sample Submission",
+      "formId": "645B10BF143E4FF09AC59EF2616F924E",
+      "formTitle": "NCC Enrolment Sample Tracking",
+      "itemId": "5F1BCC695CFE4F268AF6BA21E434BA3C",
+      "itemRefName": "CENREV",
+      "questionLabel": "Sent for central review",
+      "questionType": "choice",
+      "fetchStrategy": "SUBJECT_ITEMS_AND_VISIT_ASSOCIATIONS"
+    },
+    {
+      "sourceKey": "gps_monitoring",
+      "visitId": "2C845AF0C89540999BE9F94C93136050",
+      "visitTitle": "Germline and Psychosocial",
+      "formId": "DBEE307A000C4671B3D3C4B04AC4F182",
+      "formTitle": "Germline and Psychosocial Notes",
+      "itemId": "376C80B0DFC140489926C3BFA0C7F006",
+      "itemRefName": "GPSMON",
+      "questionLabel": "G&PS remote monitoring complete?",
+      "questionType": "choice",
+      "fetchStrategy": "SUBJECT_ITEMS"
+    }
+  ],
+  "fields": [
+    {
+      "fieldKey": "registration_date",
+      "label": "Registration Date",
+      "valueType": "DATE",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "DIRECT",
+        "sourceKey": "registration_last_name",
+        "valueSource": "V2_TRANSACTION_START",
+        "take": "EARLIEST",
+        "operationTypes": ["CREATED"]
+      }
+    },
+    {
+      "fieldKey": "registration_monitoring_status",
+      "label": "Registration Visit Monitoring Status",
+      "valueType": "STATUS",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "DIRECT",
+        "sourceKey": "registration_monitoring",
+        "valueSource": "V2_VALUE",
+        "take": "LATEST"
+      }
+    },
+    {
+      "fieldKey": "main_consent_type",
+      "label": "Main Consent Type",
+      "valueType": "TEXT",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "REPEAT_MATCH",
+        "sourceKey": "consent_type",
+        "valueSource": "V2_VALUE",
+        "selectorSourceKey": "consent_type",
+        "acceptedValues": [
+          "ZERO2 Consent Form",
+          "ZERO2 Consent Form - Histiocytic Disorders",
+          "ZERO2 Consent Form - Vascular Anomalies"
+        ],
+        "take": "EARLIEST_REPEAT"
+      }
+    },
+    {
+      "fieldKey": "main_consent_monitoring_status",
+      "label": "Main Consent Monitoring Status",
+      "valueType": "STATUS",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "REPEAT_MATCH",
+        "sourceKey": "consent_monitoring",
+        "valueSource": "V2_VALUE",
+        "selectorSourceKey": "consent_type",
+        "acceptedValues": [
+          "ZERO2 Consent Form",
+          "ZERO2 Consent Form - Histiocytic Disorders",
+          "ZERO2 Consent Form - Vascular Anomalies"
+        ],
+        "take": "EARLIEST_REPEAT"
+      }
+    },
+    {
+      "fieldKey": "main_consent_delegated",
+      "label": "Main Consent Discussion Delegated",
+      "valueType": "BOOLEAN",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "REPEAT_MATCH",
+        "sourceKey": "consent_delegated",
+        "valueSource": "V2_VALUE",
+        "selectorSourceKey": "consent_type",
+        "acceptedValues": [
+          "ZERO2 Consent Form",
+          "ZERO2 Consent Form - Histiocytic Disorders",
+          "ZERO2 Consent Form - Vascular Anomalies"
+        ],
+        "take": "EARLIEST_REPEAT"
+      }
+    },
+    {
+      "fieldKey": "germline_consent_type",
+      "label": "Germline Consent Type",
+      "valueType": "TEXT",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "REPEAT_MATCH",
+        "sourceKey": "consent_type",
+        "valueSource": "V2_VALUE",
+        "selectorSourceKey": "consent_type",
+        "acceptedValues": ["Return of Genetic Cancer Risk Results Consent Form"],
+        "take": "EARLIEST_REPEAT"
+      }
+    },
+    {
+      "fieldKey": "germline_consent_monitoring_status",
+      "label": "Germline Consent Monitoring Status",
+      "valueType": "STATUS",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "REPEAT_MATCH",
+        "sourceKey": "consent_monitoring",
+        "valueSource": "V2_VALUE",
+        "selectorSourceKey": "consent_type",
+        "acceptedValues": ["Return of Genetic Cancer Risk Results Consent Form"],
+        "take": "EARLIEST_REPEAT"
+      }
+    },
+    {
+      "fieldKey": "germline_consent_delegated",
+      "label": "Germline Consent Discussion Delegated",
+      "valueType": "BOOLEAN",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "REPEAT_MATCH",
+        "sourceKey": "consent_delegated",
+        "valueSource": "V2_VALUE",
+        "selectorSourceKey": "consent_type",
+        "acceptedValues": ["Return of Genetic Cancer Risk Results Consent Form"],
+        "take": "EARLIEST_REPEAT"
+      }
+    },
+    {
+      "fieldKey": "current_oncologist_recorded",
+      "label": "Current Treating Oncologist Recorded",
+      "valueType": "BOOLEAN",
+      "enabled": true,
+      "privacyTransform": "PRESENT_BOOLEAN",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "DIRECT",
+        "sourceKey": "oncologist",
+        "valueSource": "PRESENCE",
+        "take": "LATEST"
+      }
+    },
+    {
+      "fieldKey": "oncologist_email_recorded",
+      "label": "Treating Oncologist Email Recorded",
+      "valueType": "BOOLEAN",
+      "enabled": true,
+      "privacyTransform": "PRESENT_BOOLEAN",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "DIRECT",
+        "sourceKey": "oncologist_email",
+        "valueSource": "PRESENCE",
+        "take": "LATEST"
+      }
+    },
+    {
+      "fieldKey": "patient_state_recorded",
+      "label": "Patient State/Country Recorded (Value Blinded)",
+      "valueType": "BOOLEAN",
+      "enabled": true,
+      "privacyTransform": "PRESENT_BOOLEAN",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "DIRECT",
+        "sourceKey": "patient_state",
+        "valueSource": "PRESENCE",
+        "take": "LATEST"
+      }
+    },
+    {
+      "fieldKey": "patient_postcode_recorded",
+      "label": "Patient Postcode Recorded (Value Blinded)",
+      "valueType": "BOOLEAN",
+      "enabled": true,
+      "privacyTransform": "PRESENT_BOOLEAN",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "DIRECT",
+        "sourceKey": "patient_postcode",
+        "valueSource": "PRESENCE",
+        "take": "LATEST"
+      }
+    },
+    {
+      "fieldKey": "patient_events_monitoring_status",
+      "label": "Patient Events Monitoring Status",
+      "valueType": "STATUS",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "DIRECT",
+        "sourceKey": "patient_events_monitoring",
+        "valueSource": "V2_VALUE",
+        "take": "LATEST"
+      }
+    },
+    {
+      "fieldKey": "cohort_at_registration",
+      "label": "Cohort at Registration",
+      "valueType": "TEXT",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "REPEAT_MATCH",
+        "sourceKey": "registration_cohort",
+        "valueSource": "V2_VALUE",
+        "selectorSourceKey": "tumour_associated",
+        "acceptedValues": ["Yes"],
+        "take": "EARLIEST_REPEAT"
+      }
+    },
+    {
+      "fieldKey": "cohort_at_registration_verification_status",
+      "label": "Cohort at Registration Verification Status",
+      "valueType": "STATUS",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "CAPTURE_STATUS",
+      "strategy": {
+        "kind": "REPEAT_MATCH",
+        "sourceKey": "registration_cohort",
+        "valueSource": "V3_VERIFIED_STATUS",
+        "selectorSourceKey": "tumour_associated",
+        "acceptedValues": ["Yes"],
+        "take": "EARLIEST_REPEAT"
+      }
+    },
+    {
+      "fieldKey": "post_registration_cohort_status",
+      "label": "Post-registration Cohort CRF Status",
+      "valueType": "STATUS",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "REPEAT_MATCH",
+        "sourceKey": "post_registration_completed",
+        "valueSource": "V2_VALUE",
+        "selectorSourceKey": "tumour_associated",
+        "acceptedValues": ["Yes"],
+        "take": "EARLIEST_REPEAT"
+      }
+    },
+    {
+      "fieldKey": "confirmed_cohort",
+      "label": "Confirmed Cohort",
+      "valueType": "TEXT",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "COHORT_CONFIRMATION",
+        "selectorSourceKey": "tumour_associated",
+        "selectorAcceptedValues": ["Yes"],
+        "registrationCohortSourceKey": "registration_cohort",
+        "decisionSourceKey": "cohort_still_appropriate",
+        "updatedCohortSourceKey": "updated_cohort",
+        "valueSource": "V2_VALUE",
+        "take": "EARLIEST_REPEAT"
+      }
+    },
+    {
+      "fieldKey": "confirmed_cohort_verification_status",
+      "label": "Confirmed Cohort Verification Status",
+      "valueType": "STATUS",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "CAPTURE_STATUS",
+      "strategy": {
+        "kind": "COHORT_CONFIRMATION",
+        "selectorSourceKey": "tumour_associated",
+        "selectorAcceptedValues": ["Yes"],
+        "registrationCohortSourceKey": "registration_cohort",
+        "decisionSourceKey": "cohort_still_appropriate",
+        "updatedCohortSourceKey": "updated_cohort",
+        "valueSource": "V3_VERIFIED_STATUS",
+        "take": "EARLIEST_REPEAT",
+        "unchangedValue": "NOT_APPLICABLE"
+      }
+    },
+    {
+      "fieldKey": "central_review_cohort",
+      "label": "Cohort Determined at Central Review",
+      "valueType": "TEXT",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "DIRECT",
+        "sourceKey": "central_review_cohort",
+        "valueSource": "V2_VALUE",
+        "take": "EARLIEST"
+      }
+    },
+    {
+      "fieldKey": "tumour_collection_date",
+      "label": "Tumour Collection Date",
+      "valueType": "DATE",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "REPEAT_MATCH",
+        "sourceKey": "collection_date",
+        "valueSource": "V2_DATE_TIME_UTC",
+        "selectorSourceKey": "specimen_purpose",
+        "acceptedValues": ["Tumour"],
+        "take": "EARLIEST_REPEAT"
+      }
+    },
+    {
+      "fieldKey": "tumour_link_verification_status",
+      "label": "Tumour Sample Link Verification Status",
+      "valueType": "STATUS",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "CAPTURE_STATUS",
+      "strategy": {
+        "kind": "REPEAT_MATCH",
+        "sourceKey": "link_appropriate_event",
+        "valueSource": "V3_VERIFIED_STATUS",
+        "selectorSourceKey": "specimen_purpose",
+        "acceptedValues": ["Tumour"],
+        "take": "EARLIEST_REPEAT"
+      }
+    },
+    {
+      "fieldKey": "germline_collection_date",
+      "label": "Germline Collection Date",
+      "valueType": "DATE",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "REPEAT_MATCH",
+        "sourceKey": "collection_date",
+        "valueSource": "V2_DATE_TIME_UTC",
+        "selectorSourceKey": "specimen_purpose",
+        "acceptedValues": ["Germline"],
+        "take": "EARLIEST_REPEAT"
+      }
+    },
+    {
+      "fieldKey": "germline_link_verification_status",
+      "label": "Germline Sample Link Verification Status",
+      "valueType": "STATUS",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "CAPTURE_STATUS",
+      "strategy": {
+        "kind": "REPEAT_MATCH",
+        "sourceKey": "link_appropriate_event",
+        "valueSource": "V3_VERIFIED_STATUS",
+        "selectorSourceKey": "specimen_purpose",
+        "acceptedValues": ["Germline"],
+        "take": "EARLIEST_REPEAT"
+      }
+    },
+    {
+      "fieldKey": "final_sample_received_date",
+      "label": "Final Sample Received at CCI",
+      "valueType": "DATE",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "DIRECT",
+        "sourceKey": "final_sample_date",
+        "valueSource": "V2_DATE_TIME_UTC",
+        "take": "LATEST"
+      }
+    },
+    {
+      "fieldKey": "sample_comments",
+      "label": "Sample Comments",
+      "valueType": "TEXT",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "DIRECT",
+        "sourceKey": "sample_comments",
+        "valueSource": "V2_VALUE",
+        "take": "LATEST"
+      }
+    },
+    {
+      "fieldKey": "essential_documents_status",
+      "label": "Essential Documents Status",
+      "valueType": "STATUS",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "DIRECT",
+        "sourceKey": "essential_documents",
+        "valueSource": "V2_VALUE",
+        "take": "LATEST"
+      }
+    },
+    {
+      "fieldKey": "gps_monitoring_status",
+      "label": "Germline and Psychosocial Monitoring Status",
+      "valueType": "STATUS",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "DIRECT",
+        "sourceKey": "gps_monitoring",
+        "valueSource": "V2_VALUE",
+        "take": "LATEST"
+      }
+    },
+    {
+      "fieldKey": "diagnosis_visit_visible",
+      "label": "Confirmation of Diagnosis and Risk Visit Visible",
+      "valueType": "BOOLEAN",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "EVENT_PRESENT",
+        "visitId": "86438C5526774A2D85994F94E36DF5C2"
+      }
+    },
+    {
+      "fieldKey": "ncc_comments",
+      "label": "NSC Comments from C1/EDC",
+      "valueType": "TEXT",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "DIRECT",
+        "sourceKey": "central_review_comments",
+        "valueSource": "V2_VALUE",
+        "take": "LATEST"
+      }
+    },
+    {
+      "fieldKey": "sample_submission_status",
+      "label": "Central Review Status",
+      "valueType": "STATUS",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "DIRECT",
+        "sourceKey": "sent_for_central_review",
+        "valueSource": "V2_VALUE",
+        "take": "LATEST"
+      }
+    }
+  ]
+}

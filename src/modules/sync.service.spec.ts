@@ -25,6 +25,27 @@ const configuration = {
   updatedAt: new Date('2026-08-04T00:00:00.000Z'),
 };
 
+const acceptedUatState = {
+  accepted: true,
+  controlledUat: false,
+  acceptanceId: 'zero2-stage1-uat-20260808',
+  fingerprint: 'a'.repeat(64),
+  reason: null,
+  authorizations: {
+    manualIncrementalTestSync: true,
+    manualFullTestSync: false,
+    manualReprocessTestSync: false,
+    automaticTestSync: false,
+    productionSync: false,
+  },
+};
+
+const publishedApiConfiguration = {
+  ...configuration,
+  source: ClinicalOneSyncSource.API,
+  mappingVersion: 'zero2-test-stage1-1.0.0.37-v4',
+};
+
 function serviceWith(overrides: Record<string, any> = {}) {
   const prisma = {
     clinicalOneSyncConfiguration: {
@@ -53,11 +74,33 @@ function serviceWith(overrides: Record<string, any> = {}) {
     list: jest.fn(),
     describe: jest.fn(),
   };
+  const uatAcceptanceProvider = {
+    state: jest.fn().mockResolvedValue({
+      accepted: false,
+      controlledUat: false,
+      acceptanceId: null,
+      fingerprint: null,
+      reason: 'UAT_ACCEPTANCE_NOT_CONFIGURED',
+      authorizations: {
+        manualIncrementalTestSync: false,
+        manualFullTestSync: false,
+        manualReprocessTestSync: false,
+        automaticTestSync: false,
+        productionSync: false,
+      },
+    }),
+  };
   return {
     prisma,
     jobs,
     mappingProvider,
-    service: new SyncService(prisma as any, jobs as any, mappingProvider as any),
+    uatAcceptanceProvider,
+    service: new SyncService(
+      prisma as any,
+      jobs as any,
+      mappingProvider as any,
+      uatAcceptanceProvider as any,
+    ),
   };
 }
 
@@ -471,5 +514,139 @@ describe('SyncService control plane', () => {
       },
     });
     expect(mappingProvider.get).toHaveBeenCalledWith('draft-v1');
+  });
+
+  it('reports missing UAT acceptance independently of API and mapping gates', async () => {
+    process.env.C1_SYNC_SOURCE = 'API';
+    process.env.C1_API_SYNC_ENABLED = 'true';
+    const { service, prisma, mappingProvider } = serviceWith();
+    prisma.clinicalOneSyncConfiguration.upsert.mockResolvedValue(
+      publishedApiConfiguration,
+    );
+    prisma.clinicalOneSyncCursor.findUnique.mockResolvedValue(null);
+    prisma.clinicalOneSyncRun.findFirst.mockResolvedValue(null);
+    mappingProvider.get.mockResolvedValue({
+      mapping: {
+        status: 'PUBLISHED',
+        activationBlockers: [],
+        studyId: publishedApiConfiguration.studyId,
+        mode: publishedApiConfiguration.mode,
+      },
+      fingerprint:
+        '55817cf2b4e15f4dd60b619bafddad34e6b61f60f26d82d784c02cc83f489bc5',
+    });
+
+    await expect(service.status()).resolves.toMatchObject({
+      readiness: {
+        runnable: false,
+        apiGateEnabled: true,
+        clientConfigurationReady: false,
+        uatAcceptance: {
+          accepted: false,
+          reason: 'UAT_ACCEPTANCE_NOT_CONFIGURED',
+        },
+        reasons: ['UAT_ACCEPTANCE_NOT_CONFIGURED'],
+      },
+    });
+  });
+
+  it('permits accepted manual incremental API sync but rejects FULL, reprocess, and schedule', async () => {
+    const names = [
+      'CLINICAL_ONE_DOMAIN',
+      'CLINICAL_ONE_TOKEN_URL',
+      'CLINICAL_ONE_STUDY_ID',
+      'CLINICAL_ONE_MODE',
+      'CLINICAL_ONE_SCOPE',
+      'CLINICAL_ONE_CLIENT_ID',
+      'CLINICAL_ONE_CLIENT_SECRET',
+      'CLINICAL_ONE_ALLOWED_API_HOSTS',
+      'CLINICAL_ONE_ALLOWED_TOKEN_HOSTS',
+      'CLINICAL_ONE_REQUEST_TIMEOUT_MS',
+      'MAX_C1_RETRIES',
+      'C1_RETRY_DELAY_MS',
+      'C1_TOKEN_REFRESH_SKEW_SECONDS',
+      'C1_ITEM_IDS_PER_REQUEST',
+      'C1_NEW_SUBJECT_EVENT',
+    ] as const;
+    const prior = Object.fromEntries(names.map((name) => [name, process.env[name]]));
+    Object.assign(process.env, {
+      C1_SYNC_SOURCE: 'API',
+      C1_API_SYNC_ENABLED: 'true',
+      CLINICAL_ONE_DOMAIN: 'https://clinical-one.test',
+      CLINICAL_ONE_TOKEN_URL: 'https://identity.test/oauth/token',
+      CLINICAL_ONE_STUDY_ID: publishedApiConfiguration.studyId,
+      CLINICAL_ONE_MODE: 'test',
+      CLINICAL_ONE_SCOPE: 'test.read',
+      CLINICAL_ONE_CLIENT_ID: 'test-client',
+      CLINICAL_ONE_CLIENT_SECRET: 'test-secret',
+      CLINICAL_ONE_ALLOWED_API_HOSTS: 'clinical-one.test',
+      CLINICAL_ONE_ALLOWED_TOKEN_HOSTS: 'identity.test',
+      CLINICAL_ONE_REQUEST_TIMEOUT_MS: '30000',
+      MAX_C1_RETRIES: '1',
+      C1_RETRY_DELAY_MS: '0',
+      C1_TOKEN_REFRESH_SKEW_SECONDS: '60',
+      C1_ITEM_IDS_PER_REQUEST: '50',
+      C1_NEW_SUBJECT_EVENT: 'Enrolled',
+    });
+    try {
+      const { service, prisma, jobs, mappingProvider, uatAcceptanceProvider } =
+        serviceWith();
+      prisma.clinicalOneSyncConfiguration.upsert.mockResolvedValue(
+        publishedApiConfiguration,
+      );
+      prisma.backgroundJob.findFirst.mockResolvedValue(null);
+      prisma.clinicalOneSyncCursor.findUnique.mockResolvedValue(null);
+      prisma.clinicalOneSyncRun.findUnique.mockResolvedValue({ id: 'run-accepted' });
+      jobs.enqueueClinicalOneSync.mockResolvedValue({ id: 'job-accepted' });
+      mappingProvider.get.mockResolvedValue({
+        mapping: {
+          status: 'PUBLISHED',
+          activationBlockers: [],
+          studyId: publishedApiConfiguration.studyId,
+          mode: publishedApiConfiguration.mode,
+        },
+        fingerprint:
+          '55817cf2b4e15f4dd60b619bafddad34e6b61f60f26d82d784c02cc83f489bc5',
+      });
+      uatAcceptanceProvider.state.mockResolvedValue(acceptedUatState);
+
+      await expect(
+        service.trigger(
+          { id: 'user-1' } as any,
+          { execution: ClinicalOneSyncExecution.INCREMENTAL },
+        ),
+      ).resolves.toMatchObject({ job: { id: 'job-accepted' } });
+      await expect(
+        service.trigger(
+          { id: 'user-1' } as any,
+          { execution: ClinicalOneSyncExecution.FULL },
+        ),
+      ).rejects.toThrow('SYNC_EXECUTION_NOT_ACCEPTED');
+      prisma.clinicalOneSyncRun.findUnique.mockResolvedValueOnce({
+        id: 'run-prior',
+        jobId: 'job-prior',
+        studyId: publishedApiConfiguration.studyId,
+        mode: publishedApiConfiguration.mode,
+        execution: ClinicalOneSyncExecution.INCREMENTAL,
+        windowStart: new Date('2026-08-08T10:00:00.000Z'),
+        windowEnd: new Date('2026-08-08T10:10:00.000Z'),
+      });
+      await expect(
+        service.reprocess({ id: 'user-1' } as any, 'run-prior'),
+      ).rejects.toThrow('SYNC_EXECUTION_NOT_ACCEPTED');
+      await expect(
+        service.updateSchedule(
+          { id: 'user-1' } as any,
+          {
+            enabled: true,
+            intervalMinutes: 60,
+            overlapSeconds: 60,
+            initialLookbackMinutes: 60,
+          },
+        ),
+      ).rejects.toThrow('AUTOMATIC_SCHEDULE_NOT_APPROVED');
+    } finally {
+      for (const name of names) restoreEnvironment(name, prior[name]);
+    }
   });
 });

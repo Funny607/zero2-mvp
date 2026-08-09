@@ -22,8 +22,9 @@ one database transaction for that subject. The transaction:
 
 No `ManualValue` or historical `FieldOverride` row is written or deleted by
 this service. Historical override rows are deliberately ignored by the current
-effective-field projection while an owner-approved retention decision is
-pending.
+effective-field projection. Batch 7H approves this non-destructive retention
+rule: legacy rows remain available for audit/history but never become current
+Stage 1 values.
 An API projection also removes any old CSV `sourceRawEventId` relationship from
 the C1 value it replaces, because the API snapshot—not that CSV row—is now the
 current source.

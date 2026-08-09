@@ -8,6 +8,7 @@ import {
 import { parseClinicalOneMappingDocument } from './clinical-one-mapping';
 import { ClinicalOneMappingSource } from './clinical-one-mapping.types';
 import {
+  ClinicalOneFormAssociation,
   ClinicalOneItem,
   ClinicalOneVisitDataElement,
 } from './clinical-one.types';
@@ -23,6 +24,19 @@ const mapping = parseClinicalOneMappingDocument(
         'config',
         'clinical-one',
         'zero2-test-stage1-1.0.0.37-v1.json',
+      ),
+      'utf8',
+    ),
+  ),
+);
+const publishedMapping = parseClinicalOneMappingDocument(
+  JSON.parse(
+    readFileSync(
+      join(
+        process.cwd(),
+        'config',
+        'clinical-one',
+        'zero2-test-stage1-1.0.0.37-v4.json',
       ),
       'utf8',
     ),
@@ -79,6 +93,7 @@ function mappedValues(
     studyVersion: STUDY_VERSION,
     items,
     associationDataElements,
+    formAssociations: [],
   });
   return {
     observations,
@@ -92,6 +107,44 @@ function mappedValues(
       ]),
     ),
   };
+}
+
+function formAssociation(
+  sourceRepeatSequenceNumber?: number,
+  associatedRepeatSequenceNumber?: number,
+): ClinicalOneFormAssociation {
+  const definition = source('link_appropriate_event');
+  return {
+    subjectId: SUBJECT_ID,
+    srcEventId: definition.visitId,
+    srcFormId: definition.formId,
+    srcItemId: definition.itemId,
+    srcStudyVersion: STUDY_VERSION,
+    srcRepeatSequenceNumber: sourceRepeatSequenceNumber,
+    associatedRepeatSequenceNumber,
+  };
+}
+
+function mappedPublishedValues(
+  items: ClinicalOneItem[],
+  associationDataElements: ClinicalOneVisitDataElement[],
+  formAssociations: ClinicalOneFormAssociation[],
+) {
+  const observations = mapClinicalOneObservations(publishedMapping, {
+    studyVersion: STUDY_VERSION,
+    items,
+    associationDataElements,
+    formAssociations,
+  });
+  return Object.fromEntries(
+    observations.map((observation) => [
+      observation.fieldKey,
+      observation.valueText ??
+        observation.valueDate ??
+        observation.valueNumber ??
+        observation.valueBoolean,
+    ]),
+  );
 }
 
 describe('Clinical One versioned mapping engine', () => {
@@ -218,6 +271,59 @@ describe('Clinical One versioned mapping engine', () => {
     });
   });
 
+  it('uses source repeat sequence when the associated sequence differs', () => {
+    const values = mappedPublishedValues(
+      [
+        v2('specimen_purpose', 'Tumour', { repeatSequenceNumber: 1 }),
+        v2('link_appropriate_event', 'Synthetic link', {
+          repeatSequenceNumber: 1,
+        }),
+      ],
+      [v3('link_appropriate_event', 'VERIFIED', { repeatSequenceNumber: 1 })],
+      [formAssociation(1, 99)],
+    );
+
+    expect(values.tumour_link_verification_status).toBe('VERIFIED');
+  });
+
+  it('does not redirect a repeat using associated sequence as fallback', () => {
+    const values = mappedPublishedValues(
+      [
+        v2('specimen_purpose', 'Tumour', { repeatSequenceNumber: 1 }),
+        v2('link_appropriate_event', 'Tumour link', {
+          repeatSequenceNumber: 1,
+        }),
+        v2('specimen_purpose', 'Germline', { repeatSequenceNumber: 2 }),
+        v2('link_appropriate_event', 'Germline link', {
+          repeatSequenceNumber: 2,
+        }),
+      ],
+      [
+        v3('link_appropriate_event', 'VERIFIED', { repeatSequenceNumber: 1 }),
+        v3('link_appropriate_event', 'ENTERED', { repeatSequenceNumber: 2 }),
+      ],
+      [formAssociation(2, 1)],
+    );
+
+    expect(values.tumour_link_verification_status).toBeUndefined();
+    expect(values.germline_link_verification_status).toBe('ENTERED');
+  });
+
+  it('fails closed when a mapped association omits source repeat sequence', () => {
+    expect(() =>
+      mappedPublishedValues(
+        [
+          v2('specimen_purpose', 'Tumour', { repeatSequenceNumber: 1 }),
+          v2('link_appropriate_event', 'Synthetic link', {
+            repeatSequenceNumber: 1,
+          }),
+        ],
+        [v3('link_appropriate_event', 'VERIFIED', { repeatSequenceNumber: 1 })],
+        [formAssociation(undefined, 1)],
+      ),
+    ).toThrow(ClinicalOneContractError);
+  });
+
   it('derives registration date only from the earliest CREATED last-name event', () => {
     const { values } = mappedValues([
       v2('registration_last_name', 'Synthetic Last Name', {
@@ -285,6 +391,7 @@ describe('Clinical One versioned mapping engine', () => {
         studyVersion: '9.9.9',
         items: [],
         associationDataElements: [],
+        formAssociations: [],
       }),
     ).toThrow(/study version is not mapped/);
   });
@@ -304,6 +411,7 @@ describe('Clinical One versioned mapping engine', () => {
       } as any,
       items: [v2('registration_monitoring', 'Yes')],
       associationDataElements: [],
+      formAssociations: [],
     });
 
     expect(snapshot).toMatchObject({

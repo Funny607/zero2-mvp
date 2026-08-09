@@ -29,14 +29,25 @@ on-demand views for sensitive import rows and audit snapshots.
 The Clinical One control-plane release adds permission-controlled manual and
 scheduled synchronization, persistent cursor/schedule visibility, explicit
 reprocess windows, durable run history, a dedicated administrator UI, and an
-isolated fixture-to-dashboard Docker/PostgreSQL acceptance path. The real API
-source remains fail-closed until customer confirmation and mapping publication.
+isolated fixture-to-dashboard Docker/PostgreSQL acceptance path. Batch 7H
+publishes the approved mapping. Batch 7I adds a one-time, bounded test-tenant
+UAT runner with unconditional fail-closed cleanup. Batch 7J adds strict PASS
+evidence validation, immutable acceptance records, and independent
+control-plane/worker checks; the checked-in API source and schedule remain
+disabled pending acceptance and explicit activation. Batch 7K adds a separate
+one-approved-TEST-subject component UAT so the subject-to-Dashboard chain can
+be verified when a narrow incremental window contains no new events; it does
+not satisfy or weaken the Batch 7J incremental evidence gate. Batch 7 release
+closure adds per-operation UI authorization, approved 10/30/60-minute schedule
+validation, external credential-file support for the guarded runtime, and a
+manual-incremental-only TEST activation/rollback profile.
 Phase 3 adds the backend contract for the final Filter sidebar: an active,
 UI-neutral filter catalogue plus owner-scoped saved views, immutable-version
 pinning, explicit rebase, optimistic revisions, pinned query execution, CSV
 export, database constraints, and value-redacted audit metadata. It does not
 change the checked-in reference UI.
-Phase 4 completes a credential-free Clinical One demo backend: immutable
+The historical Phase 4 baseline completed a credential-free Clinical One
+fixture backend: immutable
 mapping registry/selection, full and incremental synchronization, finite-window
 reprocess, scheduled/manual execution, durable deduplication/retry/history,
 safe per-attempt errors, and a deterministic multi-subject fixture path. Live
@@ -68,6 +79,14 @@ separate scopes.
 - [Sprint 2 UI batch 1 handoff](docs/SPRINT2_UI_BATCH1.md)
 - [Clinical One API contract](docs/CLINICAL_ONE_API_CONTRACT.md)
 - [Clinical One read-only contract probe](docs/CLINICAL_ONE_CONTRACT_PROBE.md)
+- [Clinical One Batch 7E mapping evidence](docs/CLINICAL_ONE_BATCH7E_EVIDENCE.md)
+- [Clinical One Batch 7F mapping revision](docs/CLINICAL_ONE_BATCH7F_MAPPING_REVISION.md)
+- [Clinical One Batch 7G multi-probe evidence](docs/CLINICAL_ONE_BATCH7G_MULTI_PROBE_EVIDENCE.md)
+- [Clinical One Batch 7H published mapping](docs/CLINICAL_ONE_BATCH7H_PUBLISHED_MAPPING.md)
+- [Clinical One Batch 7I controlled test-tenant UAT](docs/CLINICAL_ONE_BATCH7I_CONTROLLED_UAT.md)
+- [Clinical One Batch 7J UAT acceptance gate](docs/CLINICAL_ONE_BATCH7J_UAT_ACCEPTANCE_GATE.md)
+- [Clinical One Batch 7K approved-subject component UAT](docs/CLINICAL_ONE_BATCH7K_APPROVED_SUBJECT_UAT.md)
+- [Clinical One Batch 7 release closure](docs/CLINICAL_ONE_BATCH7_RELEASE_CLOSURE.md)
 - [Clinical One durable synchronization](docs/CLINICAL_ONE_DURABLE_SYNC_FOUNDATION.md)
 - [Clinical One Stage 1 mapping](docs/CLINICAL_ONE_STAGE1_MAPPING.md)
 - [Clinical One API source adapter](docs/CLINICAL_ONE_API_SOURCE_ADAPTER.md)
@@ -90,8 +109,8 @@ the supplied Clinical One long-form data:
 - PostgreSQL backup restored into an isolated database with all compared table
   counts matching.
 
-The current Phase 6 source qualification has passed 65 backend Jest suites
-(325 tests), 35 foundation/contract tests, 3 frontend Vitest files (12 tests),
+The current Batch 7 release qualification has passed 74 backend Jest suites
+(425 tests), 42 foundation/contract tests, 4 frontend Vitest files (17 tests),
 both production builds, ESLint, Prisma client generation/schema validation,
 the frozen 62-path/67-operation OpenAPI contract, and all 67 route authorization
 policies. Production, complete backend, and complete reference-client npm
@@ -160,6 +179,8 @@ promoted or packaged from merged `main`.
 - Durable Clinical One full/incremental/reprocess actions, immutable mapping
   registry/selection, database-coordinated automatic scheduling,
   deduplication/retry, and safe run/attempt/error history.
+- One-time Clinical One TEST-tenant UAT orchestration with external credentials,
+  bounded incremental discovery, sanitized evidence, and base-runtime restore.
 
 Clinical One values are read-only. The only approved local subject write is
 NSC Assignment.
@@ -219,6 +240,8 @@ zero2-mvp/
   Dockerfile
   Dockerfile.web
   docker-compose.yml
+  docker-compose.c1-uat.yml   Temporary API/worker override used only by Batch 7I
+  docker-compose.c1-approved-subject-uat.yml   One-subject Batch 7K override
   .env.example
   package.json
 ```
@@ -290,12 +313,14 @@ Principal variables:
 | `DEMO_USER_PASSWORD` | Development | Initial password for demonstration users |
 | `ENABLE_API_DOCS` | No | Enables `/api/docs` and `/api/openapi.json` |
 | `CLINICAL_ONE_*` | Disabled API source | Configures the documented client; values are loaded only after all activation guards pass |
+| `C1_CREDENTIAL_FILE` | No | Alternative exact two-key JSON credential file outside the repository; the guarded Docker profile mounts it as a read-only secret |
 | `C1_API_SYNC_ENABLED` | No | Fail-closed API-source gate; defaults false and is insufficient without a published mapping |
 | `C1_SYNC_SOURCE` | No | Selects the control-plane source (`API` in the production example; `FIXTURE` only for non-production acceptance) |
 | `C1_SYNC_STUDY_ID` / `C1_SYNC_MODE` | No | Non-secret single-study control-plane identity |
 | `C1_SYNC_MAPPING_VERSION` | No | Registered immutable mapping version used for new jobs |
+| `C1_PROBE_MAPPING_VERSION` | No | Draft mapping allowlist used only by the read-only contract probe |
 | `C1_SYNC_SCHEDULE_ENABLED` | No | Initial persistent schedule state; defaults false |
-| `C1_SYNC_INTERVAL_MINUTES` | No | Initial automatic interval, `1..1440`; defaults 60 to match the accepted hourly-plus-manual-refresh operating model |
+| `C1_SYNC_INTERVAL_MINUTES` | No | Approved automatic interval: `10`, `30`, or `60`; defaults to 60 |
 | `C1_SYNC_OVERLAP_SECONDS` | No | Cursor overlap, `0..600`; defaults 60 |
 | `C1_SYNC_INITIAL_LOOKBACK_MINUTES` | No | Initial window when no cursor exists; defaults 60 |
 | `C1_SYNC_MAX_WINDOW_MINUTES` | No | Maximum manual reprocess window; defaults 31 days |
@@ -463,12 +488,21 @@ after any report preamble and retains source row numbers.
 Study Design metadata such as `tgt_visit_form_question.csv` is used for mapping
 QA and must not be uploaded as Subject Data.
 
-The draft API mapping is versioned at
-`config/clinical-one/zero2-test-stage1-1.0.0.37-v1.json`. It contains 25 stable
-visit/form/item sources and produces 30 sanitized Stage 1 observations. It is
-metadata-validated but intentionally blocked from production activation until
-the Clinical One value, verification, repeat, and study-version contracts are
-confirmed. See
+The original draft API mapping remains immutable at
+`config/clinical-one/zero2-test-stage1-1.0.0.37-v1.json`. Batch 7F registered
+`v2`, Batch 7G registered `v3` after aggregating 11 unique privacy-safe probe
+reports, and Batch 7H registered immutable `v4` as `PUBLISHED`. All four
+revisions contain the same 25 stable visit/form/item sources and produce the
+same 30 sanitized Stage 1 observations. The approved repeat rule uses the
+form-association source sequence; the associated sequence never redirects or
+replaces it, and a missing relevant source sequence rejects the subject
+snapshot. The public Stage 1 contract now reports `APPROVED` for the current
+fields, status, due-date, and retention rules. Runtime selection deliberately
+remains on `v1`, with API and schedule gates false. Batch 7I can override those
+values only for one controlled local run and restores the base runtime
+afterward. Batch 7J will accept only a real sanitized PASS report and then
+authorizes only manual incremental TEST execution; it does not approve FULL,
+reprocess, automatic schedule, or production sync. See
 [`docs/CLINICAL_ONE_STAGE1_MAPPING.md`](docs/CLINICAL_ONE_STAGE1_MAPPING.md) and
 [`docs/CLINICAL_ONE_API_SOURCE_ADAPTER.md`](docs/CLINICAL_ONE_API_SOURCE_ADAPTER.md).
 Each durable snapshot is also projected into the existing Subject,
@@ -476,6 +510,22 @@ MonitoringValue, Stage 1 field, and status models; see
 [`docs/CLINICAL_ONE_STAGE1_SNAPSHOT_PROJECTION.md`](docs/CLINICAL_ONE_STAGE1_SNAPSHOT_PROJECTION.md).
 Manual, scheduled, and reprocess operations are described in
 [`docs/CLINICAL_ONE_SYNC_CONTROL_PLANE.md`](docs/CLINICAL_ONE_SYNC_CONTROL_PLANE.md).
+
+After a real Batch 7I PASS has produced a Batch 7J acceptance record, the
+guarded manual TEST profile can be enabled without copying credentials into
+`.env`:
+
+```powershell
+.\scripts\enable-clinical-one-manual-test-sync.ps1
+```
+
+It mounts the external `..\clinical_one.json` as a read-only Docker secret and
+enables only manual incremental TEST execution. Restore the checked-in
+fail-closed runtime with:
+
+```powershell
+.\scripts\disable-clinical-one-manual-test-sync.ps1
+```
 
 Submit a real file asynchronously:
 
@@ -801,11 +851,19 @@ credentialed CORS.
 
 ## Known limitations
 
-- The Clinical One API source is implemented but cannot be activated until the
-  test-tenant contract probe resolves the technical blockers, the remaining
-  business mapping is approved, and a mapping is published. Full-sync
-  acceptance currently uses synthetic fixtures until approved Sandbox
-  credentials are securely injected and the read-only probe is completed.
+- The Clinical One API source is implemented, and the approved test-tenant
+  Stage A/B read-only probes completed successfully. Batch 7H records the
+  business approvals and publishes evidence-backed mapping `v4`, using source
+  repeat sequence only. A real Batch 7I run completed safely but observed no
+  subjects in its bounded event window, so it remains incomplete rather than
+  being treated as PASS. Batch 7K adds a separately scoped approved-subject
+  component UAT without advancing the incremental cursor. Batch 7J adds strict PASS
+  report validation, immutable acceptance records, and independent
+  control-plane/worker gates; no real acceptance record is fabricated. Batch 7
+  release-closure code can activate a validated manual-incremental-only TEST
+  runtime using an external Docker secret, but the checked-in base remains
+  disabled. FULL, reprocess, scheduled, and production API executions remain
+  unapproved.
 - Stage 5 SSO, account/session policy, production secrets, backups, monitoring,
   rate limiting, security approval, hosting, and rollback ownership are
   intentionally excluded because they are assigned to another developer.

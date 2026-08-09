@@ -22,7 +22,8 @@ the current Stage 1 MVP boundary.
   API. Historical rows remain in the database, but active legacy overrides no
   longer alter effective Stage 1 values.
 - The public Stage 1 contract now marks every field except NSC as non-editable
-  and non-overrideable. The mapping remains provisional until customer approval.
+  and non-overrideable. At the time of this repair the mapping remained
+  provisional; Batch 7H later records approval without changing editability.
 
 No destructive database migration is included.
 

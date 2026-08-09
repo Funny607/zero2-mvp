@@ -45,6 +45,7 @@ database-backups/
 data/
 
 # Sensitive Clinical One / EDC exports
+clinical_one.json
 Subject Data*.csv
 Subject Data*.xlsx
 studydesign*.json

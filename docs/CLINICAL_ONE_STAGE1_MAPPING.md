@@ -1,14 +1,24 @@
 # Clinical One Stage 1 versioned mapping
 
-Status: implemented and metadata-validated, but deliberately kept as `DRAFT`.
-It is registered with the fail-closed API source adapter but cannot enable real
-Clinical One access because draft mappings are rejected before credentials are
-loaded.
+Status: immutable mappings `v1`, `v2`, `v3`, and the Batch 7H approval revision
+`v4` are implemented and metadata-validated. `v1` through `v3` remain `DRAFT`;
+`v4` is `PUBLISHED` with no activation blockers. Publication does not activate
+the API: the default runtime still selects `v1`, and both API and schedule gates
+remain false.
 
 ## Delivered in this batch
 
 - A strict, versioned mapping document at
   `config/clinical-one/zero2-test-stage1-1.0.0.37-v1.json`.
+- A separate evidence-backed revision at
+  `config/clinical-one/zero2-test-stage1-1.0.0.37-v2.json`; the predecessor was
+  not rewritten.
+- A second immutable evidence-backed revision at
+  `config/clinical-one/zero2-test-stage1-1.0.0.37-v3.json`; neither predecessor
+  was rewritten.
+- A Batch 7H approval revision at
+  `config/clinical-one/zero2-test-stage1-1.0.0.37-v4.json`; it is `PUBLISHED`,
+  has no activation blockers, and does not rewrite `v1`, `v2`, or `v3`.
 - 25 allowlisted Clinical One source questions identified by stable visit,
   form, and item IDs.
 - 30 typed snapshot outputs: Registration Date plus the 29 existing Stage 1
@@ -45,7 +55,7 @@ Run the same validation against an approved metadata export:
 
 ```bash
 npm run c1:mapping:validate -- \
-  --mapping config/clinical-one/zero2-test-stage1-1.0.0.37-v1.json \
+  --mapping config/clinical-one/zero2-test-stage1-1.0.0.37-v4.json \
   --study-design /secure/path/studydesign.json \
   --visit-map /secure/path/tgt_visit_form_question.csv
 ```
@@ -56,17 +66,29 @@ because their headers do not match the metadata contract.
 
 ## Mapping activation boundary
 
-The current document has four explicit, probe-driven activation blockers:
+The original `v1` document retains its four probe-driven activation blockers.
+Batch 7F's first report resolved only study-version and value-representation
+questions in `v2`.
 
-- observed ZERO2 subject study version;
-- observed V2 `value` / `dateTimeValueUTC` representation;
-- observed V3 item-level verification behaviour;
-- observed V3 repeat and form-association behaviour.
+Batch 7G then deduplicated 15 report copies into 11 unique read-only report-
+version-2 runs. Across that set, all 25 configured sources were observed, at
+least one report covered all 25, and both `NEVER_VERIFIED` and `VERIFIED` were
+observed. It produced 225 exact V2/V3 context pairs, 219 comparable exact value
+matches, no potential mismatches, no unmatched context groups, and no duplicate
+context groups. The immutable `v3` successor therefore resolves the technical
+verification-behaviour and zero-count source-coverage blockers.
 
-The parser requires a draft mapping to retain at least one blocker. A published
-mapping must have none. Publishing this version therefore requires a new,
-reviewed document change after the safe test-tenant probe and business-rule
-review; the code does not silently treat the current assumptions as approved.
+Batch 7H records the project decisions that resolve the two remaining business
+blockers. Form associations use `srcRepeatSequenceNumber` as the authoritative
+repeat identity. `associatedRepeatSequenceNumber` is not a fallback and cannot
+redirect a mapped row. A relevant association with a missing or invalid source
+sequence rejects the subject snapshot. The current Stage 1 fields, status,
+due-date, and retention rules are also formally approved.
+
+The decisions are bound to the `v3` fingerprint and sanitized Batch 7G evidence
+in
+`config/clinical-one/evidence/zero2-test-stage1-1.0.0.37-v3-business-approval-20260808.json`.
+They produce immutable successor `v4`; `v3` remains unchanged and `DRAFT`.
 
 ## Runtime boundary
 
@@ -76,22 +98,27 @@ The mapping engine accepts only already-validated `ClinicalOneItem` and
 1. rejects a subject study version outside the mapping;
 2. filters to configured item IDs;
 3. rejects a configured item returned under an unexpected visit or form;
-4. groups configured rows by event/form repeat identity;
-5. selects and derives the configured fields;
-6. emits typed, persistence-ready, sanitized observations.
+4. matches relevant V3 form associations by source event, form, and item;
+5. filters associated link candidates by the source repeat sequence only;
+6. rejects missing or invalid relevant source sequences instead of guessing;
+7. groups the remaining configured rows by event/form repeat identity;
+8. selects and derives the configured fields;
+9. emits typed, persistence-ready, sanitized observations.
 
 Unknown API items are ignored and never copied to observations. A latest
 `REMOVED`, `CLEARED`, or `DELETED` operation produces no current observation,
 so snapshot replacement can remove the previous value.
 
-## Deliberately not enabled yet
+## Normal runtime deliberately not enabled
 
-- no OAuth or Clinical One request during development or testing;
-- no automatic or manual real-tenant synchronization;
-- no `PUBLISHED` mapping;
+- no OAuth or Clinical One request during Batch 7H/7I development testing;
+- no completed manual real-tenant UAT yet;
+- no persistent runtime selection of published `v4`;
+- no enabled API or scheduler gate;
 - no Stage 2 mapping.
 
 The existing API client is composed with this mapping's required item IDs and
 association visit IDs behind a separate runtime gate. Sanitized snapshots are
-now projected into the Stage 1 effective-field and status models. Real API use
-remains disabled pending customer approval.
+now projected into the Stage 1 effective-field and status models. Batch 7I
+provides a one-time controlled UAT runner, but real API use remains disabled in
+the base runtime pending that local result and a separate activation decision.

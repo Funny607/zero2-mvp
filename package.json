@@ -1,7 +1,7 @@
 {
   "name": "zero2-mvp-backend",
   "version": "2.8.0-rc.1",
-  "description": "ZERO2 Monitoring Dashboard - frozen backend release candidate with a Clinical One demo source",
+  "description": "ZERO2 Monitoring Dashboard with guarded Clinical One TEST integration",
   "private": true,
   "license": "UNLICENSED",
   "engines": {
@@ -29,6 +29,11 @@
     "db:verify": "node --env-file-if-exists=.env scripts/verify-database.mjs",
     "c1:mapping:validate": "node --import tsx scripts/validate-clinical-one-mapping.ts",
     "c1:probe": "node --env-file-if-exists=.env --import tsx scripts/probe-clinical-one-contract.ts",
+    "c1:evidence:aggregate": "node --import tsx scripts/aggregate-clinical-one-probe-evidence.ts",
+    "c1:uat": "node --env-file-if-exists=.env --import tsx scripts/run-clinical-one-stage1-uat.ts",
+    "c1:uat:approved-subject": "node --env-file-if-exists=.env --import tsx scripts/run-clinical-one-stage1-uat.ts",
+    "c1:uat:accept": "node --import tsx scripts/accept-clinical-one-stage1-uat.ts",
+    "c1:uat:inspect": "node --import tsx scripts/inspect-clinical-one-uat-acceptance.ts",
     "c1:e2e": "node scripts/verify-clinical-one-e2e.mjs",
     "contract:generate": "npm run build && node scripts/backend-contract.mjs generate",
     "contract:check": "node scripts/backend-contract.mjs verify",
@@ -44,6 +49,7 @@
     "web:build": "npm --prefix web run build",
     "verify:web": "npm run web:test && npm run web:build",
     "verify:all": "npm run verify && npm run verify:web",
+    "verify:batch7": "npm run lint:check && npm run verify:all && npm audit --audit-level=high && npm --prefix web audit --audit-level=high",
     "db:validate": "node --env-file-if-exists=.env scripts/validate-prisma-schema.mjs",
     "verify:deps": "node -e \"require('prisma/package.json'); require('@prisma/client/package.json'); console.log('Prisma deps found')\""
   },

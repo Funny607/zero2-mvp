@@ -89,6 +89,7 @@ async function verifyRepositoryHygiene() {
     if (/(^|\/)\.env\.example$/.test(normalized)) return false;
     return (
       /(^|\/)\.env(?:\.|$)/.test(normalized) ||
+      /(^|\/)clinical_one\.json$/i.test(normalized) ||
       /(^|\/)(node_modules|dist|data\/uploads)(\/|$)/.test(normalized) ||
       /(^|\/)(real-data|private-data|sensitive-data)(\/|$)/.test(normalized) ||
       /(^|\/)(Subject Data|clinical-one-export|c1-export)/i.test(normalized) ||
@@ -150,9 +151,10 @@ function verifyRuntimeSecurityConfiguration() {
 }
 
 async function verifyDeploymentDefaults() {
-  const [dockerfile, compose, envExample] = await Promise.all([
+  const [dockerfile, compose, uatCompose, envExample] = await Promise.all([
     readFile(join(PROJECT_ROOT, 'Dockerfile'), 'utf8'),
     readFile(join(PROJECT_ROOT, 'docker-compose.yml'), 'utf8'),
+    readFile(join(PROJECT_ROOT, 'docker-compose.c1-uat.yml'), 'utf8'),
     readFile(join(PROJECT_ROOT, '.env.example'), 'utf8'),
   ]);
   assert.match(dockerfile, /\nUSER node\r?\n/);
@@ -160,6 +162,36 @@ async function verifyDeploymentDefaults() {
   assert.match(compose, /condition: service_healthy/);
   assert.match(envExample, /^ENABLE_API_DOCS=false$/m);
   assert.doesNotMatch(envExample, /^CORS_ORIGIN=\*$/m);
+  assert.match(envExample, /^C1_API_SYNC_ENABLED=false$/m);
+  assert.match(envExample, /^C1_SYNC_SCHEDULE_ENABLED=false$/m);
+  assert.match(
+    envExample,
+    /^C1_SYNC_MAPPING_VERSION=zero2-test-stage1-1\.0\.0\.37-v1$/m,
+  );
+  assert.match(envExample, /^C1_SYNC_UAT_ACCEPTANCE_ID=$/m);
+  assert.match(envExample, /^C1_SYNC_UAT_ACCEPTANCE_FINGERPRINT=$/m);
+  assert.equal(
+    [...uatCompose.matchAll(/C1_API_SYNC_ENABLED:\s*"true"/g)].length,
+    2,
+  );
+  assert.equal(
+    [...uatCompose.matchAll(/C1_SYNC_SCHEDULE_ENABLED:\s*"false"/g)].length,
+    2,
+  );
+  assert.equal(
+    [...uatCompose.matchAll(/JOB_MAX_ATTEMPTS:\s*"1"/g)].length,
+    2,
+  );
+  assert.equal(
+    [...uatCompose.matchAll(/C1_SYNC_UAT_ACCEPTANCE_ID:\s*""/g)].length,
+    2,
+  );
+  assert.equal(
+    [...uatCompose.matchAll(/C1_SYNC_UAT_ACCEPTANCE_FINGERPRINT:\s*""/g)]
+      .length,
+    2,
+  );
+  assert.doesNotMatch(uatCompose, /^\s*(?:ports|volumes):/m);
 }
 
 function expectedAllowedRoles(rolePermissions, permissions, isPublic) {

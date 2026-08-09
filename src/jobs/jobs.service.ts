@@ -3,6 +3,8 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import {
   BackgroundJob,
@@ -31,6 +33,8 @@ import {
   parseClinicalOneSyncJobPayload,
 } from '../clinical-one/clinical-one-sync.types';
 import { ClinicalOneMode } from '../clinical-one/clinical-one.types';
+import { ClinicalOneSyncError } from '../clinical-one/clinical-one.errors';
+import { ClinicalOneUatAcceptanceProvider } from '../clinical-one/clinical-one-uat-acceptance.provider';
 import { JobListQueryDto } from './job-query.dto';
 
 const TERMINAL_JOB_STATUSES = new Set<JobStatus>([
@@ -42,7 +46,11 @@ const TERMINAL_JOB_STATUSES = new Set<JobStatus>([
 
 @Injectable()
 export class JobQueueService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional()
+    private readonly uatAcceptanceProvider?: ClinicalOneUatAcceptanceProvider,
+  ) {}
 
   async list(query: JobListQueryDto) {
     const where = {
@@ -398,7 +406,10 @@ export class JobQueueService {
       if (current.status !== JobStatus.RUNNING || current.lockedBy !== workerId) {
         throw new Error('Job lease was lost before failure handling');
       }
-      const shouldRetry = current.attemptCount < current.maxAttempts;
+      const retryable =
+        !(error instanceof ClinicalOneSyncError) || error.retryable;
+      const shouldRetry =
+        retryable && current.attemptCount < current.maxAttempts;
       const status = shouldRetry ? JobStatus.RETRY_WAIT : JobStatus.FAILED;
       const retryDelay = Math.min(
         3600,
@@ -487,6 +498,27 @@ export class JobQueueService {
       const current = await transaction.backgroundJob.findUnique({ where: { id } });
       if (!current) throw new NotFoundException('Background job not found');
       this.assertRetryPermission(current.type, user);
+      if (current.type === BackgroundJobType.C1_INCREMENTAL_SYNC) {
+        const payload = parseClinicalOneSyncJobPayload(current.payloadJson);
+        if (payload.source === ClinicalOneSyncSource.API) {
+          if (!this.uatAcceptanceProvider) {
+            throw new ServiceUnavailableException(
+              'Clinical One UAT acceptance is unavailable (UAT_ACCEPTANCE_INVALID)',
+            );
+          }
+          try {
+            await this.uatAcceptanceProvider.assertAuthorized(payload);
+          } catch (error) {
+            const code =
+              error instanceof ClinicalOneSyncError
+                ? error.code
+                : 'UAT_ACCEPTANCE_INVALID';
+            throw new ServiceUnavailableException(
+              `Clinical One retry is not accepted (${code})`,
+            );
+          }
+        }
+      }
       if (
         current.status !== JobStatus.FAILED &&
         current.status !== JobStatus.CANCELLED

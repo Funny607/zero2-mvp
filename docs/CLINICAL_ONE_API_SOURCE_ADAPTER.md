@@ -1,8 +1,9 @@
 # Clinical One API source adapter
 
 Status: implemented, wired into the durable worker, and disabled by default.
-No credential, ZERO2 tenant, or real subject request was used to develop or
-test this adapter.
+Batch 7I adds a separate one-time TEST-tenant UAT runner. No credential, ZERO2
+tenant request, or real subject request was used while developing or verifying
+the runner in this workspace.
 
 ## Runtime flow
 
@@ -14,16 +15,20 @@ For an internal `C1_INCREMENTAL_SYNC` job whose source is `API`, the worker:
    parser;
 3. requires the mapping to be `PUBLISHED`, have no activation blockers, and
    match the job's study and mode;
-4. only then loads Clinical One credentials and creates a client whose
+4. requires either the exact narrow Batch 7I evidence-establishment profile or
+   an immutable Batch 7J acceptance record whose selected ID and canonical
+   SHA-256 match, and restricts normal execution to manual incremental TEST;
+5. only then loads Clinical One credentials and creates a client whose
    configured study and mode must also match the job;
-5. requests the configured new-subject event plus `DataElement_Change` and
+6. requests the configured new-subject event plus `DataElement_Change` and
    `Visit_Complete` for the job's UTC window;
-6. deduplicates discovered subject IDs in response order;
-7. loads the allowlisted V7 subject identity, the 25 mapped V2 item IDs, and
-   V3 data elements for the three mapped association visits;
-8. runs the versioned mapping and privacy transforms before returning the
+7. deduplicates discovered subject IDs in response order;
+8. loads the allowlisted V7 subject identity, the 25 mapped V2 item IDs, and
+   V3 data elements plus form associations for the three mapped association
+   visits;
+9. runs the versioned mapping and privacy transforms before returning the
    snapshot to durable persistence;
-9. projects the sanitized snapshot into the existing Stage 1 effective fields,
+10. projects the sanitized snapshot into the existing Stage 1 effective fields,
    status, counters, and traffic light.
 
 The client instance is reused within the worker provider, so discovery and
@@ -32,40 +37,57 @@ are fingerprinted, deeply frozen, and cached by version within the process.
 
 ## Fail-closed activation boundary
 
-The API source currently cannot reach a tenant for two independent reasons:
+The API source cannot reach a tenant under the checked-in defaults for three
+independent reasons:
 
 - `.env.example` sets `C1_API_SYNC_ENABLED=false`;
-- the only checked-in ZERO2 mapping is `DRAFT` and retains four explicit
-  activation blockers.
+- `.env.example` deliberately keeps `C1_SYNC_MAPPING_VERSION` on immutable
+  draft `v1`, even though approved immutable `v4` is now `PUBLISHED`.
+- `.env.example` leaves both Batch 7J acceptance selection values blank.
 
 When the gate is false, the worker rejects the job before run acquisition,
 mapping access, credential loading, or network access. When the gate is true
-but the mapping remains draft, the adapter rejects it before credential loading
-or network access. Invalid mapping, study, mode, client context, and subject
-identity conditions produce sanitized error codes without response values.
+but the selected mapping remains draft, the adapter rejects it before
+credential loading or network access. Invalid mapping, study, mode, client
+context, subject identity, and UAT-acceptance conditions produce sanitized
+error codes without response values. Acceptance gate errors are non-retryable.
 
-Do not activate the source by changing only the environment flag. Activation
-requires all of the following:
+Do not activate the source by changing only the environment flag. Batch 7H
+completes the first three prerequisites below. Batch 7I provides the guarded
+workflow for prerequisites 4–5, but they are complete only after the local
+sanitized report passes:
 
-1. a successful narrow read-only contract probe that observes the study
-   version, V2 representation, V3 verification behaviour, and repeat contract;
-2. business approval for the Stage 1 selection/calculation and retention rules;
-3. a newly reviewed mapping version with `status: PUBLISHED` and no blockers;
-4. approved secret injection and exact API/token host allowlists;
-5. successful schema-only UAT with an approved test subject.
+1. documented approval of the observed repeat-association meaning — complete;
+2. business approval for the Stage 1 selection/calculation and retention rules
+   — complete;
+3. a newly reviewed mapping version with `status: PUBLISHED` and no blockers —
+   complete as immutable `v4`;
+4. approved external secret injection and exact API/token host allowlists;
+5. successful bounded UAT through discovery, sanitized persistence, Stage 1
+   projection, Dashboard, audit, cursor, and cleanup checks.
 
 The contract probe is intentionally separate from this adapter. It may load a
 `DRAFT` mapping to determine what to request, but it never persists or projects
 subject values and cannot enable scheduled synchronization.
+
+The Batch 7I runner uses `docker-compose.c1-uat.yml` only for its API and worker
+containers. It requires an existing healthy local stack, keeps the persistent
+schedule disabled, selects exact published `v4`, performs one manual
+incremental run, then recreates both containers from base `docker-compose.yml`.
+See `CLINICAL_ONE_BATCH7I_CONTROLLED_UAT.md`.
+The strict report and immutable-record workflow is documented in
+`CLINICAL_ONE_BATCH7J_UAT_ACCEPTANCE_GATE.md`.
 
 ## Known contract limits
 
 - V3 is requested once for each mapped visit without `eventInstanceNum`, based
   on the documented optional parameter. The tenant probe must confirm that this
   returns all required event instances.
-- The adapter consumes V3 `dataElements`. It deliberately does not use
-  `formsAssociations` to resolve repeats while the repeat contract is still an
-  activation blocker.
+- The adapter passes V3 `dataElements` and `formsAssociations` to the mapping
+  engine. For the approved link source, `srcRepeatSequenceNumber` is
+  authoritative. `associatedRepeatSequenceNumber` is never used as a fallback;
+  missing or invalid relevant source sequence data rejects the subject
+  snapshot.
 - The permission-controlled manual and scheduled control plane is implemented,
   but it cannot activate this API adapter while either fail-closed gate remains
   blocked. See `CLINICAL_ONE_SYNC_CONTROL_PLANE.md`.
@@ -79,8 +101,9 @@ The projection transaction and identity rules are documented in
 
 All adapter tests use an in-memory client mock. They verify the disabled and
 draft paths, event-window discovery, deduplication, exact mapped item/visit
-allowlists, cached client use, study-context checks, subject identity checks,
-and presence-only privacy transforms.
+allowlists, form-association delivery, source-sequence selection, cached client
+use, study-context checks, subject identity checks, and presence-only privacy
+transforms.
 
 ```bash
 npm test -- --runInBand src/clinical-one/api-clinical-one-sync.source.spec.ts

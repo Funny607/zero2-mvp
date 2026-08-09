@@ -15,6 +15,7 @@ import {
   ClinicalOneSubjectSnapshotInput,
 } from './clinical-one-sync.types';
 import {
+  ClinicalOneFormAssociation,
   ClinicalOneItem,
   ClinicalOneSubjectIdentity,
   ClinicalOneVisitDataElement,
@@ -28,6 +29,7 @@ export interface ClinicalOneMappingInput {
   studyVersion: string;
   items: ClinicalOneItem[];
   associationDataElements: ClinicalOneVisitDataElement[];
+  formAssociations: ClinicalOneFormAssociation[];
 }
 
 export interface ClinicalOneSubjectMappingInput
@@ -53,6 +55,10 @@ interface SelectedValue {
 
 function invalidContract(): never {
   throw new ClinicalOneContractError('mapped item');
+}
+
+function invalidAssociation(): never {
+  throw new ClinicalOneContractError('form association');
 }
 
 function normalized(value: unknown): string {
@@ -243,6 +249,64 @@ function assertKnownItemLocations(
       invalidContract();
     }
   }
+}
+
+function associationMatchesSource(
+  source: ClinicalOneMappingSource,
+  association: ClinicalOneFormAssociation,
+): boolean {
+  return (
+    association.srcEventId === source.visitId &&
+    association.srcFormId === source.formId &&
+    association.srcItemId === source.itemId
+  );
+}
+
+function applyRepeatAssociationRule(
+  mapping: ClinicalOneMappingDocument,
+  input: ClinicalOneMappingInput,
+  candidates: Map<string, Candidate[]>,
+): void {
+  const rule = mapping.repeatAssociationRule;
+  if (!rule) return;
+  const source = mapping.sources.find(
+    (entry) => entry.sourceKey === rule.associationSourceKey,
+  );
+  if (!source) invalidAssociation();
+
+  const sourceSequenceNumbers = new Set<number>();
+  for (const association of input.formAssociations.filter((entry) =>
+    associationMatchesSource(source, entry),
+  )) {
+    if (
+      (association.srcStudyVersion !== undefined &&
+        association.srcStudyVersion !== null &&
+        association.srcStudyVersion !== input.studyVersion) ||
+      !Number.isSafeInteger(association.srcRepeatSequenceNumber) ||
+      (association.srcRepeatSequenceNumber as number) < 1
+    ) {
+      invalidAssociation();
+    }
+    sourceSequenceNumbers.add(association.srcRepeatSequenceNumber as number);
+  }
+
+  const sourceCandidates = candidates.get(source.sourceKey) ?? [];
+  if (
+    sourceCandidates.some(
+      (candidate) =>
+        candidate.repeatSequenceNumber === null ||
+        !Number.isSafeInteger(candidate.repeatSequenceNumber) ||
+        candidate.repeatSequenceNumber < 1,
+    )
+  ) {
+    invalidAssociation();
+  }
+  candidates.set(
+    source.sourceKey,
+    sourceCandidates.filter((candidate) =>
+      sourceSequenceNumbers.has(candidate.repeatSequenceNumber!),
+    ),
+  );
 }
 
 function selectCandidate(
@@ -560,7 +624,8 @@ export function mapClinicalOneObservations(
   if (
     !mapping.studyVersions.includes(input.studyVersion) ||
     !Array.isArray(input.items) ||
-    !Array.isArray(input.associationDataElements)
+    !Array.isArray(input.associationDataElements) ||
+    !Array.isArray(input.formAssociations)
   ) {
     throw new ClinicalOneConfigError(
       'Clinical One subject study version is not mapped',
@@ -580,6 +645,7 @@ export function mapClinicalOneObservations(
   for (const source of mapping.sources) {
     candidates.set(source.sourceKey, candidatesForSource(source, input));
   }
+  applyRepeatAssociationRule(mapping, input, candidates);
 
   const observations: ClinicalOneSnapshotObservationInput[] = [];
   for (const field of mapping.fields.filter((entry) => entry.enabled)) {
@@ -621,6 +687,7 @@ export function mapClinicalOneSubjectSnapshot(
       studyVersion: input.subject.studyVersion,
       items: input.items,
       associationDataElements: input.associationDataElements,
+      formAssociations: input.formAssociations,
     }),
   };
 }

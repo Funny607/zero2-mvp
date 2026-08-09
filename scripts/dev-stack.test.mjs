@@ -126,6 +126,262 @@ test('PowerShell Docker verification diagnoses credential mismatch without delet
   assert.doesNotMatch(source, /&\s*docker\s+volume\s+rm/i);
 });
 
+test('Clinical One Stage B PowerShell runner keeps subject selection process-local', async () => {
+  const source = await readFile(
+    join(projectRoot, 'scripts', 'run-clinical-one-stage-b.ps1'),
+    'utf8',
+  );
+  assert.match(source, /Read-Host "Input one approved Clinical One TEST subject number"/);
+  assert.match(source, /\$env:C1_PROBE_SUBJECT_NUMBER\s*=\s*\$SubjectNumber/);
+  assert.match(
+    source,
+    /\$env:C1_PROBE_MAPPING_VERSION\s*=\s*\$MappingVersion/,
+  );
+  assert.match(source, /zero2-test-stage1-1\.0\.0\.37-v3/);
+  assert.match(source, /Remove-Item Env:C1_PROBE_SUBJECT_ID/);
+  assert.match(source, /finally\s*\{/);
+  assert.match(source, /Remove-Item Env:C1_PROBE_SUBJECT_NUMBER/);
+  assert.match(source, /Remove-Item Env:C1_PROBE_MAPPING_VERSION/);
+  assert.doesNotMatch(source, /Write-(?:Host|Output)[^\r\n]*\$SubjectNumber/i);
+  assert.doesNotMatch(source, /Set-Content|Add-Content|Out-File/);
+});
+
+test('Batch 7H publication preserves fail-closed Clinical One defaults', async () => {
+  const source = await readFile(join(projectRoot, '.env.example'), 'utf8');
+  assert.equal(value(source, 'C1_API_SYNC_ENABLED'), 'false');
+  assert.equal(value(source, 'C1_SYNC_SCHEDULE_ENABLED'), 'false');
+  assert.equal(
+    value(source, 'C1_SYNC_MAPPING_VERSION'),
+    'zero2-test-stage1-1.0.0.37-v1',
+  );
+  assert.equal(
+    value(source, 'C1_PROBE_MAPPING_VERSION'),
+    'zero2-test-stage1-1.0.0.37-v3',
+  );
+});
+
+test('Batch 7I UAT override is explicit, temporary, and schedule-disabled', async () => {
+  const source = await readFile(
+    join(projectRoot, 'docker-compose.c1-uat.yml'),
+    'utf8',
+  );
+  assert.equal([...source.matchAll(/C1_UAT_ACTIVE:\s*"true"/g)].length, 2);
+  assert.equal(
+    [...source.matchAll(/C1_API_SYNC_ENABLED:\s*"true"/g)].length,
+    2,
+  );
+  assert.equal(
+    [...source.matchAll(/C1_SYNC_SCHEDULE_ENABLED:\s*"false"/g)].length,
+    2,
+  );
+  assert.equal(
+    [...source.matchAll(/C1_SYNC_MAPPING_VERSION:\s*zero2-test-stage1-1\.0\.0\.37-v4/g)]
+      .length,
+    2,
+  );
+  assert.equal([...source.matchAll(/JOB_MAX_ATTEMPTS:\s*"1"/g)].length, 2);
+  assert.equal([...source.matchAll(/MAX_C1_RETRIES:\s*"1"/g)].length, 2);
+  assert.equal(
+    [...source.matchAll(/C1_SYNC_UAT_ACCEPTANCE_ID:\s*""/g)].length,
+    2,
+  );
+  assert.equal(
+    [...source.matchAll(/C1_SYNC_UAT_ACCEPTANCE_FINGERPRINT:\s*""/g)]
+      .length,
+    2,
+  );
+  assert.equal(
+    [...source.matchAll(/STATUS_RECALC_ENABLED:\s*"false"/g)].length,
+    2,
+  );
+  assert.equal(
+    [...source.matchAll(/CLINICAL_ONE_CLIENT_ID:\s*"\$\{CLINICAL_ONE_CLIENT_ID:\?/g)]
+      .length,
+    2,
+  );
+  assert.equal(
+    [...source.matchAll(/CLINICAL_ONE_CLIENT_SECRET:\s*"\$\{CLINICAL_ONE_CLIENT_SECRET:\?/g)]
+      .length,
+    2,
+  );
+  assert.doesNotMatch(source, /^\s*(?:ports|volumes):/m);
+});
+
+test('Batch 7I runner keeps credentials process-local and always restores the base runtime', async () => {
+  const [runner, wrapper] = await Promise.all([
+    readFile(
+      join(projectRoot, 'scripts', 'run-clinical-one-stage1-uat.ts'),
+      'utf8',
+    ),
+    readFile(
+      join(projectRoot, 'scripts', 'run-clinical-one-stage1-uat.ps1'),
+      'utf8',
+    ),
+  ]);
+
+  assert.match(runner, /RUN_ZERO2_TEST_UAT/);
+  assert.match(runner, /installClinicalOneProbeCredentials/);
+  assert.match(runner, /credentialSource\s*!==\s*'EXTERNAL_JSON'/);
+  assert.match(runner, /docker-compose\.c1-uat\.yml/);
+  assert.match(runner, /refreshFailClosedRuntime/);
+  assert.match(
+    runner,
+    /Refreshing the fail-closed API and worker from the current source/,
+  );
+  assert.match(runner, /Restoring the fail-closed base runtime/);
+  assert.match(runner, /--force-recreate/);
+  assert.match(runner, /restoreSensitiveEnvironment/);
+  assert.match(runner, /buildClinicalOneUatReport/);
+  assert.match(runner, /buildFailedClinicalOneUatReport/);
+  assert.equal([...runner.matchAll(/\bwriteFile\s*\(/g)].length, 1);
+  assert.match(runner, /await writeFile\(reportPath, serializedReport,/);
+  assert.match(runner, /UAT_REPORT_DIRECTORY[\s\S]*clinical-one-uat/);
+  assert.match(runner, /relative\(UAT_REPORT_DIRECTORY, path\)/);
+  assert.match(runner, /flag:\s*'wx'/);
+  assert.match(runner, /mode:\s*0o600/);
+  assert.doesNotMatch(runner, /appendFile/);
+  assert.doesNotMatch(
+    runner,
+    /writeFile\([^;]*(?:clientSecret|clientId|accessToken|credential)/i,
+  );
+  assert.doesNotMatch(runner, /console\.(?:log|error|warn)/);
+  assert.doesNotMatch(runner, /response\.text\s*\(/);
+
+  assert.match(wrapper, /Read-Host "Type RUN_ZERO2_TEST_UAT to continue"/);
+  assert.match(wrapper, /\$env:C1_CREDENTIAL_FILE\s*=\s*\$resolvedCredentialPath/);
+  assert.match(wrapper, /\$env:C1_UAT_REPORT_PATH\s*=\s*\$reportPath/);
+  assert.match(wrapper, /finally\s*\{/);
+  assert.match(wrapper, /Remove-Item -LiteralPath "Env:\$name"/);
+  assert.doesNotMatch(wrapper, /Get-Content|ConvertFrom-Json/);
+  assert.doesNotMatch(wrapper, /Set-Content|Add-Content|Out-File/);
+});
+
+test('Batch 7K approved-subject UAT is exact, single-run, cursor-safe, and temporary', async () => {
+  const [compose, runner, wrapper, sourceAdapter] = await Promise.all([
+    readFile(
+      join(projectRoot, 'docker-compose.c1-approved-subject-uat.yml'),
+      'utf8',
+    ),
+    readFile(
+      join(projectRoot, 'scripts', 'run-clinical-one-stage1-uat.ts'),
+      'utf8',
+    ),
+    readFile(
+      join(projectRoot, 'scripts', 'run-clinical-one-approved-subject-uat.ps1'),
+      'utf8',
+    ),
+    readFile(
+      join(projectRoot, 'src', 'clinical-one', 'api-clinical-one-sync.source.ts'),
+      'utf8',
+    ),
+  ]);
+
+  assert.equal(
+    [...compose.matchAll(/C1_APPROVED_SUBJECT_UAT_ACTIVE:\s*"true"/g)].length,
+    2,
+  );
+  assert.equal([...compose.matchAll(/C1_UAT_ACTIVE:\s*"false"/g)].length, 2);
+  assert.equal(
+    [...compose.matchAll(/C1_UAT_APPROVED_SUBJECT_NUMBER:\s*"\$\{C1_UAT_APPROVED_SUBJECT_NUMBER:\?/g)]
+      .length,
+    2,
+  );
+  assert.equal(
+    [...compose.matchAll(/C1_API_SYNC_ENABLED:\s*"true"/g)].length,
+    2,
+  );
+  assert.equal(
+    [...compose.matchAll(/C1_SYNC_SCHEDULE_ENABLED:\s*"false"/g)].length,
+    2,
+  );
+  assert.equal([...compose.matchAll(/JOB_MAX_ATTEMPTS:\s*"1"/g)].length, 2);
+  assert.equal([...compose.matchAll(/MAX_C1_RETRIES:\s*"1"/g)].length, 2);
+  assert.doesNotMatch(compose, /^\s*(?:ports|volumes):/m);
+
+  assert.match(runner, /RUN_ZERO2_APPROVED_SUBJECT_UAT/);
+  assert.match(runner, /execution:\s*'REPROCESS'/);
+  assert.match(runner, /cursorCheckpointsEqual/);
+  assert.match(runner, /buildClinicalOneApprovedSubjectUatReport/);
+  assert.match(runner, /clinical-one-approved-subject-uat/);
+  assert.match(sourceAdapter, /findSubjectIdByExactNumber\(subjectNumber\)/);
+  assert.match(sourceAdapter, /return \[subjectId\]/);
+
+  assert.match(
+    wrapper,
+    /Read-Host "Input the same approved Clinical One TEST Subject Number that passed Stage B"/,
+  );
+  assert.match(
+    wrapper,
+    /Read-Host "Type RUN_ZERO2_APPROVED_SUBJECT_UAT to continue"/,
+  );
+  assert.match(
+    wrapper,
+    /\$env:C1_UAT_APPROVED_SUBJECT_NUMBER\s*=\s*\$ApprovedSubjectNumber/,
+  );
+  assert.match(wrapper, /finally\s*\{/);
+  assert.match(wrapper, /Remove-Item -LiteralPath "Env:\$name"/);
+  assert.doesNotMatch(wrapper, /Get-Content|ConvertFrom-Json/);
+  assert.doesNotMatch(wrapper, /Set-Content|Add-Content|Out-File/);
+});
+
+test('Batch 7 manual TEST activation uses a mounted external secret and preserves independent gates', async () => {
+  const [compose, enable, disable] = await Promise.all([
+    readFile(join(projectRoot, 'docker-compose.c1-manual-test.yml'), 'utf8'),
+    readFile(
+      join(projectRoot, 'scripts', 'enable-clinical-one-manual-test-sync.ps1'),
+      'utf8',
+    ),
+    readFile(
+      join(projectRoot, 'scripts', 'disable-clinical-one-manual-test-sync.ps1'),
+      'utf8',
+    ),
+  ]);
+
+  assert.equal(
+    [...compose.matchAll(/C1_API_SYNC_ENABLED:\s*"true"/g)].length,
+    2,
+  );
+  assert.equal(
+    [...compose.matchAll(/C1_SYNC_SCHEDULE_ENABLED:\s*"false"/g)].length,
+    2,
+  );
+  assert.equal(
+    [...compose.matchAll(/C1_CREDENTIAL_FILE:\s*\/run\/secrets\/clinical_one\.json/g)]
+      .length,
+    2,
+  );
+  assert.equal(
+    [...compose.matchAll(/source:\s*clinical_one_credentials\s*\n\s*target:\s*clinical_one\.json/g)]
+      .length,
+    2,
+  );
+  assert.equal(
+    [...compose.matchAll(/C1_SYNC_UAT_ACCEPTANCE_ID:\s*"\$\{C1_SYNC_UAT_ACCEPTANCE_ID:\?/g)]
+      .length,
+    2,
+  );
+  assert.equal(
+    [...compose.matchAll(/C1_SYNC_UAT_ACCEPTANCE_FINGERPRINT:\s*"\$\{C1_SYNC_UAT_ACCEPTANCE_FINGERPRINT:\?/g)]
+      .length,
+    2,
+  );
+  assert.match(compose, /clinical_one_credentials:[\s\S]*file:\s*"\$\{C1_HOST_CREDENTIAL_FILE:\?/);
+  assert.doesNotMatch(compose, /CLINICAL_ONE_CLIENT_(?:ID|SECRET):\s*"[^"$]+"/);
+
+  assert.match(enable, /ENABLE_ZERO2_MANUAL_TEST_SYNC/);
+  assert.match(enable, /inspect-clinical-one-uat-acceptance\.ts/);
+  assert.match(enable, /manualIncrementalTestSync\s*-ne\s*\$true/);
+  assert.match(enable, /automaticTestSync\s*-ne\s*\$false/);
+  assert.match(enable, /finally\s*\{/);
+  assert.match(enable, /Remove-Item -LiteralPath "Env:\$name"/);
+  assert.doesNotMatch(enable, /Get-Content|Set-Content|Add-Content|Out-File/);
+
+  assert.match(disable, /DISABLE_ZERO2_MANUAL_TEST_SYNC/);
+  assert.match(disable, /docker-compose\.yml/);
+  assert.match(disable, /C1_API_SYNC_ENABLED==='true'/);
+  assert.match(disable, /\/run\/secrets\/clinical_one\.json/);
+});
+
 test('PowerShell smoke audit verification does not create a nested REST array', async () => {
   const source = await readFile(join(projectRoot, 'scripts', 'smoke_test.ps1'), 'utf8');
   assert.doesNotMatch(source, /\$auditEntries\s*=\s*@\(\s*Invoke-RestMethod/);

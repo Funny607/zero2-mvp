@@ -30,7 +30,7 @@ describe('ZERO2 integrated login entry point', () => {
       if (path.endsWith('/dashboard/summary')) return json({ totalSubjects: 0, complete: 0, pending: 0, missing: 0, overdue: 0, notApplicable: 0, lastSyncAt: null });
       if (path.endsWith('/subjects')) return json({ data: [], pagination: { page: 1, pageSize: 100, total: 0, totalPages: 0 } });
       if (path.endsWith('/health/system')) return json({ status: 'healthy', database: 'reachable', storage: 'writable', worker: 'reachable', activeWorkers: 1 });
-      if (path.endsWith('/subjects/stage-definitions/stage1')) return json({ stageKey: 'stage1', ruleVersion: 'stage1-v2', approvalStatus: 'PROVISIONAL', fields: [] });
+      if (path.endsWith('/subjects/stage-definitions/stage1')) return json({ stageKey: 'stage1', ruleVersion: 'stage1-v2', approvalStatus: 'APPROVED', fields: [] });
       throw new Error(`Unexpected request: ${url}`);
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -65,7 +65,7 @@ describe('ZERO2 integrated login entry point', () => {
       if (path.endsWith('/dashboard/summary')) return json({ totalSubjects: 0, complete: 0, pending: 0, missing: 0, overdue: 0, notApplicable: 0, lastSyncAt: null });
       if (path.endsWith('/subjects')) return json({ data: [], pagination: { page: 1, pageSize: 100, total: 0, totalPages: 0 } });
       if (path.endsWith('/health/system')) return json({ status: 'healthy', database: 'reachable', storage: 'writable', worker: 'reachable', activeWorkers: 1 });
-      if (path.endsWith('/subjects/stage-definitions/stage1')) return json({ stageKey: 'stage1', ruleVersion: 'stage1-v2', approvalStatus: 'PROVISIONAL', fields: [] });
+      if (path.endsWith('/subjects/stage-definitions/stage1')) return json({ stageKey: 'stage1', ruleVersion: 'stage1-v2', approvalStatus: 'APPROVED', fields: [] });
       throw new Error(`Unexpected request: ${url}`);
     }));
 
@@ -85,7 +85,7 @@ describe('ZERO2 integrated login entry point', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Field provenance' }));
     expect(await screen.findByRole('heading', { name: 'Field provenance' })).toBeInTheDocument();
-    expect(screen.getByText('Provisional Stage 1 contract')).toBeInTheDocument();
-    expect(screen.queryByText('Approved field catalogue')).not.toBeInTheDocument();
+    expect(screen.getByText('Approved Stage 1 contract')).toBeInTheDocument();
+    expect(screen.getByText('Approved field catalogue')).toBeInTheDocument();
   });
 });

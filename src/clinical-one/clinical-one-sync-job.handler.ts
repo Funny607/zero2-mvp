@@ -238,13 +238,14 @@ export class ClinicalOneSyncJobHandler {
         heartbeatLoop = null;
       }
       const code = this.errorCode(error);
+      const retryable = this.retryable(error);
       try {
         await this.persistence.recordError(
           job.id,
           attemptNumber,
           phase,
           code,
-          { retryable: this.retryable(error) },
+          { retryable },
         );
       } catch {
         // Error telemetry must not block the durable run state transition below.
@@ -254,7 +255,7 @@ export class ClinicalOneSyncJobHandler {
       } catch {
         // The worker still receives a sanitized failure and applies its retry policy.
       }
-      throw new ClinicalOneSyncError(code);
+      throw new ClinicalOneSyncError(code, retryable);
     }
   }
 
@@ -335,7 +336,9 @@ export class ClinicalOneSyncJobHandler {
     if (error instanceof ClinicalOneSyncError) {
       return ![
         'API_SOURCE_NOT_ENABLED',
+        'AUTOMATIC_SCHEDULE_NOT_APPROVED',
         'CLIENT_CONTEXT_MISMATCH',
+        'CONTROLLED_UAT_CONFIGURATION_INVALID',
         'FIXTURE_SOURCE_DISABLED',
         'INVALID_SYNC_CONTRACT',
         'MAPPING_MODE_MISMATCH',
@@ -343,6 +346,9 @@ export class ClinicalOneSyncJobHandler {
         'MAPPING_STUDY_MISMATCH',
         'RUN_PAYLOAD_MISMATCH',
         'SUBJECT_ID_MISMATCH',
+        'SYNC_EXECUTION_NOT_ACCEPTED',
+        'UAT_ACCEPTANCE_INVALID',
+        'UAT_ACCEPTANCE_NOT_CONFIGURED',
         'UNMAPPED_STUDY_VERSION',
         'UNSUPPORTED_SYNC_SOURCE',
         'WRONG_JOB_TYPE',

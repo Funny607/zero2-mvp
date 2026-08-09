@@ -1,5 +1,8 @@
 import { loadClinicalOneConfig } from './clinical-one.config';
 import { ClinicalOneConfigError } from './clinical-one.errors';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const VALID_ENVIRONMENT: NodeJS.ProcessEnv = {
   CLINICAL_ONE_DOMAIN: 'https://zero2.clinicalone.oraclecloud.com',
@@ -13,6 +16,13 @@ const VALID_ENVIRONMENT: NodeJS.ProcessEnv = {
 };
 
 describe('Clinical One configuration', () => {
+  const credentialDirectory = mkdtempSync(join(tmpdir(), 'zero2-c1-config-'));
+  const credentialPath = join(credentialDirectory, 'clinical_one.json');
+
+  afterAll(() => {
+    rmSync(credentialDirectory, { recursive: true, force: true });
+  });
+
   it('loads a validated, test-mode configuration', () => {
     const config = loadClinicalOneConfig(VALID_ENVIRONMENT);
 
@@ -42,6 +52,42 @@ describe('Clinical One configuration', () => {
     expect(config.maxRetries).toBe(2);
     expect(config.itemIdsPerRequest).toBe(25);
     expect(config.newSubjectEvent).toBe('New');
+  });
+
+  it('loads the exact two-key external credential file for the normal runtime', () => {
+    writeFileSync(
+      credentialPath,
+      JSON.stringify({ clientId: 'file-client', clientSecret: 'file-secret' }),
+      'utf8',
+    );
+    const environment = {
+      ...VALID_ENVIRONMENT,
+      CLINICAL_ONE_CLIENT_ID: '',
+      CLINICAL_ONE_CLIENT_SECRET: '',
+      C1_CREDENTIAL_FILE: credentialPath,
+    };
+
+    const config = loadClinicalOneConfig(environment);
+
+    expect(config.clientId).toBe('file-client');
+    expect(config.clientSecret).toBe('file-secret');
+  });
+
+  it('rejects ambiguous runtime credential sources without exposing either value', () => {
+    const secret = 'environment-secret-must-not-leak';
+    let failure: unknown;
+    try {
+      loadClinicalOneConfig({
+        ...VALID_ENVIRONMENT,
+        CLINICAL_ONE_CLIENT_SECRET: secret,
+        C1_CREDENTIAL_FILE: credentialPath,
+      });
+    } catch (error) {
+      failure = error;
+    }
+
+    expect(failure).toBeInstanceOf(ClinicalOneConfigError);
+    expect(String(failure)).not.toContain(secret);
   });
 
   it.each([
