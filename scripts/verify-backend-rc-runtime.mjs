@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { performance } from 'node:perf_hooks';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
@@ -143,8 +143,8 @@ function sortedJson(value) {
   return JSON.stringify([...value].sort());
 }
 
-function routePolicy(method, path) {
-  const policy = authorization.routes.find(
+function routePolicy(method, path, document = authorization) {
+  const policy = document.routes.find(
     (route) => route.method === method && route.path === path,
   );
   assert.ok(policy, `Frozen authorization policy missing for ${method} ${path}`);
@@ -157,10 +157,14 @@ function policySignature(policy) {
   return policy.permissions.join(',');
 }
 
-const probes = [
+export const probes = [
   {
     policy: ['GET', '/api/v1/auth/me'],
     request: { method: 'GET', path: '/auth/me' },
+  },
+  {
+    policy: ['GET', '/api/v1/health/operations'],
+    request: { method: 'GET', path: '/health/operations' },
   },
   {
     policy: ['GET', '/api/v1/audit'],
@@ -258,7 +262,39 @@ const probes = [
       body: { execution: 'NOT_A_REAL_EXECUTION' },
     },
   },
+  {
+    policy: ['GET', '/api/v1/users'],
+    request: { method: 'GET', path: '/users?page=1&pageSize=1' },
+  },
 ];
+
+export function verifyAuthorizationProbeCoverage(
+  document = authorization,
+  runtimeProbes = probes,
+) {
+  const frozenSignatures = new Set(
+    document.routes
+      .filter((route) => !route.public)
+      .map(policySignature),
+  );
+  const probeSignatures = new Set(
+    runtimeProbes.map((probe) => {
+      const [method, path] = probe.policy;
+      return policySignature(routePolicy(method, path, document));
+    }),
+  );
+  const sortedFrozenSignatures = [...frozenSignatures].sort();
+  const sortedProbeSignatures = [...probeSignatures].sort();
+  assert.deepEqual(
+    sortedProbeSignatures,
+    sortedFrozenSignatures,
+    'Runtime probes do not cover every frozen authorization policy shape',
+  );
+  return {
+    frozenSignatures: sortedFrozenSignatures,
+    probeSignatures: sortedProbeSignatures,
+  };
+}
 
 async function loginUsers() {
   const sessions = new Map();
@@ -411,19 +447,7 @@ async function verifyResponseContracts(adminToken) {
 }
 
 async function verifyAuthorizationMatrix(sessions) {
-  const frozenSignatures = new Set(
-    authorization.routes
-      .filter((route) => !route.public)
-      .map(policySignature),
-  );
-  const probeSignatures = new Set(
-    probes.map((probe) => policySignature(routePolicy(...probe.policy))),
-  );
-  assert.deepEqual(
-    [...probeSignatures].sort(),
-    [...frozenSignatures].sort(),
-    'Runtime probes do not cover every frozen authorization policy shape',
-  );
+  verifyAuthorizationProbeCoverage();
 
   let decisions = 0;
   for (const user of users) {
@@ -529,7 +553,14 @@ async function main() {
   console.log('ZERO2 backend Release Candidate runtime verification passed.');
 }
 
-main().catch((error) => {
-  console.error(error instanceof Error ? error.stack || error.message : error);
-  process.exitCode = 1;
-});
+const isMain = Boolean(
+  process.argv[1]
+  && pathToFileURL(resolve(process.argv[1])).href === import.meta.url,
+);
+
+if (isMain) {
+  main().catch((error) => {
+    console.error(error instanceof Error ? error.stack || error.message : error);
+    process.exitCode = 1;
+  });
+}
