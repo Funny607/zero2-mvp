@@ -73,12 +73,18 @@ Batch 8B adds a synthetic Stage 1 end-to-end business UAT, completes the React
 personal saved-view workflow, closes direct-navigation synchronization gaps for
 `READ_ONLY`, and runs the ten-journey acceptance in Docker CI. It neither reads
 Clinical One credentials nor changes the Batch 7 real-tenant acceptance state.
+Batch 8C replaces the historical backend-only packaging assumption with a
+complete-product source release gate. It binds a sanitized ten-journey Batch 8B
+PASS report to the release manifest by SHA-256, packages the React web app, API,
+worker, migrations, contracts, tools, and documentation together, and preserves
+the honest fail-closed Clinical One and excluded-SSO boundaries.
 
 ## Documentation
 
 - [Current authoritative product scope](docs/CURRENT_PRODUCT_SCOPE.md)
 - [Batch 8A scope and traceability gate](docs/BATCH8A_SCOPE_TRACEABILITY.md)
 - [Batch 8B Stage 1 business acceptance](docs/BATCH8B_STAGE1_BUSINESS_UAT.md)
+- [Batch 8C complete product release gate](docs/BATCH8C_PRODUCT_RELEASE_GATE.md)
 - [Sprint 1 implementation, corrected problems, and improvement roadmap](docs/SPRINT1_IMPLEMENTATION_FIXES_AND_ROADMAP.md)
 - [Backend API reference](docs/API_REFERENCE.md)
 - [Code-audit handoff, preserved behaviour, and remaining approvals](docs/CODE_AUDIT_HANDOFF.md)
@@ -127,8 +133,8 @@ the supplied Clinical One long-form data:
 - PostgreSQL backup restored into an isolated database with all compared table
   counts matching.
 
-The current Batch 7 release qualification has passed 74 backend Jest suites
-(425 tests), 42 foundation/contract tests, 4 frontend Vitest files (17 tests),
+The current Batch 8C source qualification has passed 74 backend Jest suites
+(425 tests), 65 foundation/contract tests, 4 frontend Vitest files (21 tests),
 both production builds, ESLint, Prisma client generation/schema validation,
 the frozen 62-path/67-operation OpenAPI contract, and all 67 route authorization
 policies. Production, complete backend, and complete reference-client npm
@@ -138,9 +144,13 @@ and five scope-drift tests. `npm run verify:batch8a` runs the scope gate togethe
 with the complete Batch 7 regression, builds, contracts, lint, and dependency
 audits.
 Batch 8B adds 10 executable Stage 1 business journeys over 26 frozen API
-operations, nine UAT contract/safety tests, and four additional web tests.
+operations, 12 UAT contract/safety tests, and four additional web tests.
 `npm run verify:batch8b` retains the complete Batch 8A qualification and adds
 the UAT contract gate; the Docker CI job also executes the live synthetic path.
+Batch 8C adds six product-release and sanitized-evidence tests, a complete
+eight-component source artifact contract, and a clean-main package generator.
+`npm run verify:batch8c` retains every earlier gate and adds the release contract
+verification.
 Coverage includes durable sync windows, scheduling claims, cursor/lease safety, API/mapping gates,
 snapshot projection, report projection, permissions, DTOs, worker ownership,
 dependency health, import integration, sensitive-detail contracts, web API
