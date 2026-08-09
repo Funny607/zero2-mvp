@@ -517,6 +517,29 @@ test('extended PowerShell tests pass platform-native paths to external Python', 
     orchestrator,
     /\$ProjectRoot\\zero2_extended_test_pack\\run_extended_tests\.ps1/,
   );
+
+  const pytestConfiguration = await readFile(
+    join(projectRoot, 'zero2_extended_test_pack', 'pytest.ini'),
+    'utf8',
+  );
+  const fixtures = await readFile(
+    join(projectRoot, 'zero2_extended_test_pack', 'tests', 'conftest.py'),
+    'utf8',
+  );
+  const reliability = await readFile(
+    join(
+      projectRoot,
+      'zero2_extended_test_pack',
+      'tests',
+      'reliability',
+      'test_concurrency_idempotency.py',
+    ),
+    'utf8',
+  );
+  assert.match(pytestConfiguration, /rate_limit_exhausting:/);
+  assert.match(reliability, /@pytest\.mark\.rate_limit_exhausting/);
+  assert.match(fixtures, /@pytest\.hookimpl\(trylast=True\)/);
+  assert.match(fixtures, /items\[:\] = ordinary \+ rate_limit_exhausting/);
 });
 
 test('extended acceptance keeps retired subject write routes closed', async () => {

@@ -27,6 +27,7 @@ def test_repeated_same_sync_import_is_idempotent_or_controlled(admin_client, mak
 
 
 @pytest.mark.reliability
+@pytest.mark.rate_limit_exhausting
 def test_concurrent_manual_nsc_updates_do_not_break_subject(admin_client, imported_subject):
     subject_id = imported_subject["id"]
 

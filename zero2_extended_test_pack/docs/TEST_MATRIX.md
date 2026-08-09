@@ -17,5 +17,5 @@
 | Malformed import | `tests/import_tests/test_backup_import.py` | broken CSV / non-CSV | Terminal failed batch or upload 4xx; no 5xx |
 | Invalid query fuzz | `tests/security/test_authz_and_invalid_inputs.py` | bad query/search/sort | 2xx/4xx, no 5xx |
 | Data quality | `tests/data/test_data_quality.py` | Imported active subject visible and auditable through supported APIs | Consistent API outputs without retired hide/restore writes |
-| Concurrency | `tests/reliability/test_concurrency_idempotency.py` | repeated manual updates/imports | No 5xx, final state readable |
+| Concurrency | `tests/reliability/test_concurrency_idempotency.py` | repeated manual updates/imports; the quota-exhausting mutation stress case is collected last | No 5xx, final state readable, later fixtures are not contaminated by the intentional 429 window |
 | k6 load | `tests/performance/k6_zero2_api_load.js` | sustained API load | threshold pass |
