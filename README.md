@@ -8,6 +8,13 @@
 Current backend baseline: `2.8.0-rc.1`
 Runtime scope: React web application + NestJS API + background worker + PostgreSQL
 
+Current delivery authority: [ZERO2 current product scope](docs/CURRENT_PRODUCT_SCOPE.md).
+Batch 8A records the implemented Stage 1 MVP as the approved delivery boundary
+and treats older proposals, trackers, and planning documents as reference-only
+unless a later decision explicitly reconfirms them. Stage 2 is foundation-only;
+Stage 3, SSO, organisation-owned production platform work, and another visual
+redesign are not current delivery requirements.
+
 ZERO2 is a clinical monitoring application that imports a Clinical One Subject
 Data export, reconstructs the current subject state, projects the approved
 Stage 1 Tracker fields, calculates monitoring status, and exposes controlled
@@ -45,7 +52,7 @@ Phase 3 adds the backend contract for the final Filter sidebar: an active,
 UI-neutral filter catalogue plus owner-scoped saved views, immutable-version
 pinning, explicit rebase, optimistic revisions, pinned query execution, CSV
 export, database constraints, and value-redacted audit metadata. It does not
-change the checked-in reference UI.
+describe the current UI scope; that later decision is recorded by Batch 8A.
 The historical Phase 4 baseline completed a credential-free Clinical One
 fixture backend: immutable
 mapping registry/selection, full and incremental synchronization, finite-window
@@ -56,11 +63,17 @@ Phase 6 freezes the supported `/api/v1` integration boundary as a backend
 Release Candidate. It adds deterministic OpenAPI and route-authorization
 contracts, complete five-role permission testing, combined Docker E2E,
 response-signature checks, security/dependency gates, a bounded performance
-baseline, and clean-main RC archive generation. Stage 5 and the final UI remain
-separate scopes.
+baseline, and clean-main RC archive generation. Batch 8A supersedes older
+references to a separate final-UI or Stage 5 delivery phase.
+Batch 8A adds a machine-checked product-scope contract and requirement evidence
+map. CI now rejects missing implementation/test evidence, role drift, expanded
+subject writes, fabricated Clinical One acceptance, or excluded SSO/Stage 3
+routes entering the frozen API.
 
 ## Documentation
 
+- [Current authoritative product scope](docs/CURRENT_PRODUCT_SCOPE.md)
+- [Batch 8A scope and traceability gate](docs/BATCH8A_SCOPE_TRACEABILITY.md)
 - [Sprint 1 implementation, corrected problems, and improvement roadmap](docs/SPRINT1_IMPLEMENTATION_FIXES_AND_ROADMAP.md)
 - [Backend API reference](docs/API_REFERENCE.md)
 - [Code-audit handoff, preserved behaviour, and remaining approvals](docs/CODE_AUDIT_HANDOFF.md)
@@ -115,6 +128,10 @@ both production builds, ESLint, Prisma client generation/schema validation,
 the frozen 62-path/67-operation OpenAPI contract, and all 67 route authorization
 policies. Production, complete backend, and complete reference-client npm
 dependency audits report zero known vulnerabilities.
+Batch 8A adds 19 explicitly classified requirements, 25 traced API operations,
+and five scope-drift tests. `npm run verify:batch8a` runs the scope gate together
+with the complete Batch 7 regression, builds, contracts, lint, and dependency
+audits.
 Coverage includes durable sync windows, scheduling claims, cursor/lease safety, API/mapping gates,
 snapshot projection, report projection, permissions, DTOs, worker ownership,
 dependency health, import integration, sensitive-detail contracts, web API
@@ -134,7 +151,8 @@ promoted or packaged from merged `main`.
 - PostgreSQL 16 persistence through Prisma 5.22.
 - Committed migrations and non-destructive repeat seed behaviour.
 - JWT authentication with bounded expiry, database revocation, and exact CORS allow-list.
-- Five demonstration roles mapped to explicit permissions.
+- Three primary product personas (`ADMIN`, `NCC_MONITOR`, `READ_ONLY`) plus two
+  supporting least-privilege backend roles (`DATA_MANAGER`, `AUDITOR`).
 - English React 19 web application with session-scoped JWT handling.
 - Desktop and tablet layouts with permission-aware navigation and actions.
 - Redacted, collapsed import-error and audit summaries with explicit,
@@ -185,9 +203,9 @@ promoted or packaged from merged `main`.
 Clinical One values are read-only. The only approved local subject write is
 NSC Assignment.
 
-The checked-in React application remains an integration/reference client. The
-formal UI will be rebuilt in the final UI phase from the separately approved
-design; it is not used as the Stage 1 business-rule source of truth.
+The checked-in React application is the accepted current UI. No further visual
+redesign is part of the current delivery scope. The backend Stage 1 contract
+remains the business-rule source of truth.
 
 ## Architecture
 
@@ -849,7 +867,7 @@ Before any shared environment:
 The API rejects missing, short, known-placeholder JWT secrets and wildcard
 credentialed CORS.
 
-## Known limitations
+## Current acceptance boundary
 
 - The Clinical One API source is implemented, and the approved test-tenant
   Stage A/B read-only probes completed successfully. Batch 7H records the
@@ -864,20 +882,24 @@ credentialed CORS.
   runtime using an external Docker secret, but the checked-in base remains
   disabled. FULL, reprocess, scheduled, and production API executions remain
   unapproved.
-- Stage 5 SSO, account/session policy, production secrets, backups, monitoring,
-  rate limiting, security approval, hosting, and rollback ownership are
-  intentionally excluded because they are assigned to another developer.
-- JWT refresh tokens and a user-management UI are not implemented.
-- Stage 2 remains `stage2-draft-v1` until the project confirms its 18 source
-  fields, 8 logical rules, required fields, and due/overdue semantics.
-- Deployment automation beyond the included CI checks, central monitoring, and
-  scheduled encrypted backups are not included yet.
 - `insertedRows` and `updatedRows` are source-event counters, not distinct
   subject counters.
 
-These items and their priority are detailed in the
-[code-audit handoff](docs/CODE_AUDIT_HANDOFF.md) and the
-[implementation and improvement roadmap](docs/SPRINT1_IMPLEMENTATION_FIXES_AND_ROADMAP.md).
+## Explicit current-scope exclusions
+
+The following are not missing Batch 8A work and must not be reintroduced from
+historical planning material without a new approved scope decision:
+
+- final Stage 2 clinical rules (the existing read-only `stage2-draft-v1` is an
+  extensibility foundation only);
+- Stage 3 follow-up monitoring;
+- SSO or external identity-provider integration;
+- organisation-owned production hosting/platform operations;
+- another visual redesign of the accepted current UI.
+
+The machine-readable boundary and evidence map live in
+`contracts/product-scope.v1.json` and
+`contracts/requirements-traceability.v1.json`.
 
 ## Troubleshooting
 
