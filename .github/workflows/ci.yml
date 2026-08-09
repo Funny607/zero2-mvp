@@ -48,6 +48,9 @@ jobs:
       - name: Run backend and web verification
         run: npm run verify:all
 
+      - name: Verify the complete product release contract
+        run: npm run release:check
+
       - name: Audit backend dependency tree
         run: npm audit --audit-level=high
 
@@ -91,6 +94,9 @@ jobs:
 
       - name: Run Stage 1 business acceptance
         run: npm run stage1:uat
+
+      - name: Verify the generated Stage 1 release evidence
+        run: npm run release:check -- --latest-report
 
       - name: Run frozen role, response, security, and performance gate
         run: node scripts/verify-backend-rc-runtime.mjs

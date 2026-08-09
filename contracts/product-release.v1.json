@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "releaseId": "zero2-stage1-mvp-source-rc-2026-08-09",
+  "scopeId": "zero2-stage1-mvp-2026-08-09",
+  "applicationVersion": "2.8.0-rc.1",
+  "product": "ZERO2 Monitoring Dashboard",
+  "releaseClassification": "STAGE1_SOURCE_RELEASE_CANDIDATE",
+  "deliveryState": {
+    "stage1BusinessUat": "PASS_REQUIRED",
+    "clinicalOneApprovedSubjectComponent": "PASS",
+    "clinicalOneNormalIncremental": "PENDING_EVENT_EVIDENCE",
+    "clinicalOneCheckedInRuntime": "FAIL_CLOSED",
+    "sso": "EXCLUDED",
+    "productionPlatform": "EXCLUDED"
+  },
+  "artifact": {
+    "kind": "COMPLETE_COMMITTED_SOURCE",
+    "archiveRoot": "zero2-mvp/",
+    "includedComponents": [
+      "REACT_WEB",
+      "NESTJS_API",
+      "BACKGROUND_WORKER",
+      "POSTGRES_MIGRATIONS_AND_SEED",
+      "FROZEN_CONTRACTS",
+      "DOCKER_DEVELOPMENT_STACK",
+      "ACCEPTANCE_AND_RELEASE_TOOLS",
+      "PROJECT_DOCUMENTATION"
+    ],
+    "forbiddenTrackedPaths": [
+      ".git/",
+      ".env",
+      "clinical_one.json",
+      "reports/",
+      "release/",
+      "node_modules/",
+      "web/node_modules/",
+      "dist/",
+      "web/dist/",
+      "real-data/",
+      "private-data/",
+      "sensitive-data/",
+      "database-backups/",
+      "data/",
+      "uploads/"
+    ]
+  },
+  "evidence": {
+    "stage1BusinessUat": {
+      "required": true,
+      "reportVersion": 1,
+      "uatId": "zero2-stage1-business-uat-2026-08-09",
+      "purpose": "STAGE1_END_TO_END_BUSINESS_ACCEPTANCE",
+      "persistence": "ZERO2_LOCAL_DEVELOPMENT_DATABASE",
+      "dataClassification": "SYNTHETIC_TEST_DATA_ONLY",
+      "expectedSubjectCount": 2,
+      "requiredOverall": "PASS",
+      "requiredJourneys": [
+        "RUNTIME_AND_WEB_SHELL",
+        "AUTHENTICATION_AND_RBAC",
+        "C1_CSV_IMPORT_AND_DURABLE_JOB",
+        "DASHBOARD_RECONCILIATION",
+        "SUBJECT_LIST_DETAIL_AND_PROJECTION",
+        "NSC_ASSIGNMENT_AND_WORK_QUEUE",
+        "PERSONAL_SAVED_FILTER",
+        "CURRENT_AND_SELECTED_EXPORT",
+        "AUDIT_REDACTION_AND_PROVENANCE",
+        "NEGATIVE_ROLE_BOUNDARIES"
+      ],
+      "reportContainsSensitiveData": false,
+      "reportContainsSubjectIdentifiers": false,
+      "reportContainsAccessTokens": false
+    },
+    "clinicalOneNormalIncremental": {
+      "requiredForThisSourceCandidate": false,
+      "currentState": "PENDING_EVENT_EVIDENCE",
+      "reason": "The committed runtime remains fail-closed and no real Clinical One API operation is approved."
+    }
+  },
+  "provenance": {
+    "cleanWorkingTreeRequired": true,
+    "mergedMainRequired": true,
+    "originMainMatchRequiredWhenRemoteExists": true,
+    "gitArchiveRequired": true,
+    "sha256SidecarRequired": true,
+    "manifestRequired": true
+  },
+  "qualification": {
+    "sourceCommand": "npm run verify:batch8c",
+    "businessUatCommand": "npm run stage1:uat",
+    "evidenceCommand": "npm run release:check -- --latest-report",
+    "windowsCommand": "scripts/verify_product_rc.ps1",
+    "packageCommand": "npm run release:package"
+  }
+}

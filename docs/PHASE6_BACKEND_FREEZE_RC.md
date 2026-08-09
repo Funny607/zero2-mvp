@@ -1,5 +1,10 @@
 # Phase 6 Backend Freeze and Release Candidate
 
+> Historical packaging notice: Batch 8C supersedes the backend-only package
+> procedure in this document with the complete-product release gate described
+> in [BATCH8C_PRODUCT_RELEASE_GATE.md](./BATCH8C_PRODUCT_RELEASE_GATE.md). The
+> frozen backend contract and runtime checks below remain active inputs.
+
 Release Candidate: `2.8.0-rc.1`
 
 Phase 6 turns the accepted Phase 3 Filter and Phase 4 Clinical One demo backend

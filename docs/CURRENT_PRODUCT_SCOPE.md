@@ -18,6 +18,12 @@ The executable sources of truth are:
    automated-test evidence;
 3. `npm run scope:check` for drift detection.
 
+Batch 8C adds `contracts/product-release.v1.json` and
+`npm run release:check` as the release-evidence boundary. They do not expand
+the product scope; they ensure that the complete accepted product and a
+sanitized Batch 8B PASS report are packaged together under the same scope and
+version claims.
+
 Changing the current scope requires an intentional edit to both JSON contracts,
 matching code and tests, and review through a separate pull request. Historical
 text alone cannot expand the product.
