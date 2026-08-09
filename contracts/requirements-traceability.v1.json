@@ -1,0 +1,412 @@
+{
+  "schemaVersion": 1,
+  "scopeId": "zero2-stage1-mvp-2026-08-09",
+  "entries": [
+    {
+      "requirementId": "AUTH-LOCAL-JWT",
+      "status": "DELIVERED",
+      "implementation": [
+        {
+          "path": "src/modules/auth.service.ts",
+          "contains": ["signAsync", "tokenVersion"]
+        },
+        {
+          "path": "web/src/Zero2Dashboard.tsx",
+          "contains": ["Restoring your secure workspace", "No clinical data is displayed until the token"]
+        }
+      ],
+      "verification": [
+        {
+          "path": "src/modules/auth.service.spec.ts",
+          "contains": ["signs only the stable subject and revocation version", "does not reveal whether an account exists"]
+        },
+        {
+          "path": "web/src/Zero2Dashboard.test.tsx",
+          "contains": ["restores a verified session without asking the user to log in again", "clears an expired stored token and returns to login"]
+        }
+      ],
+      "apiOperations": [
+        "POST /api/v1/auth/login",
+        "GET /api/v1/auth/me"
+      ]
+    },
+    {
+      "requirementId": "RBAC-CURRENT-ROLES",
+      "status": "DELIVERED",
+      "implementation": [
+        {
+          "path": "src/common/auth/permission.ts",
+          "contains": ["UserRoleName.ADMIN", "UserRoleName.NCC_MONITOR", "UserRoleName.READ_ONLY", "UserRoleName.DATA_MANAGER", "UserRoleName.AUDITOR"]
+        },
+        {
+          "path": "docs/CLIENT_FEEDBACK_CHANGES.md",
+          "contains": ["ADMIN | NCC_MONITOR | READ_ONLY", "Edit NSC assignment"]
+        }
+      ],
+      "verification": [
+        {
+          "path": "src/common/auth/permission-matrix.spec.ts",
+          "contains": ["contains every role, every permission, and no duplicate grants", "requires every permission when a route declares an intersection"]
+        }
+      ],
+      "apiOperations": []
+    },
+    {
+      "requirementId": "DASHBOARD-STAGE1",
+      "status": "DELIVERED",
+      "implementation": [
+        {
+          "path": "src/modules/dashboard.service.ts",
+          "contains": ["lastSyncAt", "totalSubjects"]
+        },
+        {
+          "path": "web/src/Zero2Dashboard.tsx",
+          "contains": ["Priority central-review queue", "Clinical monitoring bottlenecks", "Completion by site"]
+        }
+      ],
+      "verification": [
+        {
+          "path": "src/modules/dashboard.service.spec.ts",
+          "contains": ["returns the newest completion across API sync and file import", "reports a newer successful durable Clinical One run to the UI"]
+        },
+        {
+          "path": "web/src/Zero2Dashboard.test.tsx",
+          "contains": ["shows live empty states without falling back to synthetic subjects"]
+        }
+      ],
+      "apiOperations": [
+        "GET /api/v1/dashboard/summary"
+      ]
+    },
+    {
+      "requirementId": "SUBJECT-STAGE1-DETAIL",
+      "status": "DELIVERED",
+      "implementation": [
+        {
+          "path": "src/modules/subjects.service.ts",
+          "contains": ["stageProjection", "detail"]
+        },
+        {
+          "path": "web/src/Zero2Dashboard.tsx",
+          "contains": ["Central review monitoring", "Stage 1 monitoring"]
+        }
+      ],
+      "verification": [
+        {
+          "path": "src/modules/subjects.service.spec.ts",
+          "contains": ["projects unique effective fields and stable Stage 1 table aliases"]
+        },
+        {
+          "path": "src/modules/stage1-contract.spec.ts",
+          "contains": ["publishes the implemented fields, controlled writes, date rule and status priority"]
+        }
+      ],
+      "apiOperations": [
+        "GET /api/v1/subjects",
+        "GET /api/v1/subjects/{id}",
+        "GET /api/v1/subjects/{id}/stages/{stageKey}",
+        "GET /api/v1/subjects/stage-definitions/stage1"
+      ]
+    },
+    {
+      "requirementId": "STATUS-DUE-RULES",
+      "status": "DELIVERED",
+      "implementation": [
+        {
+          "path": "src/modules/stage1-contract.ts",
+          "contains": ["STAGE1_DUE_DATE_OFFSET_DAYS", "STAGE1_STATUS_PRIORITY", "BUSINESS_DATE_AFTER_DUE_DATE"]
+        }
+      ],
+      "verification": [
+        {
+          "path": "src/modules/stage1-monitoring.spec.ts",
+          "contains": ["derives the due date by UTC calendar days, including leap-day boundaries", "turns unfinished required fields overdue after the two-week deadline", "keeps work due through the full Sydney due date"]
+        }
+      ],
+      "apiOperations": [
+        "GET /api/v1/subjects/stage-definitions/stage1"
+      ]
+    },
+    {
+      "requirementId": "QUERY-WORK-QUEUE",
+      "status": "DELIVERED",
+      "implementation": [
+        {
+          "path": "src/common/dto/subject.dto.ts",
+          "contains": ["registrationDateFrom", "dueDateFrom", "sortOrder"]
+        },
+        {
+          "path": "web/src/Zero2Dashboard.tsx",
+          "contains": ["SubjectsPage", "Export current results"]
+        }
+      ],
+      "verification": [
+        {
+          "path": "src/modules/subject-query.spec.ts",
+          "contains": ["builds whitelisted site, status, traffic-light and NSC filters", "builds the Central Review work-queue filters and due-date sort", "rejects invalid work-queue states and reversed calendar ranges"]
+        }
+      ],
+      "apiOperations": [
+        "GET /api/v1/subjects"
+      ]
+    },
+    {
+      "requirementId": "SAVED-FILTERS-PERSONAL",
+      "status": "DELIVERED",
+      "implementation": [
+        {
+          "path": "src/saved-filters/saved-filter.service.ts",
+          "contains": ["ownerId", "revision"]
+        }
+      ],
+      "verification": [
+        {
+          "path": "src/saved-filters/saved-filter.service.spec.ts",
+          "contains": ["creates a personal filter from the active whitelist and audits no values", "scopes every saved-filter lookup to the authenticated owner", "enforces the per-user/profile saved-filter limit under the owner lock"]
+        }
+      ],
+      "apiOperations": [
+        "GET /api/v1/saved-filters",
+        "POST /api/v1/saved-filters",
+        "PATCH /api/v1/saved-filters/{id}",
+        "DELETE /api/v1/saved-filters/{id}"
+      ]
+    },
+    {
+      "requirementId": "EXPORT-CURRENT-SELECTION",
+      "status": "DELIVERED",
+      "implementation": [
+        {
+          "path": "src/modules/export.controller.ts",
+          "contains": ["selectedSubjects", "text/csv"]
+        }
+      ],
+      "verification": [
+        {
+          "path": "src/modules/export.controller.spec.ts",
+          "contains": ["neutralizes spreadsheet formulas while preserving CSV quoting", "exports only the selected subjects in the displayed order"]
+        }
+      ],
+      "apiOperations": [
+        "GET /api/v1/export/subjects",
+        "POST /api/v1/export/subjects/selection"
+      ]
+    },
+    {
+      "requirementId": "IMPORT-C1-CSV",
+      "status": "DELIVERED",
+      "implementation": [
+        {
+          "path": "src/modules/import.controller.ts",
+          "contains": ["baseline", "FileInterceptor"]
+        },
+        {
+          "path": "docs/CLIENT_FEEDBACK_CHANGES.md",
+          "contains": ["Clinical One CSV upload is retained", "API outage fallback"]
+        }
+      ],
+      "verification": [
+        {
+          "path": "src/modules/import-file.parser.spec.ts",
+          "contains": ["finds a C1 header after the report preamble without loading the file"]
+        },
+        {
+          "path": "src/modules/import-orchestration.service.spec.ts",
+          "contains": ["creates the file, job, and batch atomically and returns async status"]
+        }
+      ],
+      "apiOperations": [
+        "POST /api/v1/import/baseline",
+        "GET /api/v1/import/batches"
+      ]
+    },
+    {
+      "requirementId": "C1-READ-ONLY-SYNC",
+      "status": "DELIVERED_GUARDED",
+      "implementation": [
+        {
+          "path": "src/clinical-one/api-clinical-one-sync.source.ts",
+          "contains": ["ClinicalOneClient", "discoverSubjectIds"]
+        },
+        {
+          "path": "src/clinical-one/clinical-one-sync-job.handler.ts",
+          "contains": ["API_SOURCE_NOT_ENABLED", "completeRun"]
+        }
+      ],
+      "verification": [
+        {
+          "path": "src/clinical-one/clinical-one-sync-job.handler.spec.ts",
+          "contains": ["refuses the API source before acquiring a run when the gate is disabled", "routes enabled API jobs to the API source adapter", "never runs the fixture source in production"]
+        },
+        {
+          "path": "src/clinical-one/clinical-one-approved-subject-uat-report.spec.ts",
+          "contains": ["passes exactly one sanitized REPROCESS without changing the normal cursor"]
+        }
+      ],
+      "apiOperations": [
+        "GET /api/v1/sync/clinical-one/status",
+        "POST /api/v1/sync/clinical-one/runs"
+      ]
+    },
+    {
+      "requirementId": "C1-SCHEDULE-CONTROL",
+      "status": "DELIVERED_GUARDED",
+      "implementation": [
+        {
+          "path": "src/common/config/clinical-one-schedule.constants.ts",
+          "contains": ["[10, 30, 60]"]
+        },
+        {
+          "path": "web/src/Zero2Dashboard.tsx",
+          "contains": ["Automatic schedule", "CLINICAL_ONE_SCHEDULE_INTERVALS"]
+        }
+      ],
+      "verification": [
+        {
+          "path": "src/common/dto/sync.dto.spec.ts",
+          "contains": ["accepts the approved %i-minute schedule interval", "rejects unsafe schedule values and unknown properties"]
+        },
+        {
+          "path": "web/src/api/clinical-one-capabilities.test.ts",
+          "contains": ["AUTOMATIC_SCHEDULE"]
+        }
+      ],
+      "apiOperations": [
+        "PATCH /api/v1/sync/clinical-one/schedule"
+      ]
+    },
+    {
+      "requirementId": "C1-NORMAL-INCREMENTAL-ACCEPTANCE",
+      "status": "PENDING_EXTERNAL_EVIDENCE",
+      "implementation": [
+        {
+          "path": "scripts/run-clinical-one-stage1-uat.ts",
+          "contains": ["INCREMENTAL", "INCOMPLETE_NO_SUBJECTS"]
+        },
+        {
+          "path": "scripts/accept-clinical-one-stage1-uat.ts",
+          "contains": ["acceptanceId", "reportFingerprint"]
+        }
+      ],
+      "verification": [
+        {
+          "path": "src/clinical-one/clinical-one-uat-report.spec.ts",
+          "contains": ["INCOMPLETE_NO_SUBJECTS", "overall"]
+        },
+        {
+          "path": "src/clinical-one/clinical-one-uat-acceptance.spec.ts",
+          "contains": ["strictly accepts a sanitized Batch 7I PASS report", "creates a privacy-minimized acceptance that authorizes only manual incremental TEST sync"]
+        }
+      ],
+      "externalEvidence": {
+        "requiredOutcome": "PASS",
+        "currentState": "PENDING_EVENT_EVIDENCE",
+        "trackedEvidenceAllowed": false
+      },
+      "apiOperations": []
+    },
+    {
+      "requirementId": "NSC-ONLY-MANUAL-WRITE",
+      "status": "DELIVERED",
+      "implementation": [
+        {
+          "path": "src/common/dto/subject.dto.ts",
+          "contains": ["@IsIn(['nsc'])", "key!: 'nsc'", "@ArrayMaxSize(1)"]
+        },
+        {
+          "path": "src/modules/subjects.controller.ts",
+          "contains": ["@Patch(':id/manual-fields')", "Permission.SUBJECT_WRITE"]
+        }
+      ],
+      "verification": [
+        {
+          "path": "src/modules/subjects-controlled-writes.spec.ts",
+          "contains": ["does not expose retired override or hide write methods", "projects NSC assignment history without exposing full audit snapshots"]
+        },
+        {
+          "path": "src/modules/stage1-contract.spec.ts",
+          "contains": ["controlled writes"]
+        }
+      ],
+      "apiOperations": [
+        "PATCH /api/v1/subjects/{id}/manual-fields"
+      ]
+    },
+    {
+      "requirementId": "AUDIT-PROVENANCE-REDACTION",
+      "status": "DELIVERED",
+      "implementation": [
+        {
+          "path": "src/common/utils/sensitive-record.util.ts",
+          "contains": ["redact", "sensitive"]
+        },
+        {
+          "path": "web/src/Zero2Dashboard.tsx",
+          "contains": ["Audit snapshots are redacted by default"]
+        }
+      ],
+      "verification": [
+        {
+          "path": "src/common/utils/sensitive-record.util.spec.ts",
+          "contains": ["removes audit snapshots while reporting that details are available", "removes the raw import row from list responses"]
+        },
+        {
+          "path": "src/modules/audit.controller.spec.ts",
+          "contains": ["returns redacted summaries from the list endpoint", "reveals snapshots only through the explicit endpoint and audits access"]
+        }
+      ],
+      "apiOperations": [
+        "GET /api/v1/audit",
+        "GET /api/v1/audit/{id}/sensitive-details",
+        "GET /api/v1/subjects/{id}/history"
+      ]
+    },
+    {
+      "requirementId": "STAGE2-FOUNDATION",
+      "status": "FOUNDATION_ONLY",
+      "implementation": [
+        {
+          "path": "src/reports/stage2-draft.projection.ts",
+          "contains": ["stage2-draft-v1", "isRequired: false"]
+        }
+      ],
+      "verification": [
+        {
+          "path": "src/reports/stage2-draft.projection.spec.ts",
+          "contains": ["preserves unconfirmed C1 questions as typed rows without making them required", "returns the explicit empty/not-applicable Stage 2 state"]
+        }
+      ],
+      "apiOperations": [
+        "GET /api/v1/subjects/{subjectId}/reports"
+      ]
+    },
+    {
+      "requirementId": "STAGE3-EXCLUDED",
+      "status": "EXCLUDED",
+      "implementation": [],
+      "verification": [],
+      "apiOperations": []
+    },
+    {
+      "requirementId": "SSO-EXCLUDED",
+      "status": "EXCLUDED",
+      "implementation": [],
+      "verification": [],
+      "apiOperations": []
+    },
+    {
+      "requirementId": "PRODUCTION-PLATFORM-EXCLUDED",
+      "status": "EXCLUDED",
+      "implementation": [],
+      "verification": [],
+      "apiOperations": []
+    },
+    {
+      "requirementId": "UI-REDESIGN-EXCLUDED",
+      "status": "EXCLUDED",
+      "implementation": [],
+      "verification": [],
+      "apiOperations": []
+    }
+  ]
+}

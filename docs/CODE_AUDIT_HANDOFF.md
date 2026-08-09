@@ -1,5 +1,12 @@
 # ZERO2 code-audit handoff
 
+> Historical handoff notice: this document records the boundary at the time of
+> the code audit. The authoritative current delivery boundary is now
+> [CURRENT_PRODUCT_SCOPE.md](./CURRENT_PRODUCT_SCOPE.md). Stage 2 finalisation,
+> Stage 3, SSO, production-platform operations, and another UI redesign are
+> explicitly excluded from the current Stage 1 MVP and are not open Batch 8A
+> backlog items.
+
 Release: `2.3.0-code-audit`
 
 ## Scope
