@@ -41,12 +41,20 @@
         {
           "path": "docs/CLIENT_FEEDBACK_CHANGES.md",
           "contains": ["ADMIN | NCC_MONITOR | READ_ONLY", "Edit NSC assignment"]
+        },
+        {
+          "path": "web/src/Zero2Dashboard.tsx",
+          "contains": ["export function canAccessView", "canViewSync"]
         }
       ],
       "verification": [
         {
           "path": "src/common/auth/permission-matrix.spec.ts",
           "contains": ["contains every role, every permission, and no duplicate grants", "requires every permission when a route declares an intersection"]
+        },
+        {
+          "path": "web/src/Zero2Dashboard.test.tsx",
+          "contains": ["keeps READ_ONLY out of synchronisation, imports, jobs, audit and exports", "allows NCC_MONITOR subject work and sync visibility without import or audit workspaces"]
         }
       ],
       "apiOperations": []
@@ -157,12 +165,24 @@
         {
           "path": "src/saved-filters/saved-filter.service.ts",
           "contains": ["ownerId", "revision"]
+        },
+        {
+          "path": "web/src/Zero2Dashboard.tsx",
+          "contains": ["Personal saved views", "applyPersonalSavedFilter", "exportPersonalSavedFilter"]
         }
       ],
       "verification": [
         {
           "path": "src/saved-filters/saved-filter.service.spec.ts",
           "contains": ["creates a personal filter from the active whitelist and audits no values", "scopes every saved-filter lookup to the authenticated owner", "enforces the per-user/profile saved-filter limit under the owner lock"]
+        },
+        {
+          "path": "web/src/api/new-ui-client.test.ts",
+          "contains": ["uses the owner-scoped personal saved-filter lifecycle routes"]
+        },
+        {
+          "path": "scripts/verify-stage1-business-uat.test.mjs",
+          "contains": ["accepts the complete Stage 1 business UAT contract and implementation"]
         }
       ],
       "apiOperations": [

@@ -35,6 +35,8 @@
     "c1:uat:accept": "node --import tsx scripts/accept-clinical-one-stage1-uat.ts",
     "c1:uat:inspect": "node --import tsx scripts/inspect-clinical-one-uat-acceptance.ts",
     "c1:e2e": "node scripts/verify-clinical-one-e2e.mjs",
+    "stage1:uat": "node scripts/run-stage1-business-uat.mjs",
+    "stage1:uat:check": "node scripts/verify-stage1-business-uat.mjs",
     "contract:generate": "npm run build && node scripts/backend-contract.mjs generate",
     "contract:check": "node scripts/backend-contract.mjs verify",
     "scope:check": "node scripts/verify-product-scope.mjs",
@@ -44,7 +46,7 @@
     "lint": "eslint \"{src,prisma}/**/*.ts\" --fix",
     "lint:check": "eslint \"{src,prisma}/**/*.ts\"",
     "test": "jest",
-    "test:foundation": "node --test scripts/dev-stack.test.mjs scripts/verify-database.test.mjs scripts/backend-contract.test.mjs scripts/verify-product-scope.test.mjs",
+    "test:foundation": "node --test scripts/dev-stack.test.mjs scripts/verify-database.test.mjs scripts/backend-contract.test.mjs scripts/verify-product-scope.test.mjs scripts/verify-stage1-business-uat.test.mjs",
     "verify": "npm run test -- --runInBand && npm run test:foundation && npm run build && npm run contract:check && npm run scope:check && npm run security:check && npm run db:validate",
     "web:test": "npm --prefix web run test",
     "web:build": "npm --prefix web run build",
@@ -52,6 +54,7 @@
     "verify:all": "npm run verify && npm run verify:web",
     "verify:batch7": "npm run lint:check && npm run verify:all && npm audit --audit-level=high && npm --prefix web audit --audit-level=high",
     "verify:batch8a": "npm run verify:batch7",
+    "verify:batch8b": "npm run verify:batch8a && npm run stage1:uat:check",
     "db:validate": "node --env-file-if-exists=.env scripts/validate-prisma-schema.mjs",
     "verify:deps": "node -e \"require('prisma/package.json'); require('@prisma/client/package.json'); console.log('Prisma deps found')\""
   },
@@ -91,7 +94,7 @@
     "ts-node": "^10.9.2",
     "tsconfig-paths": "^4.2.0",
     "tsx": "^4.20.3",
-    "typescript": "^5.7.3"
+    "typescript": "5.5.4"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

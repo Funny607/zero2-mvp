@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import Zero2Dashboard from './Zero2Dashboard';
+import Zero2Dashboard, { canAccessView } from './Zero2Dashboard';
 
 describe('ZERO2 integrated login entry point', () => {
   beforeEach(() => {
@@ -60,7 +60,7 @@ describe('ZERO2 integrated login entry point', () => {
       const path = new URL(url, 'http://zero2.test').pathname;
       if (path.endsWith('/auth/login')) return json({
         accessToken: 'test-token',
-        user: { id: 'user-1', email: 'reader@example.test', role: 'VIEWER', permissions: ['subject:read'] },
+        user: { id: 'user-1', email: 'reader@example.test', role: 'READ_ONLY', permissions: ['subject:read'] },
       });
       if (path.endsWith('/dashboard/summary')) return json({ totalSubjects: 0, complete: 0, pending: 0, missing: 0, overdue: 0, notApplicable: 0, lastSyncAt: null });
       if (path.endsWith('/subjects')) return json({ data: [], pagination: { page: 1, pageSize: 100, total: 0, totalPages: 0 } });
@@ -82,10 +82,31 @@ describe('ZERO2 integrated login entry point', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Subjects' }));
     expect(await screen.findByRole('heading', { name: 'Subjects' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /export current results/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /view sync activity/i })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Field provenance' }));
     expect(await screen.findByRole('heading', { name: 'Field provenance' })).toBeInTheDocument();
     expect(screen.getByText('Approved Stage 1 contract')).toBeInTheDocument();
     expect(screen.getByText('Approved field catalogue')).toBeInTheDocument();
+  });
+});
+
+describe('current persona workspace boundaries', () => {
+  it('keeps READ_ONLY out of synchronisation, imports, jobs, audit and exports', () => {
+    const permissions = ['subject:read', 'config:read', 'saved-filter:read', 'saved-filter:manage', 'report:read'] as const;
+    expect(canAccessView('dashboard', [...permissions])).toBe(true);
+    expect(canAccessView('subjects', [...permissions])).toBe(true);
+    expect(canAccessView('sync', [...permissions])).toBe(false);
+    expect(canAccessView('imports', [...permissions])).toBe(false);
+    expect(canAccessView('jobs', [...permissions])).toBe(false);
+    expect(canAccessView('audit', [...permissions])).toBe(false);
+  });
+
+  it('allows NCC_MONITOR subject work and sync visibility without import or audit workspaces', () => {
+    const permissions = ['subject:read', 'subject:write', 'subject:history:read', 'export:read', 'sync:read', 'sync:trigger', 'config:read', 'saved-filter:read', 'saved-filter:manage', 'report:read'] as const;
+    expect(canAccessView('subjects', [...permissions])).toBe(true);
+    expect(canAccessView('sync', [...permissions])).toBe(true);
+    expect(canAccessView('imports', [...permissions])).toBe(false);
+    expect(canAccessView('audit', [...permissions])).toBe(false);
   });
 });

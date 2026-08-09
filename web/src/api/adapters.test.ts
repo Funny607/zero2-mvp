@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { domainForField, subjectFromApi } from './adapters';
+import { domainForField, savedFiltersFromSidebar, subjectFromApi } from './adapters';
 
 describe('subject API adapter', () => {
   it('uses canonical backend domain statuses and normalises central review sent', () => {
@@ -60,5 +60,25 @@ describe('subject API adapter', () => {
     expect(domainForField('sample_submission_status')).toBe('centralReview');
     expect(domainForField('ncc_comments')).toBe('centralReview');
     expect(domainForField('gps_monitoring_status')).toBe('documents');
+  });
+});
+
+describe('personal saved-filter sidebar adapter', () => {
+  it('reads the nested backend sidebar contract and orders default then display order', () => {
+    const filters = savedFiltersFromSidebar({
+      contract: {} as never,
+      savedFilters: {
+        profileKey: 'subject-dashboard',
+        activeConfiguration: null,
+        limits: { maxSavedFilters: 20 },
+        data: [
+          { id: 'b', profileKey: 'subject-dashboard', name: 'Later', filters: [], sortBy: 'subjectNumber', sortOrder: 'asc', isDefault: false, displayOrder: 20, revision: 1, configuration: { versionNumber: 1, checksum: 'x', isCurrent: true } },
+          { id: 'a', profileKey: 'subject-dashboard', name: 'Default', filters: [], sortBy: 'subjectNumber', sortOrder: 'asc', isDefault: true, displayOrder: 90, revision: 1, configuration: { versionNumber: 1, checksum: 'x', isCurrent: true } },
+          { id: 'c', profileKey: 'subject-dashboard', name: 'Earlier', filters: [], sortBy: 'subjectNumber', sortOrder: 'asc', isDefault: false, displayOrder: 10, revision: 1, configuration: { versionNumber: 1, checksum: 'x', isCurrent: true } },
+        ],
+      },
+    });
+
+    expect(filters.map((filter) => filter.id)).toEqual(['a', 'c', 'b']);
   });
 });

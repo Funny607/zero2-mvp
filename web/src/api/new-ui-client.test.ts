@@ -76,4 +76,37 @@ describe('integrated ZERO2 API client', () => {
       subjectIds: ['00000000-0000-4000-8000-000000000001'],
     });
   });
+
+  it('uses the owner-scoped personal saved-filter lifecycle routes', async () => {
+    const filter = {
+      id: '00000000-0000-4000-8000-000000000010',
+      profileKey: 'subject-dashboard',
+      name: 'My queue',
+      filters: [{ key: 'site', value: ['Z08'] }],
+      sortBy: 'stage1DueDate',
+      sortOrder: 'asc',
+      isDefault: false,
+      displayOrder: 0,
+      revision: 1,
+      configuration: { versionNumber: 1, checksum: 'checksum', isCurrent: true },
+    };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify(filter), { status: 201, headers: { 'Content-Type': 'application/json' } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [], pagination: { page: 1, pageSize: 100, total: 0, totalPages: 0 } }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: filter.id, deleted: true }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    setAccessToken('test-token');
+
+    await api.createSavedFilter({ profileKey: 'subject-dashboard', name: filter.name, filters: filter.filters, sortBy: 'stage1DueDate', sortOrder: 'asc', isDefault: false, displayOrder: 0 });
+    await api.querySavedFilter(filter.id);
+    await api.deleteSavedFilter(filter.id, 1);
+
+    const [createUrl, createRequest] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(createUrl).toBe('/api/v1/saved-filters');
+    expect(createRequest.method).toBe('POST');
+    expect(JSON.parse(String(createRequest.body)).filters).toEqual(filter.filters);
+    expect(fetchMock.mock.calls[1][0]).toBe(`/api/v1/saved-filters/${filter.id}/query/subjects`);
+    expect(fetchMock.mock.calls[2][0]).toBe(`/api/v1/saved-filters/${filter.id}?expectedRevision=1`);
+    expect((fetchMock.mock.calls[2][1] as RequestInit).method).toBe('DELETE');
+  });
 });
