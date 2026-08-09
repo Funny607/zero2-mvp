@@ -3,15 +3,15 @@
   "authorization": {
     "file": "authorization.v1.json",
     "roles": 5,
-    "routes": 75,
-    "sha256": "07d453564795ebea3916410f44db633ff3454a7f42c9a87e8779c966305fda4e"
+    "routes": 76,
+    "sha256": "7e80c9ad95c0a31a438e509bce6fe5b4dfe5ba52b96d908f981f4dbf6c8a7ed9"
   },
   "officialApiPrefix": "/api/v1",
   "openApi": {
     "file": "openapi.v1.json",
-    "operations": 75,
-    "paths": 68,
-    "sha256": "1f46eba560124da42022e402ec54c88f268b31bad1c30f9b5e6bce9d19fdad3b"
+    "operations": 76,
+    "paths": 69,
+    "sha256": "688a5b432078ea120a3874bb77ae4730ac91f567f15d781f34fdd409d1e769f3"
   },
   "schemaVersion": 1
 }

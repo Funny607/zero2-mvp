@@ -15,7 +15,8 @@ export type Permission =
   | 'saved-filter:manage'
   | 'report:read'
   | 'report:manage'
-  | 'user:manage';
+  | 'user:manage'
+  | 'operations:read';
 
 export type ApiUserRole =
   | 'ADMIN'
@@ -227,6 +228,59 @@ export type ApiAuditEntry = Record<string, unknown> & {
 };
 
 export type ApiHealth = { status: string; database?: string; storage?: string; worker?: string; activeWorkers?: number };
+
+export type ApiOperationalAlert = {
+  code:
+    | 'DATABASE_UNREACHABLE'
+    | 'STORAGE_UNAVAILABLE'
+    | 'WORKER_UNAVAILABLE'
+    | 'HTTP_SERVER_ERROR_RATE'
+    | 'HTTP_LATENCY_ELEVATED'
+    | 'RATE_LIMIT_ACTIVITY';
+  severity: 'CRITICAL' | 'WARNING' | 'INFO';
+};
+
+export type ApiOperationalStatus = {
+  status: 'operational' | 'degraded';
+  generatedAt: string;
+  dependencies: {
+    database: 'reachable' | 'unreachable';
+    storage: 'writable' | 'unavailable';
+    worker: 'reachable' | 'unreachable';
+    activeWorkers: number;
+  };
+  telemetry: {
+    process: { uptimeSeconds: number; inFlightRequests: number };
+    totals: {
+      requests: number;
+      writes: number;
+      successfulResponses: number;
+      clientErrorResponses: number;
+      serverErrorResponses: number;
+      rateLimitRejections: number;
+    };
+    rollingWindow: {
+      durationSeconds: number;
+      requests: number;
+      writes: number;
+      clientErrors: number;
+      serverErrors: number;
+      serverErrorPercent: number;
+      averageLatencyMs: number;
+      p95LatencyMs: number;
+      rateLimitRejections: number;
+    };
+    lastRequestAt: string | null;
+  };
+  alerts: ApiOperationalAlert[];
+  privacy: {
+    pathsIncluded: false;
+    queriesIncluded: false;
+    bodiesIncluded: false;
+    identifiersIncluded: false;
+    credentialsIncluded: false;
+  };
+};
 
 export type ApiC1Run = Record<string, unknown> & {
   id: string;

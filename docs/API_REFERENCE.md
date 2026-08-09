@@ -40,13 +40,13 @@ used for authorization.
 
 ## 2. Roles
 
-| Role | Subjects | Approved subject writes | Subject history | Stage 2 reports | Import/jobs | Configuration | Personal saved filters | Export | Global audit | Clinical One sync | Local users |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `ADMIN` | Read | Yes | Yes | Read/rebuild | Manage | Manage | Own only | Yes | Yes | Manage | Manage |
-| `DATA_MANAGER` | Read | No | No | Read/rebuild | Manage | Read/query | Own only | Yes | No | No | No |
-| `NCC_MONITOR` | Read | Yes | Yes | Read | No | Read/query | Own only | Yes | No | Read/trigger | No |
-| `AUDITOR` | Read | No | Yes | Read | No | Read/query | Own only | No | Yes | No | No |
-| `READ_ONLY` | Read | No | No | Read | No | Read/query | Own only | No | No | No | No |
+| Role | Subjects | Approved subject writes | Subject history | Stage 2 reports | Import/jobs | Configuration | Personal saved filters | Export | Global audit | Clinical One sync | Local users | Operations |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `ADMIN` | Read | Yes | Yes | Read/rebuild | Manage | Manage | Own only | Yes | Yes | Manage | Manage | Read |
+| `DATA_MANAGER` | Read | No | No | Read/rebuild | Manage | Read/query | Own only | Yes | No | No | No | No |
+| `NCC_MONITOR` | Read | Yes | Yes | Read | No | Read/query | Own only | Yes | No | Read/trigger | No | No |
+| `AUDITOR` | Read | No | Yes | Read | No | Read/query | Own only | No | Yes | No | No | No |
+| `READ_ONLY` | Read | No | No | Read | No | Read/query | Own only | No | No | No | No | No |
 
 Authorization is permission-based. The role names are demonstration defaults;
 the permission map is centralized in `src/common/auth/permission.ts` so future
@@ -69,6 +69,7 @@ supported override write API.
 
 All API responses include `Cache-Control: no-store`, `Pragma: no-cache`,
 `Referrer-Policy: no-referrer`, and `X-Content-Type-Options: nosniff`.
+Every response also returns a server-generated or validated `X-Request-Id`.
 
 ### 3.2 Enumerations
 
@@ -151,6 +152,7 @@ Common status codes:
 | `403` | Authenticated user lacks the required permission |
 | `404` | Subject, user, saved filter, report instance, import batch, or background job not found |
 | `409` | Last-active-admin protection, account conflict, configuration/report conflict, stale saved-filter revision, incompatible rebase, or concurrent controlled write |
+| `429` | Login or authenticated-write request exceeded the bounded application limit; inspect `Retry-After` |
 | `503` | API dependencies are unavailable or no fresh worker heartbeat exists |
 
 ## 4. Endpoint index
@@ -170,6 +172,7 @@ Common status codes:
 | `GET` | `/health/live` | Public | Process liveness |
 | `GET` | `/health/ready` | Public | Database and upload-storage readiness |
 | `GET` | `/health/system` | Public | Database, storage, and worker health |
+| `GET` | `/health/operations` | Admin | Privacy-minimized dependencies, bounded request aggregates, and fixed alerts |
 | `GET` | `/subjects` | Authenticated | Search/filter subject list |
 | `GET` | `/subjects/stage-definitions/stage1` | Authenticated | Read provisional Stage 1 field/rule metadata |
 | `GET` | `/subjects/:id` | Authenticated | Subject detail |
@@ -240,6 +243,12 @@ depend on those aliases.
 ## 5. Authentication
 
 ### `POST /auth/login`
+
+Login requests are protected by two 60-second, single-process limits: 100
+requests per hashed source and 15 requests per hashed source/principal pair.
+The source and normalized principal are never exposed by the limiter or the
+operational response. Exceeding either boundary returns `429` with
+`Retry-After`, `X-RateLimit-Limit`, and `X-RateLimit-Remaining`.
 
 Request:
 
@@ -436,6 +445,67 @@ It returns `503` with `status: "degraded"` when any dependency is unavailable
 or every registered worker heartbeat is stale/stopped. An idle worker updates
 this record independently of job progress; a long-running import therefore
 does not become unhealthy merely because a progress counter is unchanged.
+
+### `GET /health/operations`
+
+This authenticated endpoint requires `operations:read`, which is granted only
+to `ADMIN`. It returns dependency state, bounded per-process counters, a
+five-minute rolling aggregate, and fixed alert codes:
+
+```json
+{
+  "status": "operational",
+  "generatedAt": "2026-08-10T00:00:00.000Z",
+  "dependencies": {
+    "database": "reachable",
+    "storage": "writable",
+    "worker": "reachable",
+    "activeWorkers": 1
+  },
+  "telemetry": {
+    "process": { "uptimeSeconds": 60, "inFlightRequests": 1 },
+    "totals": {
+      "requests": 20,
+      "writes": 4,
+      "successfulResponses": 18,
+      "clientErrorResponses": 2,
+      "serverErrorResponses": 0,
+      "rateLimitRejections": 1
+    },
+    "rollingWindow": {
+      "durationSeconds": 300,
+      "requests": 20,
+      "writes": 4,
+      "clientErrors": 2,
+      "serverErrors": 0,
+      "serverErrorPercent": 0,
+      "averageLatencyMs": 12,
+      "p95LatencyMs": 30,
+      "rateLimitRejections": 1
+    },
+    "lastRequestAt": "2026-08-10T00:00:00.000Z"
+  },
+  "alerts": [{ "code": "RATE_LIMIT_ACTIVITY", "severity": "INFO" }],
+  "privacy": {
+    "pathsIncluded": false,
+    "queriesIncluded": false,
+    "bodiesIncluded": false,
+    "identifiersIncluded": false,
+    "credentialsIncluded": false
+  }
+}
+```
+
+Possible alert codes are `DATABASE_UNREACHABLE`, `STORAGE_UNAVAILABLE`,
+`WORKER_UNAVAILABLE`, `HTTP_SERVER_ERROR_RATE`, `HTTP_LATENCY_ELEVATED`, and
+`RATE_LIMIT_ACTIVITY`. The service deliberately exposes no route path, query,
+body, account/subject identifier, network address, token, or credential. Its
+limits and metrics are local to one API process and reset on restart; they are
+not a distributed limiter or central monitoring service.
+
+All authenticated mutation operations (`POST`, `PUT`, `PATCH`, and `DELETE`)
+also have a 120-request-per-actor 60-second application limit and may return
+`429` with the same retry headers.
 
 ## 7. Subjects
 

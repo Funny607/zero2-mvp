@@ -16,7 +16,7 @@ test('contract serialization is deterministic and hashed from exact bytes', () =
   assert.deepEqual(canonicalize({ b: 1, a: 2 }), { a: 2, b: 1 });
 });
 
-test('frozen OpenAPI retains only v1 and normalizes security contracts', () => {
+test('frozen OpenAPI retains only the standardized v1 runtime contract', () => {
   const source = {
     openapi: '3.0.0',
     info: { title: 'test', version: 'old' },
@@ -28,7 +28,20 @@ test('frozen OpenAPI retains only v1 and normalizes security contracts', () => {
         get: {
           operationId: 'Example_get[1]_v1',
           security: [{ bearer: [] }],
-          responses: { 200: { description: '' } },
+          responses: {
+            200: {
+              description: '',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/JsonObject' },
+                },
+              },
+            },
+            400: { description: 'Invalid request' },
+            401: { description: 'Authentication required' },
+            403: { description: 'Insufficient permission' },
+            500: { description: 'Unexpected server error' },
+          },
         },
       },
     },
@@ -57,7 +70,7 @@ test('checked-in authorization contract covers every role and known permission',
     'READ_ONLY',
   ]);
   const knownPermissions = new Set(Object.values(contract.rolePermissions).flat());
-  assert.equal(contract.routes.length, 75);
+  assert.equal(contract.routes.length, 76);
   const routeKeys = new Set(
     contract.routes.map((route) => `${route.method} ${route.path}`),
   );

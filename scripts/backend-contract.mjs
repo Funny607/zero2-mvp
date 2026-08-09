@@ -13,15 +13,6 @@ const AUTHORIZATION_FILE = join(CONTRACT_DIR, 'authorization.v1.json');
 const MANIFEST_FILE = join(CONTRACT_DIR, 'contract-manifest.json');
 
 const HTTP_METHODS = new Set(['delete', 'get', 'head', 'options', 'patch', 'post', 'put']);
-const ARRAY_RESPONSE_PATHS = new Set([
-  '/api/v1/analytics/by-site',
-  '/api/v1/analytics/by-status',
-  '/api/v1/audit',
-]);
-const CSV_RESPONSE_PATHS = new Set([
-  '/api/v1/export/subjects',
-  '/api/v1/saved-filters/{id}/export/subjects',
-]);
 
 export function canonicalize(value) {
   if (Array.isArray(value)) return value.map(canonicalize);
@@ -52,44 +43,10 @@ function ensureContractEnvironment() {
   process.env.ENABLE_API_DOCS = 'false';
 }
 
-function problemResponse(description) {
-  return {
-    description,
-    content: {
-      'application/problem+json': {
-        schema: { $ref: '#/components/schemas/ProblemDetails' },
-      },
-    },
-  };
-}
-
 function normalizeOperationId(operationId) {
   return String(operationId || '')
     .replace(/\[\d+\]_v1$/, '')
     .replace(/\[\d+\]$/, '');
-}
-
-function addSuccessSchema(path, operation) {
-  for (const [status, response] of Object.entries(operation.responses || {})) {
-    if (!/^2\d\d$/.test(status)) continue;
-    if (CSV_RESPONSE_PATHS.has(path)) {
-      response.content = {
-        'text/csv': { schema: { type: 'string' } },
-      };
-      continue;
-    }
-    if (response.content || status === '204') continue;
-    response.content = {
-      'application/json': {
-        schema: ARRAY_RESPONSE_PATHS.has(path)
-          ? {
-              type: 'array',
-              items: { $ref: '#/components/schemas/JsonObject' },
-            }
-          : { $ref: '#/components/schemas/JsonObject' },
-      },
-    };
-  }
 }
 
 export function freezeOpenApiDocument(source, applicationVersion) {
@@ -109,52 +66,10 @@ export function freezeOpenApiDocument(source, applicationVersion) {
     for (const [method, operation] of Object.entries(frozenPath)) {
       if (!HTTP_METHODS.has(method)) continue;
       operation.operationId = normalizeOperationId(operation.operationId);
-      operation.responses ||= {};
-      operation.responses['400'] ||= problemResponse('Invalid request');
-      if (Array.isArray(operation.security) && operation.security.length > 0) {
-        operation.responses['401'] ||= problemResponse('Authentication required');
-        operation.responses['403'] ||= problemResponse('Insufficient permission');
-      }
-      operation.responses['500'] ||= problemResponse('Unexpected server error');
-      addSuccessSchema(path, operation);
     }
     versionedPaths[path] = frozenPath;
   }
   document.paths = versionedPaths;
-  document.components ||= {};
-  document.components.schemas ||= {};
-  document.components.schemas.JsonObject = {
-    type: 'object',
-    additionalProperties: true,
-    description:
-      'JSON object response. Runtime response signatures are additionally enforced by the Phase 6 E2E regression pack.',
-  };
-  document.components.schemas.ProblemDetails = {
-    type: 'object',
-    additionalProperties: false,
-    required: [
-      'type',
-      'title',
-      'status',
-      'detail',
-      'instance',
-      'requestId',
-      'timestamp',
-    ],
-    properties: {
-      type: { type: 'string', format: 'uri-reference' },
-      title: { type: 'string' },
-      status: { type: 'integer', minimum: 400, maximum: 599 },
-      detail: { type: 'string' },
-      instance: { type: 'string' },
-      requestId: { type: 'string' },
-      timestamp: { type: 'string', format: 'date-time' },
-      errors: {
-        type: 'array',
-        items: { type: 'string' },
-      },
-    },
-  };
   return canonicalize(document);
 }
 

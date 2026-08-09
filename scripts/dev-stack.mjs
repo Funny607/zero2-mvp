@@ -69,6 +69,21 @@ function parseEnv(source) {
   return parsed;
 }
 
+const dockerRuntimeOverrideKeys = Object.freeze([
+  'API_PORT',
+  'WEB_PORT',
+  'BIND_ADDRESS',
+]);
+
+function applyDockerRuntimeOverrides(environment) {
+  const resolved = { ...environment };
+  for (const key of dockerRuntimeOverrideKeys) {
+    const value = process.env[key]?.trim();
+    if (value) resolved[key] = value;
+  }
+  return resolved;
+}
+
 function requireValue(environment, key) {
   const value = environment[key]?.trim();
   if (!value) throw new Error(`${key} must be set in ${envPath}`);
@@ -87,7 +102,9 @@ async function validateEnvironment(targetPath = envPath) {
   if (!existsSync(targetPath)) {
     throw new Error(`Missing ${targetPath}. Run: npm run dev:setup`);
   }
-  const environment = parseEnv(await readFile(targetPath, 'utf8'));
+  const environment = applyDockerRuntimeOverrides(
+    parseEnv(await readFile(targetPath, 'utf8')),
+  );
   const jwtSecret = requireValue(environment, 'JWT_SECRET');
   if (jwtSecret.length < 32 || /replace-this|placeholder/i.test(jwtSecret)) {
     throw new Error('JWT_SECRET must be a non-placeholder value of at least 32 characters');
@@ -140,6 +157,12 @@ async function validateEnvironment(targetPath = envPath) {
   }
   if (demoPassword === 'Password123!' && environment.NODE_ENV === 'production') {
     throw new Error('The documented demo password cannot be used with NODE_ENV=production');
+  }
+  for (const key of ['API_PORT', 'WEB_PORT']) {
+    const value = Number(environment[key]);
+    if (!Number.isInteger(value) || value < 1 || value > 65535) {
+      throw new Error(`${key} must be an integer between 1 and 65535`);
+    }
   }
   return environment;
 }

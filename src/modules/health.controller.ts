@@ -1,11 +1,14 @@
 import { Controller, Get, HttpStatus, Res } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Response } from 'express';
 import { API_VERSIONS } from '../common/constants/api-version.constants';
 import { Public } from '../common/decorators/public.decorator';
 import { PrismaService } from '../prisma.service';
 import { WorkerRegistryService } from '../runtime/worker-registry.service';
 import { FileStorageService } from '../storage/file-storage.service';
+import { RequirePermissions } from '../common/decorators/permissions.decorator';
+import { Permission } from '../common/auth/permission';
+import { TelemetryService } from '../observability/telemetry.service';
 
 @ApiTags('health')
 @Controller({ path: 'health', version: API_VERSIONS })
@@ -14,12 +17,71 @@ export class HealthController {
     private readonly prisma: PrismaService,
     private readonly storage: FileStorageService,
     private readonly workers: WorkerRegistryService,
+    private readonly telemetry: TelemetryService,
   ) {}
 
   @Public()
   @Get('live')
   live() {
     return { status: 'ok' as const };
+  }
+
+  @Get('operations')
+  @ApiBearerAuth()
+  @RequirePermissions(Permission.OPERATIONS_READ)
+  async operations() {
+    const dependencies = await this.dependencyState();
+    let workerHealthy = false;
+    let activeWorkers = 0;
+    if (dependencies.database) {
+      try {
+        const summary = await this.workers.activeSummary();
+        workerHealthy = summary.healthy;
+        activeWorkers = summary.activeInstances;
+      } catch {
+        workerHealthy = false;
+      }
+    }
+    const telemetrySnapshot = this.telemetry.snapshot();
+    const { alerts: telemetryAlerts, ...telemetry } = telemetrySnapshot;
+    const alerts = [
+      ...(!dependencies.database
+        ? [{ code: 'DATABASE_UNREACHABLE' as const, severity: 'CRITICAL' as const }]
+        : []),
+      ...(!dependencies.storage
+        ? [{ code: 'STORAGE_UNAVAILABLE' as const, severity: 'CRITICAL' as const }]
+        : []),
+      ...(!workerHealthy
+        ? [{ code: 'WORKER_UNAVAILABLE' as const, severity: 'WARNING' as const }]
+        : []),
+      ...telemetryAlerts,
+    ];
+    const degraded = alerts.some((alert) => alert.severity !== 'INFO');
+    return {
+      status: degraded ? ('degraded' as const) : ('operational' as const),
+      generatedAt: new Date().toISOString(),
+      dependencies: {
+        database: dependencies.database
+          ? ('reachable' as const)
+          : ('unreachable' as const),
+        storage: dependencies.storage
+          ? ('writable' as const)
+          : ('unavailable' as const),
+        worker: workerHealthy
+          ? ('reachable' as const)
+          : ('unreachable' as const),
+        activeWorkers,
+      },
+      telemetry,
+      alerts,
+      privacy: {
+        pathsIncluded: false,
+        queriesIncluded: false,
+        bodiesIncluded: false,
+        identifiersIncluded: false,
+        credentialsIncluded: false,
+      },
+    };
   }
 
   @Public()

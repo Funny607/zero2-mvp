@@ -20,7 +20,8 @@
       "saved-filter:manage",
       "report:read",
       "report:manage",
-      "user:manage"
+      "user:manage",
+      "operations:read"
     ],
     "AUDITOR": [
       "subject:read",
@@ -508,6 +509,21 @@
       "path": "/api/v1/health/live",
       "permissions": [],
       "public": true,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN"
+      ],
+      "authenticatedOnly": false,
+      "controller": "HealthController",
+      "handler": "operations",
+      "method": "GET",
+      "path": "/api/v1/health/operations",
+      "permissions": [
+        "operations:read"
+      ],
+      "public": false,
       "roles": []
     },
     {

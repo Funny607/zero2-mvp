@@ -1705,6 +1705,14 @@ pre {
   margin-left: 30px;
 }
 
+.operational-metric-grid {
+  margin-top: 18px;
+}
+
+.operational-alerts {
+  margin-top: 18px;
+}
+
 .login-page {
   display: grid;
   min-height: 100vh;

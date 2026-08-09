@@ -102,6 +102,69 @@
       ]
     },
     {
+      "requirementId": "APP-SECURITY-OBSERVABILITY",
+      "status": "DELIVERED",
+      "implementation": [
+        {
+          "path": "src/observability/rate-limit.guard.ts",
+          "contains": [
+            "LOGIN_PRINCIPAL_LIMIT",
+            "AUTHENTICATED_WRITE_LIMIT",
+            "createHash('sha256')"
+          ]
+        },
+        {
+          "path": "src/observability/access-telemetry.middleware.ts",
+          "contains": [
+            "event: 'http_request'",
+            "actorRole",
+            "durationMs"
+          ]
+        },
+        {
+          "path": "src/observability/telemetry.service.ts",
+          "contains": [
+            "TELEMETRY_WINDOW_SECONDS",
+            "HTTP_SERVER_ERROR_RATE",
+            "RATE_LIMIT_ACTIVITY"
+          ]
+        },
+        {
+          "path": "web/src/Zero2Dashboard.tsx",
+          "contains": [
+            "Application request metrics",
+            "Detailed application metrics are administrator-only"
+          ]
+        }
+      ],
+      "verification": [
+        {
+          "path": "src/observability/rate-limit.guard.spec.ts",
+          "contains": [
+            "uses a dual login policy without retaining raw email or source values",
+            "limits authenticated mutation traffic while leaving reads untouched"
+          ]
+        },
+        {
+          "path": "src/observability/telemetry.service.spec.ts",
+          "contains": [
+            "keeps aggregate counters without paths, queries, identities, or bodies",
+            "raises only fixed rolling server-error, latency, and rate-limit alerts"
+          ]
+        },
+        {
+          "path": "scripts/verify-application-operations.test.mjs",
+          "contains": [
+            "accepts the complete Batch 8G contract and implementation",
+            "rejects central-platform claims, SSO, Clinical One activation, or identifier metrics"
+          ]
+        }
+      ],
+      "apiOperations": [
+        "GET /api/v1/health/operations"
+      ]
+    },
+    {
       "requirementId": "DASHBOARD-STAGE1",
       "status": "DELIVERED",
       "implementation": [

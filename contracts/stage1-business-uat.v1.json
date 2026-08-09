@@ -28,7 +28,8 @@
         "audit:read",
         "saved-filter:read",
         "saved-filter:manage",
-        "user:manage"
+        "user:manage",
+        "operations:read"
       ]
     },
     {

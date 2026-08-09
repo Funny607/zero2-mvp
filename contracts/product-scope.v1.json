@@ -72,6 +72,12 @@
       "status": "DELIVERED"
     },
     {
+      "id": "APP-SECURITY-OBSERVABILITY",
+      "title": "Application rate limiting, privacy-minimized access telemetry and administrator operational status",
+      "deliveryClass": "CURRENT",
+      "status": "DELIVERED"
+    },
+    {
       "id": "DASHBOARD-STAGE1",
       "title": "Stage 1 overview, workload and freshness dashboard",
       "deliveryClass": "CURRENT",

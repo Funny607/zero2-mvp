@@ -7,6 +7,10 @@ import { AuthService } from './auth.service';
 import { ROLE_PERMISSIONS } from '../common/auth/permission';
 import { ChangePasswordDto } from '../common/dto/change-password.dto';
 import { AllowPasswordChangeRequired } from '../common/decorators/password-change.decorator';
+import {
+  RateLimit,
+  RateLimitPolicy,
+} from '../observability/rate-limit.decorator';
 
 @ApiTags('authentication')
 @Controller({ path: 'auth', version: API_VERSIONS })
@@ -14,6 +18,7 @@ export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
   @Public()
+  @RateLimit(RateLimitPolicy.AUTH_LOGIN)
   @Post('login')
   login(@Body() body: LoginDto) {
     return this.authService.login(body.email, body.password);

@@ -5,7 +5,7 @@ import Zero2Dashboard, {
   ClinicalSyncPage,
   SystemPage,
 } from './Zero2Dashboard';
-import type { ApiC1Status } from './api/new-ui-types';
+import type { ApiC1Status, ApiOperationalStatus } from './api/new-ui-types';
 
 const safelyDisabledC1Status: ApiC1Status = {
   configuration: {
@@ -35,6 +35,48 @@ const safelyDisabledC1Status: ApiC1Status = {
     failedSubjects: 0,
     discoveredSubjects: 1,
     changedSnapshots: 1,
+  },
+};
+
+const operationalStatus: ApiOperationalStatus = {
+  status: 'operational',
+  generatedAt: '2026-08-10T00:00:00.000Z',
+  dependencies: {
+    database: 'reachable',
+    storage: 'writable',
+    worker: 'reachable',
+    activeWorkers: 1,
+  },
+  telemetry: {
+    process: { uptimeSeconds: 60, inFlightRequests: 1 },
+    totals: {
+      requests: 18,
+      writes: 3,
+      successfulResponses: 16,
+      clientErrorResponses: 2,
+      serverErrorResponses: 0,
+      rateLimitRejections: 1,
+    },
+    rollingWindow: {
+      durationSeconds: 300,
+      requests: 18,
+      writes: 3,
+      clientErrors: 2,
+      serverErrors: 0,
+      serverErrorPercent: 0,
+      averageLatencyMs: 12,
+      p95LatencyMs: 31,
+      rateLimitRejections: 1,
+    },
+    lastRequestAt: '2026-08-10T00:00:00.000Z',
+  },
+  alerts: [{ code: 'RATE_LIMIT_ACTIVITY', severity: 'INFO' }],
+  privacy: {
+    pathsIncluded: false,
+    queriesIncluded: false,
+    bodiesIncluded: false,
+    identifiersIncluded: false,
+    credentialsIncluded: false,
   },
 };
 
@@ -114,6 +156,34 @@ describe('Clinical One fail-closed presentation', () => {
       name: 'Core services healthy; Clinical One safely disabled',
     })).toBeInTheDocument();
     expect(screen.queryByText('One or more services need attention')).not.toBeInTheDocument();
+    expect(screen.getByText('Detailed application metrics are administrator-only')).toBeInTheDocument();
+  });
+
+  it('shows privacy-minimized application metrics and fixed alerts to administrators', () => {
+    render(<SystemPage
+      health={{
+        status: 'healthy',
+        database: 'reachable',
+        storage: 'writable',
+        worker: 'reachable',
+        activeWorkers: 1,
+      }}
+      operations={operationalStatus}
+      c1Status={safelyDisabledC1Status}
+      contract={{
+        stageKey: 'stage1',
+        ruleVersion: 'stage1-v2',
+        approvalStatus: 'APPROVED',
+        fields: [],
+      }}
+      auditEntries={[{ id: 'audit-1', createdAt: '2026-08-09T00:00:00.000Z' }]}
+      onRefresh={vi.fn()}
+    />);
+
+    expect(screen.getByRole('region', { name: 'Application request metrics' })).toHaveTextContent('18');
+    expect(screen.getByText('95th percentile latency')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Application operational alerts' })).toHaveTextContent('Rate Limit Activity');
+    expect(screen.queryByText('Detailed application metrics are administrator-only')).not.toBeInTheDocument();
   });
 });
 

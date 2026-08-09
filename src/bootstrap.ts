@@ -14,6 +14,7 @@ import { APPLICATION_VERSION } from './common/constants/application.constants';
 import { HttpProblemDetailsFilter } from './common/filters/http-problem-details.filter';
 import { requestIdMiddleware } from './common/middleware/request-id.middleware';
 import { securityResponseMiddleware } from './common/middleware/security-response.middleware';
+import { standardizeOpenApiDocument } from './common/openapi/standardize-openapi';
 
 export type ApplicationOptions = {
   enableApiDocs?: boolean;
@@ -34,7 +35,7 @@ export function createOpenApiDocument(app: INestApplication): OpenAPIObject {
     .setVersion(APPLICATION_VERSION)
     .addBearerAuth()
     .build();
-  return SwaggerModule.createDocument(app, config);
+  return standardizeOpenApiDocument(SwaggerModule.createDocument(app, config));
 }
 
 export function configureApplication(
