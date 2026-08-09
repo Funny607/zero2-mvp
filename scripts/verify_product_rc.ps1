@@ -8,12 +8,24 @@ param(
   [switch]$SkipExtendedTests,
   [switch]$SkipClinicalOneFixture,
   [switch]$SkipDependencyAudit,
+  [switch]$RunBackupRestoreTest,
+  [string]$BackupRoot = "..\zero2-backups",
   [switch]$CreatePackage,
   [switch]$StopAfter
 )
 
 $ErrorActionPreference = "Stop"
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
+
+function Resolve-ProjectPath {
+  param([string]$Value)
+  if ([System.IO.Path]::IsPathRooted($Value)) {
+    return [System.IO.Path]::GetFullPath($Value)
+  }
+  return [System.IO.Path]::GetFullPath((Join-Path $ProjectRoot $Value))
+}
+
+$ResolvedBackupRoot = Resolve-ProjectPath $BackupRoot
 
 function Assert-LastExitCode {
   param([string]$Step)
@@ -31,7 +43,7 @@ foreach ($command in @("node", "npm", "docker", "pwsh")) {
 Push-Location $ProjectRoot
 $PreviousReport = $env:ZERO2_STAGE1_UAT_REPORT
 try {
-  Write-Host "[1/4] Running the complete backend, web, Docker, security, performance, and fixture gates"
+  Write-Host "[1/6] Running the complete backend, web, Docker, security, performance, and fixture gates"
   $BackendArguments = @{
     BaseUrl = $BaseUrl
     WebUrl = $WebUrl
@@ -46,7 +58,11 @@ try {
   & "$PSScriptRoot\verify_backend_rc.ps1" @BackendArguments
   Assert-LastExitCode "Inherited Release Candidate verification"
 
-  Write-Host "[2/4] Running npm run stage1:uat against the local complete product"
+  Write-Host "[2/6] Running npm run ops:check"
+  & npm.cmd run ops:check
+  Assert-LastExitCode "Batch 8D local operations contract"
+
+  Write-Host "[3/6] Running npm run stage1:uat against the local complete product"
   & npm.cmd run stage1:uat
   Assert-LastExitCode "Stage 1 business UAT"
 
@@ -60,20 +76,28 @@ try {
     throw "The passing Stage 1 business UAT report was not created."
   }
 
-  Write-Host "[3/4] Running npm run release:check with the generated sanitized evidence"
+  Write-Host "[4/6] Running npm run release:check with the generated sanitized evidence"
   & npm.cmd run release:check -- --report $Report.FullName
   Assert-LastExitCode "Product release evidence gate"
 
+  if ($RunBackupRestoreTest) {
+    Write-Host "[5/6] Running npm run ops:backup-restore:test"
+    & npm.cmd run ops:backup-restore:test -- --output $ResolvedBackupRoot
+    Assert-LastExitCode "Batch 8D backup/restore acceptance"
+  } else {
+    Write-Host "[5/6] Backup/restore acceptance skipped; add -RunBackupRestoreTest to execute it"
+  }
+
   if ($CreatePackage) {
-    Write-Host "[4/4] Running npm run release:package from reviewed merged main"
+    Write-Host "[6/6] Running npm run release:package from reviewed merged main"
     $env:ZERO2_STAGE1_UAT_REPORT = $Report.FullName
     & npm.cmd run release:package
     Assert-LastExitCode "Complete product packaging"
   } else {
-    Write-Host "[4/4] Package creation skipped; merge to main and rerun with -CreatePackage"
+    Write-Host "[6/6] Package creation skipped; merge to main and rerun with -CreatePackage"
   }
 
-  Write-Host "ZERO2 Batch 8C complete product release qualification passed."
+  Write-Host "ZERO2 Batch 8D complete product release qualification passed."
 } catch {
   Write-Warning "Product release qualification failed. Recent service logs follow."
   & docker compose logs --tail 200 db storage-init migrate api worker web

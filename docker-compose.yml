@@ -1,3 +1,9 @@
+x-zero2-logging: &zero2-logging
+  driver: json-file
+  options:
+    max-size: "${DOCKER_LOG_MAX_SIZE:-10m}"
+    max-file: "${DOCKER_LOG_MAX_FILES:-5}"
+
 services:
   db:
     image: postgres:16-alpine
@@ -8,6 +14,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     volumes:
       - zero2_pgdata:/var/lib/postgresql/data
+    logging: *zero2-logging
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 5s
@@ -20,6 +27,7 @@ services:
     restart: "no"
     volumes:
       - zero2_uploads:/app/data/uploads
+    logging: *zero2-logging
     command:
       - sh
       - -c
@@ -33,6 +41,7 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    logging: *zero2-logging
     command: sh -c "npm run db:migrate:deploy && npm run db:seed:prod && npm run db:verify"
 
   api:
@@ -48,6 +57,7 @@ services:
         condition: service_completed_successfully
     volumes:
       - zero2_uploads:/app/data/uploads
+    logging: *zero2-logging
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${API_PORT:-3000}:3000"
     command: npm run start:prod
@@ -76,6 +86,7 @@ services:
         condition: service_completed_successfully
     volumes:
       - zero2_uploads:/app/data/uploads
+    logging: *zero2-logging
     command: npm run start:worker:prod
     healthcheck:
       test: ["CMD", "node", "dist/src/worker-health.js"]
@@ -93,6 +104,7 @@ services:
     depends_on:
       api:
         condition: service_healthy
+    logging: *zero2-logging
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${WEB_PORT:-8080}:8080"
     healthcheck:

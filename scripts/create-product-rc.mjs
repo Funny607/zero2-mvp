@@ -10,6 +10,7 @@ import {
   validateProductRelease,
   validateStage1BusinessUatEvidence,
 } from './verify-product-release.mjs';
+import { validateLocalOperations } from './verify-local-operations.mjs';
 
 const SCRIPT_DIRECTORY = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(SCRIPT_DIRECTORY, '..');
@@ -56,6 +57,8 @@ async function digestFiles(relativePaths) {
 async function main() {
   const staticGate = await validateProductRelease();
   if (!staticGate.ok) throw new Error(staticGate.errors.join('\n'));
+  const operationsGate = await validateLocalOperations();
+  if (!operationsGate.ok) throw new Error(operationsGate.errors.join('\n'));
   const releaseContract = staticGate.documents.release;
   const requestedReport = parseArguments(process.argv.slice(2));
   const reportPath = requestedReport ?? await latestStage1UatReport(PROJECT_ROOT);
@@ -116,6 +119,7 @@ async function main() {
   const contractPaths = [
     'contracts/authorization.v1.json',
     'contracts/contract-manifest.json',
+    'contracts/local-operations.v1.json',
     'contracts/openapi.v1.json',
     'contracts/product-release.v1.json',
     'contracts/product-scope.v1.json',

@@ -78,6 +78,13 @@ complete-product source release gate. It binds a sanitized ten-journey Batch 8B
 PASS report to the release manifest by SHA-256, packages the React web app, API,
 worker, migrations, contracts, tools, and documentation together, and preserves
 the honest fail-closed Clinical One and excluded-SSO boundaries.
+Batch 8D adds an optional, machine-checked local operations layer for the actual
+Windows/PowerShell/Docker Desktop environment. It provides fail-closed
+preflight, quiesced external database/upload backup, SHA-256 manifests,
+isolated restore verification, sanitized diagnostics, bounded Docker logs, and
+safe deployment/update wrappers. It never deletes an existing application
+volume or performs an in-place restore, and it does not claim organisation
+production-platform approval.
 
 ## Documentation
 
@@ -85,6 +92,7 @@ the honest fail-closed Clinical One and excluded-SSO boundaries.
 - [Batch 8A scope and traceability gate](docs/BATCH8A_SCOPE_TRACEABILITY.md)
 - [Batch 8B Stage 1 business acceptance](docs/BATCH8B_STAGE1_BUSINESS_UAT.md)
 - [Batch 8C complete product release gate](docs/BATCH8C_PRODUCT_RELEASE_GATE.md)
+- [Batch 8D safe single-host local operations](docs/BATCH8D_LOCAL_OPERATIONS.md)
 - [Sprint 1 implementation, corrected problems, and improvement roadmap](docs/SPRINT1_IMPLEMENTATION_FIXES_AND_ROADMAP.md)
 - [Backend API reference](docs/API_REFERENCE.md)
 - [Code-audit handoff, preserved behaviour, and remaining approvals](docs/CODE_AUDIT_HANDOFF.md)
@@ -151,6 +159,10 @@ Batch 8C adds six product-release and sanitized-evidence tests, a complete
 eight-component source artifact contract, and a clean-main package generator.
 `npm run verify:batch8c` retains every earlier gate and adds the release contract
 verification.
+Batch 8D adds seven local-operations contract/safety tests, six PowerShell entry
+points, bounded logging for all six Compose services, and a Docker CI
+backup/isolated-restore acceptance. `npm run verify:batch8d` retains the complete
+Batch 8C qualification and adds the optional operations gate.
 Coverage includes durable sync windows, scheduling claims, cursor/lease safety, API/mapping gates,
 snapshot projection, report projection, permissions, DTOs, worker ownership,
 dependency health, import integration, sensitive-detail contracts, web API

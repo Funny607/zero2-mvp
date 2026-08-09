@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 1,
+  "operationsId": "zero2-local-operations-2026-08-09",
+  "scopeId": "zero2-stage1-mvp-2026-08-09",
+  "applicationVersion": "2.8.0-rc.1",
+  "classification": "OPTIONAL_SINGLE_HOST_LOCAL_OPERATIONS",
+  "supportedEnvironment": {
+    "host": "WINDOWS_11",
+    "shell": "POWERSHELL",
+    "runtime": "DOCKER_DESKTOP_COMPOSE_V2",
+    "topology": "SINGLE_HOST_LOOPBACK",
+    "database": "POSTGRESQL_16"
+  },
+  "capabilities": [
+    "FAIL_CLOSED_PREFLIGHT",
+    "CURRENT_SOURCE_DEPLOY_OR_UPDATE",
+    "QUIESCED_DATABASE_AND_UPLOAD_BACKUP",
+    "SHA256_BACKUP_MANIFEST",
+    "ISOLATED_DATABASE_RESTORE_VERIFICATION",
+    "ISOLATED_UPLOAD_VOLUME_RESTORE_VERIFICATION",
+    "SANITIZED_OPERATIONAL_DIAGNOSTICS",
+    "BOUNDED_DOCKER_JSON_LOGGING"
+  ],
+  "safety": {
+    "backupRoot": "OUTSIDE_REPOSITORY",
+    "backupClassification": "SENSITIVE_LOCAL_BACKUP",
+    "credentialFileIncluded": false,
+    "clinicalOneCheckedInRuntime": "FAIL_CLOSED",
+    "existingDockerVolumeDeletion": "FORBIDDEN",
+    "inPlaceDatabaseRestore": "FORBIDDEN",
+    "isolatedRestoreRequired": true,
+    "automaticBackupRetentionDeletion": "FORBIDDEN",
+    "writerQuiescenceRequired": true
+  },
+  "backup": {
+    "databaseFormat": "POSTGRES_CUSTOM",
+    "uploadsFormat": "POSIX_TAR",
+    "manifestVersion": 1,
+    "requiredArtifacts": [
+      "database.dump",
+      "uploads.tar",
+      "manifest.json"
+    ],
+    "integrity": "SHA256_AND_SIZE"
+  },
+  "restoreVerification": {
+    "databaseTarget": "RANDOM_NEW_DATABASE",
+    "uploadTarget": "RANDOM_NEW_DOCKER_VOLUME",
+    "applicationInvariantCheck": "npm run db:verify",
+    "temporaryResourcesRemoved": true,
+    "activeDatabaseOrUploadVolumeModified": false
+  },
+  "logging": {
+    "driver": "json-file",
+    "defaultMaxSize": "10m",
+    "defaultMaxFiles": 5,
+    "services": [
+      "db",
+      "storage-init",
+      "migrate",
+      "api",
+      "worker",
+      "web"
+    ]
+  },
+  "commands": {
+    "staticVerification": "npm run ops:check",
+    "preflight": "npm run ops:preflight",
+    "backup": "npm run ops:backup",
+    "restoreVerification": "npm run ops:restore:verify",
+    "backupRestoreAcceptance": "npm run ops:backup-restore:test",
+    "diagnostics": "npm run ops:diagnostics",
+    "batchVerification": "npm run verify:batch8d",
+    "windowsDeployment": "scripts/deploy_product.ps1",
+    "windowsUpdate": "scripts/update_product.ps1",
+    "windowsBackup": "scripts/backup_product.ps1",
+    "windowsRestoreVerification": "scripts/restore_product.ps1",
+    "windowsDeploymentVerification": "scripts/verify_product_deployment.ps1",
+    "windowsBackupRestoreAcceptance": "scripts/test_backup_restore.ps1"
+  },
+  "explicitExclusions": [
+    "ORGANISATION_PRODUCTION_HOSTING_APPROVAL",
+    "TLS_TERMINATION",
+    "CENTRAL_LOG_AGGREGATION_OR_ALERTING",
+    "AUTOMATIC_DESTRUCTIVE_RETENTION",
+    "IN_PLACE_RESTORE_OR_VOLUME_REPLACEMENT",
+    "SSO",
+    "STAGE2_FINAL_RULES",
+    "STAGE3",
+    "CLINICAL_ONE_WRITE_BACK"
+  ]
+}
