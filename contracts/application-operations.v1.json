@@ -1,0 +1,93 @@
+{
+  "schemaVersion": 1,
+  "operationsId": "zero2-application-security-observability-2026-08-10",
+  "acceptanceId": "zero2-application-operations-acceptance-2026-08-10",
+  "scopeId": "zero2-stage1-mvp-2026-08-09",
+  "applicationVersion": "2.8.0-rc.1",
+  "classification": "APPLICATION_LEVEL_SINGLE_PROCESS_GUARDS_AND_LOCAL_OBSERVABILITY",
+  "capabilities": [
+    "SERVER_GENERATED_OR_VALIDATED_REQUEST_CORRELATION",
+    "PRIVACY_MINIMIZED_STRUCTURED_ACCESS_LOG",
+    "DUAL_LOGIN_RATE_LIMIT",
+    "AUTHENTICATED_WRITE_RATE_LIMIT",
+    "BOUNDED_ROLLING_REQUEST_METRICS",
+    "FIXED_CODE_LOCAL_ALERTS",
+    "ADMIN_ONLY_OPERATIONAL_STATUS",
+    "ACCEPTED_UI_OPERATIONAL_PRESENTATION",
+    "SANITIZED_RUNTIME_ACCEPTANCE"
+  ],
+  "limits": {
+    "windowSeconds": 60,
+    "loginPrincipalRequests": 15,
+    "loginSourceRequests": 100,
+    "authenticatedWriteRequests": 120,
+    "maximumBuckets": 5000
+  },
+  "metrics": {
+    "rollingWindowSeconds": 300,
+    "maximumRecentEvents": 1000,
+    "dimensions": [
+      "REQUEST_OUTCOME",
+      "READ_OR_WRITE",
+      "RESPONSE_LATENCY",
+      "RATE_LIMIT_REJECTION"
+    ],
+    "forbiddenDimensions": [
+      "PATH",
+      "QUERY",
+      "BODY",
+      "EMAIL",
+      "USER_ID",
+      "SUBJECT_ID",
+      "IP_ADDRESS",
+      "TOKEN",
+      "CREDENTIAL"
+    ]
+  },
+  "alerts": [
+    "DATABASE_UNREACHABLE",
+    "STORAGE_UNAVAILABLE",
+    "WORKER_UNAVAILABLE",
+    "HTTP_SERVER_ERROR_RATE",
+    "HTTP_LATENCY_ELEVATED",
+    "RATE_LIMIT_ACTIVITY"
+  ],
+  "endpoint": {
+    "operation": "GET /api/v1/health/operations",
+    "permission": "operations:read",
+    "allowedRoles": [
+      "ADMIN"
+    ],
+    "containsSensitiveData": false,
+    "containsIdentifiers": false
+  },
+  "evidence": {
+    "requiredOverall": "PASS",
+    "requiredChecks": [
+      "ADMIN_OPERATIONAL_STATUS_AVAILABLE",
+      "NON_ADMIN_OPERATIONAL_STATUS_DENIED",
+      "LOGIN_RATE_LIMIT_ENFORCED",
+      "SAFE_METRICS_AND_ALERTS",
+      "REQUEST_CORRELATION_PRESENT"
+    ],
+    "sensitiveDataIncluded": false,
+    "identifiersIncluded": false,
+    "credentialsIncluded": false,
+    "pathsQueriesOrBodiesIncluded": false
+  },
+  "safety": {
+    "storage": "IN_MEMORY_BOUNDED_AGGREGATES",
+    "distributedRateLimitClaimed": false,
+    "centralMonitoringClaimed": false,
+    "productionPlatformClaimed": false,
+    "clinicalOneActivated": false,
+    "sso": "EXCLUDED"
+  },
+  "commands": {
+    "staticVerification": "npm run observability:check",
+    "runtimeAcceptance": "npm run observability:uat",
+    "evidenceVerification": "npm run observability:uat:check",
+    "batchVerification": "npm run verify:batch8g",
+    "windowsVerification": "scripts/verify_batch8g_runtime.ps1"
+  }
+}

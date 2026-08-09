@@ -13,10 +13,11 @@ import {
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const scriptPath = join(projectRoot, 'scripts', 'dev-stack.mjs');
 
-function run(args) {
+function run(args, environment = {}) {
   return spawnSync(process.execPath, [scriptPath, ...args], {
     cwd: projectRoot,
     encoding: 'utf8',
+    env: { ...process.env, ...environment },
   });
 }
 
@@ -83,6 +84,30 @@ test('validate rejects the documented password on a non-loopback bind address', 
     const result = run(['validate', '--stack-env-file', target]);
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /demo password can only be used with a loopback/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('validate applies the same process-local port overrides as Docker Compose', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'zero2-dev-stack-ports-'));
+  const target = join(directory, '.env');
+  try {
+    const setup = run(['setup', '--stack-env-file', target]);
+    assert.equal(setup.status, 0, setup.stderr);
+
+    const alternate = run(
+      ['validate', '--stack-env-file', target],
+      { API_PORT: '13000', WEB_PORT: '18080' },
+    );
+    assert.equal(alternate.status, 0, alternate.stderr);
+
+    const invalid = run(
+      ['validate', '--stack-env-file', target],
+      { WEB_PORT: '70000' },
+    );
+    assert.notEqual(invalid.status, 0);
+    assert.match(invalid.stderr, /WEB_PORT must be an integer between 1 and 65535/);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

@@ -29,6 +29,10 @@ pytest-temp-*/
 stress-output/
 e2e-output/
 test-output/
+test-results/
+playwright-report/
+blob-report/
+playwright/.auth/
 /reports/
 /release/
 uat-subject-export.csv

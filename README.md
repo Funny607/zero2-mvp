@@ -90,6 +90,17 @@ list, search, create, edit, activate/deactivate, and reset local users; temporar
 passwords require immediate replacement, security changes revoke sessions, the
 last active administrator is protected, and account audit snapshots exclude
 identity and password material.
+Batch 8F adds a real Chromium acceptance gate over the loopback complete
+product. Nine serial journeys cover the accepted Stage 1 UI, downloads,
+saved views, CSV import, local account lifecycle, fail-closed Clinical One
+presentation, role boundaries, mobile navigation, and keyboard-safe dialogs.
+Every journey also fails on browser runtime, console, network, HTTP 5xx, or
+workspace-alert errors. Only a fixed-ID sanitized JSON result is retained.
+Batch 8G adds dual login throttling, authenticated-write throttling,
+privacy-minimized structured access records, bounded five-minute request
+metrics, fixed-code alerts, an administrator-only operational API/UI, and
+sanitized runtime evidence. The controls remain single-process and local; no
+central platform or production approval is claimed.
 
 ## Documentation
 
@@ -99,6 +110,8 @@ identity and password material.
 - [Batch 8C complete product release gate](docs/BATCH8C_PRODUCT_RELEASE_GATE.md)
 - [Batch 8D safe single-host local operations](docs/BATCH8D_LOCAL_OPERATIONS.md)
 - [Batch 8E local user administration](docs/BATCH8E_LOCAL_USER_ADMINISTRATION.md)
+- [Batch 8F real-browser acceptance](docs/BATCH8F_REAL_BROWSER_ACCEPTANCE.md)
+- [Batch 8G application security and local observability](docs/BATCH8G_APPLICATION_SECURITY_OBSERVABILITY.md)
 - [Sprint 1 implementation, corrected problems, and improvement roadmap](docs/SPRINT1_IMPLEMENTATION_FIXES_AND_ROADMAP.md)
 - [Backend API reference](docs/API_REFERENCE.md)
 - [Code-audit handoff, preserved behaviour, and remaining approvals](docs/CODE_AUDIT_HANDOFF.md)
@@ -147,13 +160,13 @@ the supplied Clinical One long-form data:
 - PostgreSQL backup restored into an isolated database with all compared table
   counts matching.
 
-The current Batch 8E source qualification has passed 76 backend Jest suites
-(434 tests), 79 foundation/contract tests, 5 frontend Vitest files (25 tests),
+The current Batch 8G source qualification has passed 80 backend Jest suites
+(444 tests), 95 foundation/contract tests, 5 frontend Vitest files (34 tests),
 both production builds, ESLint, Prisma client generation/schema validation,
-the frozen 68-path/75-operation OpenAPI contract, and all 75 route authorization
+the frozen 69-path/76-operation OpenAPI contract, and all 76 route authorization
 policies. Production, complete backend, and complete reference-client npm
 dependency audits report zero known vulnerabilities.
-The current scope contains 20 explicitly classified requirements, 33 traced
+The current scope contains 21 explicitly classified requirements, 34 traced
 API operations, and scope-drift tests. `npm run verify:batch8a` runs the scope gate together
 with the complete Batch 7 regression, builds, contracts, lint, and dependency
 audits.
@@ -161,8 +174,9 @@ Batch 8B and Batch 8E now provide 11 executable Stage 1 business journeys over
 the frozen API, with contract/safety and frontend verification.
 `npm run verify:batch8b` retains the complete Batch 8A qualification and adds
 the UAT contract gate; the Docker CI job also executes the live synthetic path.
-Batch 8C adds six product-release and sanitized-evidence tests, a complete
-nine-component source artifact contract, and a clean-main package generator.
+Batch 8C and its later Batch 8G extension provide seven product-release and
+sanitized-evidence tests, a complete eleven-component source artifact contract,
+and a clean-main package generator.
 `npm run verify:batch8c` retains every earlier gate and adds the release contract
 verification.
 Batch 8D adds seven local-operations contract/safety tests, six PowerShell entry
@@ -173,6 +187,15 @@ Batch 8E adds administrator-only local account lifecycle APIs and UI, forced
 password change, session revocation, redacted account audit, one migration, an
 executable safety contract, and an eleventh end-to-end business journey.
 `npm run verify:batch8e` retains every earlier gate and adds the account contract.
+Batch 8F adds six browser contract/evidence safety tests, nine real Chromium
+journeys, and five automatic frontend runtime guards. `npm run verify:batch8f`
+retains every earlier source gate and adds the static browser contract; the live
+Windows/Docker path is `scripts/verify_batch8f_runtime.ps1`.
+Batch 8G adds a machine-checked application-security/observability contract,
+bounded rate limits and telemetry, an administrator operational view, five
+sanitized runtime checks, and the third release-evidence input.
+`npm run verify:batch8g` retains every earlier source gate; the complete local
+path is `scripts/verify_batch8g_runtime.ps1`.
 Coverage includes durable sync windows, scheduling claims, cursor/lease safety, API/mapping gates,
 snapshot projection, report projection, permissions, DTOs, worker ownership,
 dependency health, import integration, sensitive-detail contracts, web API
@@ -232,6 +255,12 @@ promoted or packaged from merged `main`.
 - Transactional status recalculation and audit creation.
 - Dashboard summary, analytics, full filtered CSV export, and audit APIs.
 - Public liveness, database/upload readiness, and full-system worker health.
+- Administrator-only dependency, bounded request-metric, and fixed-alert
+  operational status without paths, queries, bodies, or identifiers.
+- Dual login rate limiting and authenticated-write rate limiting with hashed,
+  bounded, single-process buckets and standard `429` retry metadata.
+- Privacy-minimized structured access records and bounded five-minute
+  application telemetry.
 - Non-root API/worker images with an upgrade-safe upload-volume initializer.
 - Non-root Nginx web image with same-origin `/api` reverse proxy and security headers.
 - Jest/Vitest unit and contract tests plus an extended pytest regression pack.
@@ -709,7 +738,8 @@ explicitly.
 - `/api/export` — complete filtered CSV export, including an exact ordered
   subject-selection export used by the current-results UI action.
 - `/api/audit` — recent global audit events.
-- `/api/health` — process liveness, API readiness, and full-system health.
+- `/api/health` — process liveness, API readiness, full-system health, and an
+  administrator-only privacy-minimized operational aggregate.
 - `/api/sync/clinical-one` — guarded durable Clinical One status, mapping
   registry, full/incremental/reprocess runs, retry, history, and
   administrator-only mapping/schedule control.
@@ -925,7 +955,9 @@ Before any shared environment:
 3. store JWT/database/C1 secrets in an approved secret manager;
 4. use TLS and an explicit `CORS_ORIGIN` allow-list;
 5. restrict access to import errors, audit snapshots, raw events, and backups;
-6. add rate limiting, structured access logs, metrics, and alerts;
+6. retain the Batch 8G application rate limits, privacy-minimized logs, bounded
+   metrics and fixed local alerts; add an approved central platform only if the
+   deployment becomes multi-process or organisation-hosted;
 7. define backup encryption, retention, and restore testing;
 8. do not expose PostgreSQL directly to the public network.
 

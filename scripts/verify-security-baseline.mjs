@@ -218,7 +218,7 @@ async function verifyFrozenContracts() {
   assert.equal(manifest.applicationVersion, packageJson.version);
   assert.equal(packageLock.version, packageJson.version);
   assert.equal(packageLock.packages[''].version, packageJson.version);
-  assert.equal(authorization.routes.length, 75);
+  assert.equal(authorization.routes.length, 76);
   assert.equal(Object.keys(authorization.rolePermissions).length, 5);
 
   const operationIds = new Set();

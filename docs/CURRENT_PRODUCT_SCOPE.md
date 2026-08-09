@@ -36,6 +36,19 @@ SSO remains excluded. Account deletion is not supported: administrators create,
 edit, activate, deactivate, and reset accounts, while users replace temporary
 passwords through the authenticated self-service path.
 
+Batch 8F adds `contracts/browser-acceptance.v1.json` as a quality and release
+evidence boundary. It executes the already-approved Stage 1 product in real
+Chromium, keeps Clinical One fail-closed, persists no browser authentication,
+and retains only sanitized fixed-ID evidence. It does not expand the clinical
+product scope.
+
+Batch 8G adds `contracts/application-operations.v1.json` as an application-level
+security and local-observability boundary. It adds bounded single-process login
+and authenticated-write limits, privacy-minimized structured access records,
+rolling aggregates, fixed alert codes, an administrator-only operational view,
+and sanitized runtime evidence. It does not claim distributed limiting,
+central monitoring, production-platform ownership, or Clinical One activation.
+
 Changing the current scope requires an intentional edit to both JSON contracts,
 matching code and tests, and review through a separate pull request. Historical
 text alone cannot expand the product.
@@ -63,6 +76,8 @@ The product is a Stage 1 central-review monitoring MVP:
   acceptance gates;
 - NSC Assignment as the only supported local subject write;
 - audit history, source provenance, and default redaction of sensitive details;
+- bounded application rate limits, privacy-minimized access telemetry, and an
+  administrator-only local operational aggregate;
 - the current React UI as the accepted delivery interface.
 
 ## Data ownership and write boundary
@@ -110,8 +125,8 @@ The following are not current delivery requirements or Batch 8A backlog:
 - final Stage 2 business rules;
 - Stage 3 follow-up monitoring;
 - SSO, OIDC, or another external identity provider;
-- organisation-owned production hosting, central operations, or deployment
-  platform ownership;
+- organisation-owned production hosting, central log/metric/alert operations,
+  or deployment platform ownership;
 - another visual redesign of the accepted current UI.
 
 These exclusions are deliberate. They must not be reported as incomplete

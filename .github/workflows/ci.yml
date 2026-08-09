@@ -57,6 +57,12 @@ jobs:
       - name: Verify the local user administration contract
         run: npm run account:check
 
+      - name: Verify the real-browser acceptance contract
+        run: npm run browser:check
+
+      - name: Verify application security and observability contract
+        run: npm run observability:check
+
       - name: Audit backend dependency tree
         run: npm audit --audit-level=high
 
@@ -75,6 +81,12 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22.22.0
+
+      - name: Install browser acceptance dependencies
+        run: npm ci
+
+      - name: Install the pinned Chromium runtime
+        run: npx playwright install --with-deps chromium
 
       - name: Generate an isolated development environment
         run: node scripts/dev-stack.mjs setup
@@ -98,11 +110,39 @@ jobs:
         shell: pwsh
         run: ./scripts/verify_docker_stack.ps1 -SkipBuild -RunExtendedTests -WaitTimeoutSeconds 300
 
+      - name: Reset bounded in-memory application windows before business acceptance
+        run: |
+          docker compose restart api
+          node scripts/dev-stack.mjs verify --timeout-seconds 180
+
       - name: Run Stage 1 business acceptance
         run: npm run stage1:uat
 
+      - name: Run bounded application security and observability acceptance
+        run: npm run observability:uat
+
+      - name: Verify sanitized application operations evidence
+        run: npm run observability:uat:check
+
+      - name: Run the real Chromium browser acceptance
+        run: npm run browser:uat
+
+      - name: Verify the sanitized browser evidence
+        run: npm run browser:uat:check
+
+      - name: Retain only sanitized browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zero2-sanitized-acceptance-evidence
+          path: |
+            reports/browser-acceptance/*.json
+            reports/application-operations/*.json
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Verify the generated Stage 1 release evidence
-        run: npm run release:check -- --latest-report
+        run: npm run release:check -- --latest-report --latest-browser-report --latest-operations-report
 
       - name: Run isolated local backup and restore acceptance
         run: >-

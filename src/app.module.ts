@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
@@ -16,6 +16,9 @@ import { ReportsModule } from './reports/reports.module';
 import { RuntimeModule } from './runtime/runtime.module';
 import { SavedFilterModule } from './saved-filters/saved-filter.module';
 import { UsersModule } from './users/users.module';
+import { ObservabilityModule } from './observability/observability.module';
+import { RateLimitGuard } from './observability/rate-limit.guard';
+import { AccessTelemetryMiddleware } from './observability/access-telemetry.middleware';
 
 @Module({
   imports: [
@@ -31,12 +34,18 @@ import { UsersModule } from './users/users.module';
     ReportsModule,
     RuntimeModule,
     UsersModule,
+    ObservabilityModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: PasswordChangeRequiredGuard },
+    { provide: APP_GUARD, useClass: RateLimitGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
     { provide: APP_GUARD, useClass: PermissionsGuard },
   ],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer) {
+    consumer.apply(AccessTelemetryMiddleware).forRoutes('*');
+  }
+}

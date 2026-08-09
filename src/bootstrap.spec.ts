@@ -106,6 +106,10 @@ describe('application contract', () => {
     ).toBeDefined();
     expect(openApi.body.paths['/api/v1/reports/{reportId}']).toBeDefined();
     expect(openApi.body.paths['/api/v1/health/system']).toBeDefined();
+    expect(openApi.body.paths['/api/v1/health/operations']).toBeDefined();
+    expect(
+      openApi.body.paths['/api/v1/auth/login'].post.responses['429'],
+    ).toBeDefined();
     expect(openApi.body.paths['/api/v1/audit/{id}/sensitive-details']).toBeDefined();
 
     const invalid = await request(app.getHttpServer())

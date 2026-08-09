@@ -18,6 +18,7 @@ export const Permission = {
   REPORT_READ: 'report:read',
   REPORT_MANAGE: 'report:manage',
   USER_MANAGE: 'user:manage',
+  OPERATIONS_READ: 'operations:read',
 } as const;
 
 export type PermissionName = (typeof Permission)[keyof typeof Permission];

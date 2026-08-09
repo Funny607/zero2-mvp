@@ -1,0 +1,129 @@
+{
+  "schemaVersion": 1,
+  "acceptanceId": "zero2-stage1-browser-acceptance-2026-08-10",
+  "scopeId": "zero2-stage1-mvp-2026-08-09",
+  "applicationVersion": "2.8.0-rc.1",
+  "purpose": "STAGE1_REAL_BROWSER_ACCEPTANCE",
+  "browser": {
+    "engine": "CHROMIUM",
+    "headless": true,
+    "workers": 1,
+    "retries": 0,
+    "baseUrlPolicy": "LOOPBACK_ONLY"
+  },
+  "executionBoundary": {
+    "dataClassification": "SYNTHETIC_AND_LOCAL_TEST_DATA_ONLY",
+    "clinicalOneCredentialsLoaded": false,
+    "clinicalOneTriggerOrConfigurationEndpointsCalled": false,
+    "remoteTargetsAllowed": false,
+    "persistedAuthenticationState": false,
+    "sso": "EXCLUDED"
+  },
+  "runtimeGuards": [
+    "UNHANDLED_PAGE_ERROR_FREE",
+    "CONSOLE_ERROR_FREE",
+    "NETWORK_REQUEST_FAILURE_FREE",
+    "HTTP_5XX_FREE",
+    "WORKSPACE_ALERT_FREE"
+  ],
+  "journeys": [
+    {
+      "id": "PUBLIC_RUNTIME_AND_LOGIN",
+      "checks": [
+        "WEB_HEALTH_REACHABLE",
+        "API_LIVENESS_REACHABLE",
+        "LOCAL_ADMIN_LOGIN_SUCCEEDED",
+        "SIGN_OUT_RETURNED_TO_LOGIN"
+      ]
+    },
+    {
+      "id": "ADMIN_DASHBOARD_SUBJECT_EXPORT",
+      "checks": [
+        "DASHBOARD_RENDERED",
+        "SUBJECT_MATRIX_RENDERED",
+        "CURRENT_RESULT_CSV_DOWNLOADED",
+        "SUBJECT_DETAIL_RENDERED",
+        "FIELD_PROVENANCE_RENDERED"
+      ]
+    },
+    {
+      "id": "ADMIN_SAVED_VIEW_LIFECYCLE",
+      "checks": [
+        "PERSONAL_VIEW_CREATED",
+        "PERSONAL_VIEW_APPLIED",
+        "PERSONAL_VIEW_EXPORTED",
+        "PERSONAL_VIEW_DELETED"
+      ]
+    },
+    {
+      "id": "ADMIN_CSV_IMPORT_DURABLE_JOB",
+      "checks": [
+        "SYNTHETIC_CSV_SELECTED",
+        "DURABLE_IMPORT_ACCEPTED",
+        "IMPORT_TERMINAL_SUCCESS_PRESENTED"
+      ]
+    },
+    {
+      "id": "ADMIN_LOCAL_USER_LIFECYCLE",
+      "checks": [
+        "MANAGED_TEST_ACCOUNT_AVAILABLE",
+        "ACCOUNT_PROFILE_UPDATED",
+        "TEMPORARY_PASSWORD_RESET",
+        "ACCOUNT_DEACTIVATED_AFTER_TEST"
+      ]
+    },
+    {
+      "id": "CLINICAL_ONE_FAIL_CLOSED_PRESENTATION",
+      "checks": [
+        "SAFE_DISABLED_STATE_PRESENTED",
+        "MANUAL_SYNC_ACTIONS_DISABLED",
+        "SYSTEM_HEALTH_DISTINGUISHES_SAFE_STANDBY"
+      ]
+    },
+    {
+      "id": "NCC_MONITOR_ROLE_BOUNDARY",
+      "checks": [
+        "MONITOR_ALLOWED_NAVIGATION_VISIBLE",
+        "MONITOR_ADMIN_NAVIGATION_HIDDEN",
+        "MONITOR_SYNC_REMAINS_FAIL_CLOSED"
+      ]
+    },
+    {
+      "id": "READ_ONLY_ROLE_BOUNDARY",
+      "checks": [
+        "READ_ONLY_SUBJECT_ACCESS_AVAILABLE",
+        "READ_ONLY_PRIVILEGED_NAVIGATION_HIDDEN",
+        "READ_ONLY_EXPORT_HIDDEN",
+        "READ_ONLY_NSC_WRITE_DISABLED"
+      ]
+    },
+    {
+      "id": "RESPONSIVE_KEYBOARD_MODAL",
+      "checks": [
+        "MOBILE_NAVIGATION_OPERABLE",
+        "NO_TOP_LEVEL_HORIZONTAL_OVERFLOW",
+        "DIALOG_INITIAL_FOCUS_SET",
+        "ESCAPE_CLOSES_DIALOG",
+        "DIALOG_RETURNS_FOCUS_TO_TRIGGER"
+      ]
+    }
+  ],
+  "reportSafety": {
+    "sensitiveDataIncluded": false,
+    "subjectIdentifiersIncluded": false,
+    "accountIdentifiersIncluded": false,
+    "accessTokensIncluded": false,
+    "rawErrorsIncluded": false,
+    "screenshotsIncluded": false,
+    "videosIncluded": false,
+    "tracesIncluded": false
+  },
+  "commands": {
+    "installBrowser": "npm run browser:install",
+    "runtimeAcceptance": "npm run browser:uat",
+    "evidenceVerification": "npm run browser:uat:check",
+    "staticVerification": "npm run browser:check",
+    "batchVerification": "npm run verify:batch8f",
+    "windowsVerification": "scripts/verify_batch8f_runtime.ps1"
+  }
+}

@@ -22,8 +22,12 @@ explicit in the generated manifest.
 `contracts/product-release.v1.json` binds the release to:
 
 - the approved Batch 8A scope and application version;
-- all nine complete-product source components, including local user administration;
+- all eleven complete-product source components, including local user
+  administration, real-browser acceptance, and application security/local
+  observability;
 - the exact eleven Stage 1 business journeys;
+- the exact nine Chromium browser journeys and five application-operations
+  checks;
 - a sanitized local synthetic UAT report with `overall: PASS`;
 - clean, reviewed `main` matching `origin/main`;
 - Git-based archive provenance and SHA-256 integrity;
@@ -31,17 +35,20 @@ explicit in the generated manifest.
   release files from tracked source.
 
 `npm run release:check` validates this contract without requiring Docker or a
-UAT report. After `npm run stage1:uat`, the evidence-aware form validates the
-newest report as well:
+UAT report. After both live acceptances, the evidence-aware form validates the
+newest sanitized reports together:
 
 ```powershell
-npm run release:check -- --latest-report
+npm run release:check -- `
+  --latest-report `
+  --latest-browser-report `
+  --latest-operations-report
 ```
 
 The evidence gate rejects failed or missing journeys, remote targets, loaded
 Clinical One credentials, Clinical One trigger/configuration calls, identifiers,
-tokens, UUIDs, incomplete cleanup, or any report that is not the approved
-two-subject synthetic run.
+tokens, UUIDs, email addresses, raw browser errors, browser artifacts,
+incomplete cleanup, or any report outside the approved local boundary.
 
 ## Windows qualification
 
@@ -54,8 +61,9 @@ pwsh -NoProfile -ExecutionPolicy Bypass `
 
 The runner retains all prior source, dependency, Docker/PostgreSQL, extended,
 five-role, response, security, performance, and isolated Clinical One fixture
-checks. It then runs Batch 8B live, locates the new sanitized report, and passes
-that exact report through the Batch 8C evidence gate.
+checks. It then runs the Stage 1, Chromium, and application-operations
+acceptances, locates all three sanitized reports, and passes those exact files
+through the release evidence gate.
 
 ## Complete product packaging
 
@@ -78,11 +86,12 @@ The ignored `release/` directory receives:
 - a matching `.sha256` sidecar;
 - a JSON manifest containing Git provenance, archive integrity, contract and
   lockfile digests, the exact migration inventory, runtime boundaries, and the
-  SHA-256 of the passing Batch 8B evidence.
+  SHA-256 values of the passing Stage 1, Batch 8F browser, and Batch 8G
+  application-operations evidence.
 
-The local UAT report itself is deliberately not placed in the source archive.
-It remains under ignored `reports/`; only its digest and non-sensitive outcome
-metadata enter the release manifest.
+The local UAT reports themselves are deliberately not placed in the source
+archive. They remain under ignored `reports/`; only their digests and
+non-sensitive outcome metadata enter the release manifest.
 
 ## Commands
 
@@ -93,17 +102,21 @@ npm run release:check
 node --test scripts/verify-product-release.test.mjs
 ```
 
-Complete credential-free source qualification, including Batch 8E:
+Complete credential-free source qualification, including Batch 8G:
 
 ```powershell
-npm run verify:batch8e
+npm run verify:batch8g
 ```
 
 Live evidence qualification against the running local stack:
 
 ```powershell
 npm run stage1:uat
-npm run release:check -- --latest-report
+npm run browser:uat
+npm run browser:uat:check
+npm run observability:uat
+npm run observability:uat:check
+npm run release:check -- --latest-report --latest-browser-report --latest-operations-report
 ```
 
 Batch 8C is a source release candidate gate, not organisation production

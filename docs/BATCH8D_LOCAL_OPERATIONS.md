@@ -152,13 +152,18 @@ the update fails, the existing volumes and completed backup remain available.
 .\scripts\verify_product_deployment.ps1 -RunBackupRestoreTest
 ```
 
-This now runs the inherited Batch 8E qualification, Batch 8D operations contract, preflight,
-live stack verification, diagnostics, and the isolated backup/restore path.
+This now runs the inherited Batch 8G qualification, Batch 8D operations
+contract, preflight, live stack verification, diagnostics, and the isolated
+backup/restore path.
 
 ## Explicit exclusions
 
 Batch 8D does not implement TLS termination, organisation hosting approval,
-central metrics/log aggregation or alerting, automated backup deletion,
+central metrics/log aggregation or alert delivery, automated backup deletion,
 in-place volume replacement, SSO, Stage 2 final rules, Stage 3, or Clinical One
 write-back. Real Clinical One normal-incremental acceptance remains the separate
 external evidence gate recorded by Batch 7.
+
+Batch 8G adds only bounded per-process application aggregates, fixed local alert
+codes, and privacy-minimized access records. It does not change this exclusion
+of central or organisation-owned operations.

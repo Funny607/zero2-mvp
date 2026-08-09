@@ -1186,6 +1186,16 @@
             },
             "description": "Insufficient permission"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request rate limit exceeded"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -1241,6 +1251,16 @@
               }
             },
             "description": "Invalid request"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request rate limit exceeded"
           },
           "500": {
             "content": {
@@ -1688,6 +1708,16 @@
             },
             "description": "Insufficient permission"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request rate limit exceeded"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -1773,6 +1803,16 @@
             },
             "description": "Insufficient permission"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request rate limit exceeded"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -1857,6 +1897,16 @@
               }
             },
             "description": "Insufficient permission"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request rate limit exceeded"
           },
           "500": {
             "content": {
@@ -2024,6 +2074,16 @@
             },
             "description": "Insufficient permission"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request rate limit exceeded"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -2117,6 +2177,16 @@
             },
             "description": "Insufficient permission"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request rate limit exceeded"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -2207,6 +2277,16 @@
               }
             },
             "description": "Insufficient permission"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request rate limit exceeded"
           },
           "500": {
             "content": {
@@ -2307,6 +2387,16 @@
             },
             "description": "Insufficient permission"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request rate limit exceeded"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -2390,6 +2480,16 @@
             },
             "description": "Insufficient permission"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request rate limit exceeded"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -2466,6 +2566,16 @@
             },
             "description": "Insufficient permission"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request rate limit exceeded"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -2541,6 +2651,16 @@
               }
             },
             "description": "Insufficient permission"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request rate limit exceeded"
           },
           "500": {
             "content": {
@@ -2919,6 +3039,16 @@
             },
             "description": "Insufficient permission"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request rate limit exceeded"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -2976,6 +3106,72 @@
             "description": "Unexpected server error"
           }
         },
+        "tags": [
+          "health"
+        ]
+      }
+    },
+    "/api/v1/health/operations": {
+      "get": {
+        "operationId": "HealthController_operations",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonObject"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Insufficient permission"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unexpected server error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
         "tags": [
           "health"
         ]
@@ -3140,6 +3336,16 @@
               }
             },
             "description": "Insufficient permission"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request rate limit exceeded"
           },
           "500": {
             "content": {
@@ -3716,6 +3922,16 @@
             },
             "description": "Insufficient permission"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request rate limit exceeded"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -3791,6 +4007,16 @@
               }
             },
             "description": "Insufficient permission"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request rate limit exceeded"
           },
           "500": {
             "content": {
@@ -4016,6 +4242,16 @@
             },
             "description": "Insufficient permission"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request rate limit exceeded"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -4099,6 +4335,16 @@
               }
             },
             "description": "Insufficient permission"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request rate limit exceeded"
           },
           "500": {
             "content": {
@@ -4255,6 +4501,16 @@
               }
             },
             "description": "Insufficient permission"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request rate limit exceeded"
           },
           "500": {
             "content": {
@@ -4416,6 +4672,16 @@
             },
             "description": "Insufficient permission"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request rate limit exceeded"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -4500,6 +4766,16 @@
               }
             },
             "description": "Insufficient permission"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request rate limit exceeded"
           },
           "500": {
             "content": {
@@ -5274,6 +5550,16 @@
             },
             "description": "Insufficient permission"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request rate limit exceeded"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -5569,6 +5855,16 @@
             },
             "description": "Insufficient permission"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request rate limit exceeded"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -5710,6 +6006,16 @@
               }
             },
             "description": "Insufficient permission"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request rate limit exceeded"
           },
           "500": {
             "content": {
@@ -6080,6 +6386,16 @@
             },
             "description": "Insufficient permission"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request rate limit exceeded"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -6232,6 +6548,16 @@
             },
             "description": "Insufficient permission"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request rate limit exceeded"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -6307,6 +6633,16 @@
               }
             },
             "description": "Insufficient permission"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request rate limit exceeded"
           },
           "500": {
             "content": {
@@ -6384,6 +6720,16 @@
               }
             },
             "description": "Insufficient permission"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request rate limit exceeded"
           },
           "500": {
             "content": {
@@ -6660,6 +7006,16 @@
             },
             "description": "Insufficient permission"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request rate limit exceeded"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -6818,6 +7174,16 @@
             },
             "description": "Insufficient permission"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request rate limit exceeded"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -6893,6 +7259,16 @@
             },
             "description": "Insufficient permission"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request rate limit exceeded"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -6967,6 +7343,16 @@
               }
             },
             "description": "Insufficient permission"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request rate limit exceeded"
           },
           "500": {
             "content": {
@@ -7052,6 +7438,16 @@
               }
             },
             "description": "Insufficient permission"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request rate limit exceeded"
           },
           "500": {
             "content": {

@@ -33,8 +33,15 @@ export class HttpProblemDetailsFilter implements ExceptionFilter {
 
     if (status >= 500) {
       this.logger.error(
-        `${request.method} ${request.originalUrl} failed (${request.requestId ?? 'no-request-id'})`,
-        exception instanceof Error ? exception.stack : String(exception),
+        JSON.stringify({
+          event: 'http_exception',
+          requestId: request.requestId ?? 'unavailable',
+          method: String(request.method ?? 'GET').toUpperCase(),
+          statusCode: status,
+          errorType: exception instanceof Error
+            ? exception.constructor.name
+            : 'UnknownError',
+        }),
       );
     }
 

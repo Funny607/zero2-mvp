@@ -96,6 +96,7 @@ import type {
   ApiDashboardSummary,
   ApiHealth,
   ApiManagedUser,
+  ApiOperationalStatus,
   ApiReportList,
   ApiSavedFilter,
   ApiSavedCriterion,
@@ -1199,7 +1200,7 @@ function AuditPage({ entries, onRefresh }: { entries?: ApiAuditEntry[]; onRefres
   return <div className="page"><PageHeader eyebrow="Governance" title="Audit" description="Review NSC changes, Clinical One refreshes and calculated status changes." actions={<div className="button-row"><button type="button" className="button button--secondary" onClick={exportVisible}><Download size={17} /> Export visible CSV</button><button type="button" className="button button--secondary" onClick={onRefresh}><RefreshCw size={17} /> Refresh audit</button></div>} /><section className="filter-panel filter-panel--compact"><label className="search-field">Search activity<div><Search size={18} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Action, user or subject" /></div></label><label>Activity type<select value={activityType} onChange={(event) => setActivityType(event.target.value)}><option value="">All activity</option><option value="user">User action</option><option value="sync">Clinical One sync</option><option value="system">System event</option></select></label></section><div className="inline-alert"><ShieldCheck size={18} /><div><strong>Audit snapshots are redacted by default</strong><p>Sensitive before/after details require a deliberate, separately authorised reveal and are never loaded into this list.</p></div></div><section className="table-card"><div className="table-card__header"><div><h2>Recent activity</h2><p>{filtered.length} audit entries</p></div></div><div className="audit-list">{filtered.map((entry) => <article key={entry.id} className="audit-entry"><div className="audit-entry__summary"><div><strong>{entry.action}</strong><span>{entry.actor} · {entry.createdAt}</span></div><p>{entry.entity} · {entry.detail}</p></div></article>)}</div></section></div>;
 }
 
-export function SystemPage({ health, c1Status, contract, auditEntries, onRefresh }: { health?: ApiHealth | null; c1Status?: ApiC1Status | null; contract?: ApiStage1Contract | null; auditEntries?: ApiAuditEntry[]; onRefresh: () => void }) {
+export function SystemPage({ health, operations, c1Status, contract, auditEntries, onRefresh }: { health?: ApiHealth | null; operations?: ApiOperationalStatus | null; c1Status?: ApiC1Status | null; contract?: ApiStage1Contract | null; auditEntries?: ApiAuditEntry[]; onRefresh: () => void }) {
   const healthOperational = !health || ['operational', 'ok', 'healthy'].includes(health.status.toLowerCase());
   const c1Runnable = syncIsRunnable(c1Status);
   const c1RuntimeState = clinicalOneRuntimeState(c1Status);
@@ -1222,9 +1223,27 @@ export function SystemPage({ health, c1Status, contract, auditEntries, onRefresh
     { name: 'Stage 1 contract', detail: contract ? `${contract.ruleVersion} · ${humanize(contractStatus)}` : 'Stage 1 contract unavailable', status: contractStatus === 'APPROVED' ? 'Operational' : 'Degraded', checked: 'Just now' },
     ...(auditEntries ? [{ name: 'Audit recording', detail: latestAudit ? `Latest event ${formatDateTime(latestAudit)}` : 'No audit events loaded', status: latestAudit ? 'Operational' : 'Degraded', checked: 'Just now' }] : []),
   ] : [{ name: 'Application API', detail: 'System health has not been loaded', status: 'Degraded', checked: 'Not available' }];
-  const degraded = checks.some((check) => check.status === 'Degraded');
+  const degraded = checks.some((check) => check.status === 'Degraded')
+    || operations?.status === 'degraded';
   const safelyDisabled = !degraded && checks.some((check) => check.status === 'SAFELY_DISABLED');
-  return <div className="page"><PageHeader eyebrow="Service status" title="System health" description="View application, Clinical One, mapping, audit and processing availability." actions={<button type="button" className="button button--secondary" onClick={onRefresh}><RefreshCw size={17} /> Refresh status</button>} /><Card className="health-overview"><div><span className="eyebrow">Overall status</span><h2>{degraded ? 'One or more services need attention' : safelyDisabled ? 'Core services healthy; Clinical One safely disabled' : 'All monitored services operational'}</h2><p>Last checked {new Date().toLocaleString('en-AU')}</p></div><StatusBadge status={degraded ? 'Degraded' : safelyDisabled ? 'SAFELY_DISABLED' : 'Operational'} /></Card><section className="health-grid">{checks.map((check) => <Card key={check.name} className="health-card"><div><Activity size={20} /><span><strong>{check.name}</strong><small>{check.detail}</small></span></div><StatusBadge status={check.status} /><small>Checked {check.checked}</small></Card>)}</section></div>;
+  const rolling = operations?.telemetry.rollingWindow;
+  return <div className="page">
+    <PageHeader eyebrow="Service status" title="System health" description="View application, Clinical One, mapping, audit and processing availability." actions={<button type="button" className="button button--secondary" onClick={onRefresh}><RefreshCw size={17} /> Refresh status</button>} />
+    <Card className="health-overview"><div><span className="eyebrow">Overall status</span><h2>{degraded ? 'One or more services need attention' : safelyDisabled ? 'Core services healthy; Clinical One safely disabled' : 'All monitored services operational'}</h2><p>Last checked {new Date().toLocaleString('en-AU')}</p></div><StatusBadge status={degraded ? 'Degraded' : safelyDisabled ? 'SAFELY_DISABLED' : 'Operational'} /></Card>
+    {operations ? <>
+      <section className="mapping-summary-grid operational-metric-grid" aria-label="Application request metrics">
+        <Card><span>Requests in 5 minutes</span><strong>{rolling?.requests ?? 0}</strong><small>{rolling?.writes ?? 0} protected write requests</small></Card>
+        <Card><span>95th percentile latency</span><strong>{rolling?.p95LatencyMs ?? 0} ms</strong><small>{rolling?.averageLatencyMs ?? 0} ms average</small></Card>
+        <Card><span>Server errors</span><strong>{rolling?.serverErrors ?? 0}</strong><small>{rolling?.serverErrorPercent ?? 0}% of recent requests</small></Card>
+        <Card><span>Rate-limit actions</span><strong>{rolling?.rateLimitRejections ?? 0}</strong><small>Fixed-window protections triggered</small></Card>
+      </section>
+      <section className="table-card operational-alerts" aria-label="Application operational alerts">
+        <div className="table-card__header"><div><h2>Application alerts</h2><p>Fixed codes only; paths, queries, request bodies and identifiers are not collected.</p></div><StatusBadge status={operations.status === 'operational' ? 'Operational' : 'Degraded'} /></div>
+        {operations.alerts.length ? <div className="audit-list">{operations.alerts.map((alert) => <article className="audit-entry" key={alert.code}><div className="audit-entry__summary"><div><strong>{humanize(alert.code)}</strong><span>{humanize(alert.severity)}</span></div><p>{alert.code === 'RATE_LIMIT_ACTIVITY' ? 'One or more requests were safely limited in the current rolling window.' : 'Review the affected local service or application metric.'}</p></div></article>)}</div> : <div className="state-panel state-panel--empty"><CheckCircle2 size={23} /><div><strong>No active application alerts</strong><p>Dependencies and the rolling request window are within the approved local thresholds.</p></div></div>}
+      </section>
+    </> : <div className="inline-alert"><Info size={18} /><div><strong>Detailed application metrics are administrator-only</strong><p>The basic health view remains available without exposing operational counters.</p></div></div>}
+    <section className="health-grid">{checks.map((check) => <Card key={check.name} className="health-card"><div><Activity size={20} /><span><strong>{check.name}</strong><small>{check.detail}</small></span></div><StatusBadge status={check.status} /><small>Checked {check.checked}</small></Card>)}</section>
+  </div>;
 }
 
 function Modal({ title, children, footer, onClose }: { title: string; children: ReactNode; footer: ReactNode; onClose: () => void }) {
@@ -1287,6 +1306,7 @@ export default function App() {
   const [subjectAudits, setSubjectAudits] = useState<Record<string, ApiAuditEntry[]>>({});
   const [auditEntries, setAuditEntries] = useState<ApiAuditEntry[] | undefined>(undefined);
   const [health, setHealth] = useState<ApiHealth | null>(null);
+  const [operationalStatus, setOperationalStatus] = useState<ApiOperationalStatus | null>(null);
   const [c1Status, setC1Status] = useState<ApiC1Status | null>(null);
   const [c1Runs, setC1Runs] = useState<ApiC1Run[] | undefined>(undefined);
   const [managedUsers, setManagedUsers] = useState<ApiManagedUser[]>([]);
@@ -1317,6 +1337,7 @@ export default function App() {
     setStage1Contract(null);
     setAuditEntries(undefined);
     setHealth(null);
+    setOperationalStatus(null);
     setC1Status(null);
     setC1Runs(undefined);
     setManagedUsers([]);
@@ -1415,6 +1436,9 @@ export default function App() {
     }
     if (permissions.has('user:manage')) {
       optionalTasks.push(api.allUsers().then((response) => setManagedUsers(response.data)));
+    }
+    if (permissions.has('operations:read')) {
+      optionalTasks.push(api.operationalStatus().then(setOperationalStatus));
     }
     const results = await Promise.allSettled(optionalTasks);
     const rejected = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
@@ -1662,7 +1686,15 @@ export default function App() {
   };
   const rebuildReports = () => { void runAction(async () => { await api.rebuildReports(selectedId); const reports = await api.reports(selectedId); setSubjectReports((current) => ({ ...current, [selectedId]: reports })); notify('Stage 2 report projection rebuilt.'); }); };
   const refreshAudit = () => { void runAction(async () => { setAuditEntries(await api.audit()); notify('Audit history refreshed.'); }); };
-  const refreshHealth = () => { void runAction(async () => { setHealth(await api.health()); notify('System status refreshed.'); }); };
+  const refreshHealth = () => { void runAction(async () => {
+    const [systemHealth, operationsResult] = await Promise.all([
+      api.health(),
+      hasPermission('operations:read') ? api.operationalStatus() : Promise.resolve(null),
+    ]);
+    setHealth(systemHealth);
+    setOperationalStatus(operationsResult);
+    notify('System status refreshed.');
+  }); };
   const refreshConfigurationProfiles = async () => {
     setFilterProfiles(await loadFilterProfilesFromApi());
   };
@@ -1710,7 +1742,7 @@ export default function App() {
     {view === 'configuration' ? <ConfigurationPage status={c1Status} contract={stage1Contract} canManageSchedule={hasPermission('sync:manage')} onSaveSchedule={updateSchedule} /> : null}
     {view === 'users' ? <UserAdministrationPage users={managedUsers} currentUser={user} busy={busy} actions={userAdministrationActions} /> : null}
     {view === 'audit' ? <AuditPage entries={auditEntries} onRefresh={refreshAudit} /> : null}
-    {view === 'system' ? <SystemPage health={health} c1Status={c1Status} contract={stage1Contract} auditEntries={auditEntries} onRefresh={refreshHealth} /> : null}
+    {view === 'system' ? <SystemPage health={health} operations={operationalStatus} c1Status={c1Status} contract={stage1Contract} auditEntries={auditEntries} onRefresh={refreshHealth} /> : null}
     {nscOpen && selectedSubject ? <NscModal subject={selectedSubject} onClose={() => setNscOpen(false)} onSave={saveNsc} /> : null}
     {toast ? <div className="toast-region"><div className="toast toast--success" role="status"><CheckCircle2 size={19} /><span>{toast}</span></div></div> : null}
   </AppShell>;

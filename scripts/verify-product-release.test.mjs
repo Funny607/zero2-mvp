@@ -8,6 +8,7 @@ import {
   validateProductRelease,
   validateStage1BusinessUatEvidence,
 } from './verify-product-release.mjs';
+import { createSanitizedBrowserReport } from './browser-acceptance-reporter.mjs';
 
 const JOURNEYS = [
   'RUNTIME_AND_WEB_SHELL',
@@ -34,6 +35,8 @@ async function documents() {
     traceability: await json('contracts/requirements-traceability.v1.json'),
     stage1Uat: await json('contracts/stage1-business-uat.v1.json'),
     userAdministration: await json('contracts/user-administration.v1.json'),
+    browserAcceptance: await json('contracts/browser-acceptance.v1.json'),
+    applicationOperations: await json('contracts/application-operations.v1.json'),
     contractManifest: await json('contracts/contract-manifest.json'),
     package: await json('package.json'),
   };
@@ -72,10 +75,57 @@ function passingReport() {
   };
 }
 
-test('accepts the complete Batch 8C product release contract and wiring', async () => {
+function passingOperationsReport() {
+  return {
+    reportVersion: 1,
+    generatedAt: '2026-08-10T00:00:00.000Z',
+    acceptanceId: 'zero2-application-operations-acceptance-2026-08-10',
+    scopeId: 'zero2-stage1-mvp-2026-08-09',
+    purpose: 'APPLICATION_SECURITY_AND_OBSERVABILITY_ACCEPTANCE',
+    persistence: 'IN_MEMORY_AGGREGATES_AND_LOCAL_SERVICE_LOGS',
+    sensitiveDataIncluded: false,
+    identifiersIncluded: false,
+    credentialsIncluded: false,
+    pathsQueriesOrBodiesIncluded: false,
+    runtime: {
+      apiTarget: 'LOOPBACK',
+      clinicalOneCredentialsLoaded: false,
+      clinicalOneEndpointsCalled: false,
+    },
+    checks: [
+      'ADMIN_OPERATIONAL_STATUS_AVAILABLE',
+      'NON_ADMIN_OPERATIONAL_STATUS_DENIED',
+      'LOGIN_RATE_LIMIT_ENFORCED',
+      'SAFE_METRICS_AND_ALERTS',
+      'REQUEST_CORRELATION_PRESENT',
+    ].map((id) => ({ id, outcome: 'PASS', durationMs: 1 })),
+    overall: 'PASS',
+  };
+}
+
+test('accepts the complete product release contract including Batch 8G', async () => {
   const result = await validateProductRelease();
   assert.equal(result.ok, true, result.errors.join('\n'));
-  assert.equal(result.componentCount, 9);
+  assert.equal(result.componentCount, 11);
+});
+
+test('accepts Stage 1, real-browser, and application operations release evidence', async () => {
+  const current = await documents();
+  const browserReport = createSanitizedBrowserReport(
+    current.browserAcceptance.journeys.map((journey) => ({ id: journey.id, outcome: 'PASS', durationMs: 1 })),
+    'passed',
+    new Date('2026-08-10T00:00:00.000Z'),
+  );
+  const result = await validateProductRelease({
+    documents: current,
+    report: passingReport(),
+    browserReport,
+    operationsReport: passingOperationsReport(),
+  });
+  assert.equal(result.ok, true, result.errors.join('\n'));
+  assert.equal(result.evidenceJourneyCount, 11);
+  assert.equal(result.browserEvidenceJourneyCount, 9);
+  assert.equal(result.operationsEvidenceCheckCount, 5);
 });
 
 test('accepts the exact sanitized eleven-journey Stage 1 evidence', async () => {
@@ -142,6 +192,10 @@ test('forbids credentials, local evidence, build products, and dependency trees'
     'web/node_modules/example/index.js',
     'dist/src/main.js',
     'web/dist/index.html',
+    'test-results/browser-acceptance/output.txt',
+    'playwright-report/index.html',
+    'blob-report/report.zip',
+    'playwright/.auth/admin.json',
     'real-data/subject.csv',
     'private-data/subject.csv',
     'sensitive-data/subject.csv',

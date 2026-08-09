@@ -30,6 +30,7 @@ const EXPECTED_ROLE_PERMISSIONS: Record<
     Permission.REPORT_READ,
     Permission.REPORT_MANAGE,
     Permission.USER_MANAGE,
+    Permission.OPERATIONS_READ,
   ],
   [UserRoleName.DATA_MANAGER]: [
     Permission.SUBJECT_READ,
