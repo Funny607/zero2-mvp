@@ -3,6 +3,67 @@ import type { FilterDefinition, FilterProfile, FilterVersion, FilterVersionStatu
 import type { ApiConfigurationFilter, ApiConfigurationProfile, ApiConfigurationVersion, ApiEffectiveField, ApiImportBatch, ApiJob, ApiSavedFilter, ApiSavedFilterSidebar, ApiSubject, ApiSubjectDetail } from './new-ui-types';
 
 const validStatuses = new Set<OverallStatus>(['COMPLETE', 'PENDING', 'MISSING', 'OVERDUE', 'NOT_APPLICABLE']);
+export const STAGE1_BUSINESS_TIME_ZONE = 'Australia/Sydney';
+const MILLISECONDS_PER_DAY = 86_400_000;
+const DATE_KEY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})(?:$|T)/;
+
+function calendarDayNumber(dateKey: string): number | null {
+  const match = DATE_KEY_PATTERN.exec(dateKey);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const value = Date.UTC(year, month - 1, day);
+  const parsed = new Date(value);
+  if (
+    parsed.getUTCFullYear() !== year
+    || parsed.getUTCMonth() !== month - 1
+    || parsed.getUTCDate() !== day
+  ) return null;
+  return Math.trunc(value / MILLISECONDS_PER_DAY);
+}
+
+export function clinicalDateKey(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const match = DATE_KEY_PATTERN.exec(value.trim());
+  if (!match) return null;
+  const key = `${match[1]}-${match[2]}-${match[3]}`;
+  return calendarDayNumber(key) === null ? null : key;
+}
+
+export function businessDateKey(
+  value: Date,
+  timeZone = STAGE1_BUSINESS_TIME_ZONE,
+): string {
+  const parts = new Intl.DateTimeFormat('en-AU', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(value);
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((item) => item.type === type)?.value ?? '';
+  return `${part('year')}-${part('month')}-${part('day')}`;
+}
+
+export function shiftCalendarDate(dateKey: string, days: number): string {
+  const dayNumber = calendarDayNumber(dateKey);
+  if (dayNumber === null) throw new Error(`Invalid calendar date: ${dateKey}`);
+  return new Date((dayNumber + days) * MILLISECONDS_PER_DAY)
+    .toISOString()
+    .slice(0, 10);
+}
+
+export function daysUntilBusinessDate(
+  value: unknown,
+  asOf = new Date(),
+): number {
+  const dueKey = clinicalDateKey(value);
+  const dueDay = dueKey ? calendarDayNumber(dueKey) : null;
+  const todayDay = calendarDayNumber(businessDateKey(asOf));
+  if (dueDay === null || todayDay === null) return 9999;
+  return dueDay - todayDay;
+}
 
 export function asStatus(value: unknown, fallback: OverallStatus = 'PENDING'): OverallStatus {
   return typeof value === 'string' && validStatuses.has(value as OverallStatus) ? value as OverallStatus : fallback;
@@ -12,23 +73,14 @@ export function formatDateTime(value: unknown, fallback = '—') {
   if (typeof value !== 'string' || !value) return fallback;
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat('en-AU', { timeZone: 'Australia/Melbourne', day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(date);
+  return new Intl.DateTimeFormat('en-AU', { timeZone: STAGE1_BUSINESS_TIME_ZONE, day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(date);
 }
 
 export function formatDate(value: unknown, fallback = '—') {
   if (typeof value !== 'string' || !value) return fallback;
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat('en-AU', { timeZone: 'Australia/Melbourne', day: '2-digit', month: 'short', year: 'numeric' }).format(date);
-}
-
-function daysUntil(value: unknown) {
-  if (typeof value !== 'string' || !value) return 9999;
-  const due = new Date(value);
-  if (Number.isNaN(due.getTime())) return 9999;
-  const now = new Date();
-  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-  return Math.ceil((due.getTime() - today) / 86_400_000);
+  return new Intl.DateTimeFormat('en-AU', { timeZone: STAGE1_BUSINESS_TIME_ZONE, day: '2-digit', month: 'short', year: 'numeric' }).format(date);
 }
 
 function projectedValue(record: ApiSubject, ...keys: string[]) {
@@ -73,12 +125,24 @@ export function subjectFromApi(record: ApiSubject): Subject {
   const reviewSent = centralReviewSent(record);
   const rawCentralReviewStatus = projectedValue(record, 'centralReviewStatus', 'central_review_status');
   const centralReviewStatus = reviewSent ? 'Sent for central review' : rawCentralReviewStatus || 'Not sent';
-  const cohort = projectedValue(record, 'confirmedCohort', 'confirmed_cohort', 'cohortAtRegistration') || 'Awaiting assignment';
+  const cohort = projectedValue(
+    record,
+    'centralReviewCohort',
+    'central_review_cohort',
+    'confirmedCohort',
+    'confirmed_cohort',
+    'cohortAtRegistration',
+    'cohort_at_registration',
+  ) || 'Awaiting assignment';
   const dueDate = record.centralReviewDueDate ?? null;
-  const registrationTimestamp = typeof record.registrationDate === 'string'
-    ? new Date(record.registrationDate).getTime()
-    : Number.NaN;
-  const ageInMilliseconds = Date.now() - registrationTimestamp;
+  const registrationDateKey = clinicalDateKey(record.registrationDate);
+  const registrationDay = registrationDateKey
+    ? calendarDayNumber(registrationDateKey)
+    : null;
+  const todayDay = calendarDayNumber(businessDateKey(new Date()));
+  const ageInDays = registrationDay === null || todayDay === null
+    ? Number.NaN
+    : todayDay - registrationDay;
   return {
     id: record.id,
     subjectNumber: record.subjectNumber ?? record.zeroId ?? record.id,
@@ -89,7 +153,7 @@ export function subjectFromApi(record: ApiSubject): Subject {
     registrationDateValue: typeof record.registrationDate === 'string' ? record.registrationDate : null,
     nsc,
     centralReviewDueDate: formatDate(dueDate),
-    daysToDue: daysUntil(dueDate),
+    daysToDue: daysUntilBusinessDate(dueDate),
     overallStatus: overall,
     completionPercent: total ? Math.round((complete / total) * 100) : overall === 'COMPLETE' ? 100 : 0,
     lastSyncedAt: formatDateTime(record.lastSyncedAt),
@@ -98,7 +162,7 @@ export function subjectFromApi(record: ApiSubject): Subject {
     centralReviewStatus,
     centralReviewSent: reviewSent,
     nextAction: overall === 'COMPLETE' ? 'No outstanding action' : !nsc ? 'Assign NSC and review missing data' : overdue > 0 ? 'Resolve overdue monitoring fields' : missing > 0 ? 'Complete missing monitoring fields' : 'Complete pending monitoring review',
-    isNewThisWeek: Number.isFinite(ageInMilliseconds) && ageInMilliseconds >= 0 && ageInMilliseconds <= 7 * 86_400_000,
+    isNewThisWeek: Number.isFinite(ageInDays) && ageInDays >= 0 && ageInDays <= 7,
     domainStatus: domainStatuses(record),
   };
 }
@@ -110,7 +174,13 @@ export function fieldsFromApi(detail: ApiSubjectDetail): ClinicalField[] {
     const key = field.key ?? field.fieldKey ?? 'unknown';
     const origin = String(field.origin ?? field.sourceType ?? 'C1').toUpperCase();
     const sourceOrigin: ClinicalField['origin'] = origin === 'MANUAL' || origin === 'DASHBOARD' ? 'Dashboard' : origin === 'DERIVED' || origin === 'CALCULATED' ? 'Calculated' : 'Clinical One';
-    const value = field.value === null || field.value === undefined || field.value === '' ? 'Not recorded' : typeof field.value === 'object' ? JSON.stringify(field.value) : String(field.value);
+    const value = field.value === null || field.value === undefined || field.value === ''
+      ? 'Not recorded'
+      : typeof field.value === 'boolean'
+        ? field.value ? 'Yes' : 'No'
+        : typeof field.value === 'object'
+          ? JSON.stringify(field.value)
+          : String(field.value);
     return {
       key,
       domain: domainForField(key),

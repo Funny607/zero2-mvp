@@ -3,32 +3,40 @@ import {
   ClinicalOneSyncSource,
 } from '@prisma/client';
 import draftMappingJson from '../../config/clinical-one/zero2-test-stage1-1.0.0.37-v3.json';
-import publishedMappingJson from '../../config/clinical-one/zero2-test-stage1-1.0.0.37-v4.json';
 import { ApiClinicalOneSyncSource } from './api-clinical-one-sync.source';
 import { ClinicalOneSyncError } from './clinical-one.errors';
 import {
   clinicalOneMappingAssociationVisitIds,
   clinicalOneMappingItemIds,
+  loadClinicalOneMappingFile,
   parseClinicalOneMappingDocument,
 } from './clinical-one-mapping';
+import { ClinicalOneMappingDocument } from './clinical-one-mapping.types';
+import { ClinicalOneSyncJobPayload } from './clinical-one-sync.types';
 
 const SUBJECT_ID = '11111111111111111111111111111111';
 const OTHER_SUBJECT_ID = '22222222222222222222222222222222';
-const MAPPING_VERSION = 'zero2-test-stage1-1.0.0.37-v4';
+const MAPPING_VERSION = 'zero2-test-stage1-1.0.0.37-v6';
 
 const draftMapping = parseClinicalOneMappingDocument(draftMappingJson);
-const publishedMapping = parseClinicalOneMappingDocument(publishedMappingJson);
+let publishedMapping: ClinicalOneMappingDocument;
+let payload: ClinicalOneSyncJobPayload;
 
-const payload = {
-  studyId: publishedMapping.studyId,
-  mode: publishedMapping.mode,
-  source: ClinicalOneSyncSource.API,
-  execution: ClinicalOneSyncExecution.INCREMENTAL,
-  trigger: 'MANUAL' as const,
-  mappingVersion: MAPPING_VERSION,
-  windowStart: '2026-08-03T00:00:00.000Z',
-  windowEnd: '2026-08-03T00:10:00.000Z',
-};
+beforeAll(async () => {
+  publishedMapping = await loadClinicalOneMappingFile(
+    `${process.cwd()}/config/clinical-one/${MAPPING_VERSION}.json`,
+  );
+  payload = {
+    studyId: publishedMapping.studyId,
+    mode: publishedMapping.mode,
+    source: ClinicalOneSyncSource.API,
+    execution: ClinicalOneSyncExecution.INCREMENTAL,
+    trigger: 'MANUAL',
+    mappingVersion: MAPPING_VERSION,
+    windowStart: '2026-08-03T00:00:00.000Z',
+    windowEnd: '2026-08-03T00:10:00.000Z',
+  };
+});
 
 function provider(mapping = publishedMapping) {
   return {
@@ -45,6 +53,7 @@ function uatAcceptance() {
 
 function client() {
   return {
+    getAllSubjectIds: jest.fn().mockResolvedValue([]),
     getFullSubjectEvents: jest.fn().mockResolvedValue({ events: [] }),
     getIncrementalSubjectEvents: jest.fn().mockResolvedValue({ events: [] }),
     findSubjectIdByExactNumber: jest.fn().mockResolvedValue(SUBJECT_ID),
@@ -68,10 +77,18 @@ function client() {
 
 describe('ApiClinicalOneSyncSource', () => {
   const originalEnabled = process.env.C1_API_SYNC_ENABLED;
+  const originalFullWindowMinutes = process.env.C1_SYNC_FULL_WINDOW_MINUTES;
+  const originalEnvironment = { ...process.env };
 
   afterEach(() => {
+    process.env = { ...originalEnvironment };
     if (originalEnabled === undefined) delete process.env.C1_API_SYNC_ENABLED;
     else process.env.C1_API_SYNC_ENABLED = originalEnabled;
+    if (originalFullWindowMinutes === undefined) {
+      delete process.env.C1_SYNC_FULL_WINDOW_MINUTES;
+    } else {
+      process.env.C1_SYNC_FULL_WINDOW_MINUTES = originalFullWindowMinutes;
+    }
   });
 
   it('stops before mapping or credential loading when the API gate is disabled', async () => {
@@ -207,11 +224,121 @@ describe('ApiClinicalOneSyncSource', () => {
     }
   });
 
-  it('uses unbounded documented event discovery for a full execution', async () => {
+  it('does not allow a legacy one-subject environment flag to narrow FULL discovery', async () => {
+    process.env = {
+      ...originalEnvironment,
+      NODE_ENV: 'test',
+      C1_API_SYNC_ENABLED: 'true',
+      C1_SYNC_SOURCE: 'API',
+      C1_SYNC_STUDY_ID: publishedMapping.studyId,
+      C1_SYNC_MODE: 'test',
+      CLINICAL_ONE_MODE: 'test',
+      C1_SYNC_MAPPING_VERSION: MAPPING_VERSION,
+      C1_SYNC_SCHEDULE_ENABLED: 'false',
+      C1_SYNC_UAT_ACCEPTANCE_ID: 'zero2-live-demo-20260810',
+      C1_SYNC_UAT_ACCEPTANCE_FINGERPRINT: 'a'.repeat(64),
+      C1_UAT_ACTIVE: 'false',
+      C1_APPROVED_SUBJECT_UAT_ACTIVE: 'false',
+      C1_UAT_APPROVED_SUBJECT_NUMBER: '',
+      C1_LIVE_DEMO_SUBJECT_SCOPE_ACTIVE: 'true',
+      C1_LIVE_DEMO_SUBJECT_NUMBER: 'TEST-SUBJECT-138',
+      C1_LIVE_DEMO_SUBJECT_SCOPE_ACKNOWLEDGE:
+        'LIMIT_ZERO2_LIVE_DEMO_TO_APPROVED_SUBJECT',
+    };
+    const c1Client = client();
+    c1Client.getAllSubjectIds.mockResolvedValue([
+      SUBJECT_ID,
+      OTHER_SUBJECT_ID,
+    ]);
+    const source = new ApiClinicalOneSyncSource(
+      { createFor: jest.fn().mockReturnValue(c1Client) } as any,
+      provider() as any,
+      uatAcceptance() as any,
+    );
+
+    await expect(
+      source.discoverSubjectIds({
+        ...payload,
+        execution: ClinicalOneSyncExecution.FULL,
+      }),
+    ).resolves.toEqual([SUBJECT_ID, OTHER_SUBJECT_ID]);
+    expect(c1Client.findSubjectIdByExactNumber).not.toHaveBeenCalled();
+  });
+
+  it('does not allow a legacy one-subject environment flag to narrow incremental discovery', async () => {
+    process.env = {
+      ...originalEnvironment,
+      NODE_ENV: 'test',
+      C1_API_SYNC_ENABLED: 'true',
+      C1_SYNC_SOURCE: 'API',
+      C1_SYNC_STUDY_ID: publishedMapping.studyId,
+      C1_SYNC_MODE: 'test',
+      CLINICAL_ONE_MODE: 'test',
+      C1_SYNC_MAPPING_VERSION: MAPPING_VERSION,
+      C1_SYNC_SCHEDULE_ENABLED: 'false',
+      C1_SYNC_UAT_ACCEPTANCE_ID: 'zero2-live-demo-20260810',
+      C1_SYNC_UAT_ACCEPTANCE_FINGERPRINT: 'a'.repeat(64),
+      C1_UAT_ACTIVE: 'false',
+      C1_APPROVED_SUBJECT_UAT_ACTIVE: 'false',
+      C1_UAT_APPROVED_SUBJECT_NUMBER: '',
+      C1_LIVE_DEMO_SUBJECT_SCOPE_ACTIVE: 'true',
+      C1_LIVE_DEMO_SUBJECT_NUMBER: 'TEST-SUBJECT-138',
+      C1_LIVE_DEMO_SUBJECT_SCOPE_ACKNOWLEDGE:
+        'LIMIT_ZERO2_LIVE_DEMO_TO_APPROVED_SUBJECT',
+    };
+    const c1Client = client();
+    c1Client.getIncrementalSubjectEvents.mockResolvedValue({
+      events: [
+        {
+          eventId: 'DataElement_Change',
+          subjects: [OTHER_SUBJECT_ID, SUBJECT_ID],
+        },
+      ],
+    });
+    const source = new ApiClinicalOneSyncSource(
+      { createFor: jest.fn().mockReturnValue(c1Client) } as any,
+      provider() as any,
+      uatAcceptance() as any,
+    );
+
+    await expect(source.discoverSubjectIds(payload)).resolves.toEqual([
+      OTHER_SUBJECT_ID,
+      SUBJECT_ID,
+    ]);
+    expect(c1Client.findSubjectIdByExactNumber).not.toHaveBeenCalled();
+  });
+
+  it('uses the current-study subject list for a full execution and deduplicates IDs', async () => {
     process.env.C1_API_SYNC_ENABLED = 'true';
     const c1Client = client();
+    c1Client.getAllSubjectIds.mockResolvedValue([
+      SUBJECT_ID,
+      OTHER_SUBJECT_ID,
+      SUBJECT_ID,
+    ]);
+    const source = new ApiClinicalOneSyncSource(
+      { createFor: jest.fn().mockReturnValue(c1Client) } as any,
+      provider() as any,
+      uatAcceptance() as any,
+    );
+
+    await expect(
+      source.discoverSubjectIds({
+        ...payload,
+        execution: ClinicalOneSyncExecution.FULL,
+      }),
+    ).resolves.toEqual([SUBJECT_ID, OTHER_SUBJECT_ID]);
+    expect(c1Client.getAllSubjectIds).toHaveBeenCalledTimes(1);
+    expect(c1Client.getFullSubjectEvents).not.toHaveBeenCalled();
+    expect(c1Client.getIncrementalSubjectEvents).not.toHaveBeenCalled();
+  });
+
+  it('does not use the historical event window as the subject universe for full sync', async () => {
+    process.env.C1_API_SYNC_ENABLED = 'true';
+    const c1Client = client();
+    c1Client.getAllSubjectIds.mockResolvedValue([]);
     c1Client.getFullSubjectEvents.mockResolvedValue({
-      events: [{ eventId: 'New', subjects: [SUBJECT_ID] }],
+      events: [{ eventId: 'DataElement_Change', subjects: [SUBJECT_ID] }],
     });
     const source = new ApiClinicalOneSyncSource(
       { createFor: jest.fn().mockReturnValue(c1Client) } as any,
@@ -224,9 +351,9 @@ describe('ApiClinicalOneSyncSource', () => {
         ...payload,
         execution: ClinicalOneSyncExecution.FULL,
       }),
-    ).resolves.toEqual([SUBJECT_ID]);
-    expect(c1Client.getFullSubjectEvents).toHaveBeenCalledWith();
-    expect(c1Client.getIncrementalSubjectEvents).not.toHaveBeenCalled();
+    ).resolves.toEqual([]);
+    expect(c1Client.getAllSubjectIds).toHaveBeenCalledTimes(1);
+    expect(c1Client.getFullSubjectEvents).not.toHaveBeenCalled();
   });
 
   it('loads only mapped items and association visits, then applies privacy transforms', async () => {

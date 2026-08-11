@@ -95,6 +95,49 @@ describe('integrated ZERO2 API client', () => {
     });
   });
 
+  it('loads protected subject identity fields from the no-export detail route', async () => {
+    const body = {
+      subjectId: '00000000-0000-4000-8000-000000000001',
+      subjectNumber: 'SYNTHETIC-0001',
+      classification: 'SENSITIVE_HEALTH_INFORMATION',
+      access: 'ADMIN_ONLY',
+      readOnly: true,
+      sourceMode: 'CLINICAL_ONE_API',
+      mappingVersion: 'zero2-test-stage1-1.0.0.37-v6',
+      sourceUpdatedAt: '2026-08-10T00:00:00.000Z',
+      fields: [],
+    };
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await api.subjectSensitive(body.subjectId);
+
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      `/api/v1/subjects/${body.subjectId}/sensitive-source-fields`,
+    );
+  });
+
+  it('loads one Clinical One run for completion polling', async () => {
+    const runId = '00000000-0000-4000-8000-000000000020';
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      id: runId,
+      status: 'RUNNING',
+    }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await api.c1Run(runId);
+
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      `/api/v1/sync/clinical-one/runs/${runId}`,
+    );
+  });
+
   it('uses the owner-scoped personal saved-filter lifecycle routes', async () => {
     const filter = {
       id: '00000000-0000-4000-8000-000000000010',

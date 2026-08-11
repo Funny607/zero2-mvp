@@ -16,20 +16,24 @@ For an internal `C1_INCREMENTAL_SYNC` job whose source is `API`, the worker:
 3. requires the mapping to be `PUBLISHED`, have no activation blockers, and
    match the job's study and mode;
 4. requires either the exact narrow Batch 7I evidence-establishment profile or
-   an immutable Batch 7J acceptance record whose selected ID and canonical
-   SHA-256 match, and restricts normal execution to manual incremental TEST;
+   an immutable acceptance record whose selected ID and canonical SHA-256
+   match, with exact per-operation TEST authorization;
 5. only then loads Clinical One credentials and creates a client whose
    configured study and mode must also match the job;
-6. requests the configured new-subject event plus `DataElement_Change` and
-   `Visit_Complete` for the job's UTC window;
-7. deduplicates discovered subject IDs in response order;
-8. loads the allowlisted V7 subject identity, the 25 mapped V2 item IDs, and
+6. for `FULL`, requests Oracle's documented V6 current-subject list once; for
+   `INCREMENTAL` and ordinary `REPROCESS`, requests the configured new-subject
+   event plus `DataElement_Change` and `Visit_Complete` for the job's UTC
+   window;
+7. validates and deduplicates discovered subject IDs in response order; a FULL
+   run never reconstructs the current subject universe from historical events;
+8. loads the allowlisted V7 subject identity, the 36 mapped V2 item IDs, and
    V3 data elements plus form associations for the three mapped association
    visits;
-9. runs the versioned mapping and privacy transforms before returning the
-   snapshot to durable persistence;
-10. projects the sanitized snapshot into the existing Stage 1 effective fields,
-   status, counters, and traffic light.
+9. runs the versioned mapping and fixed sensitive-field allowlist before
+   returning the snapshot to durable persistence;
+10. projects only the monitoring observations into Stage 1 effective fields,
+    status, counters, and traffic light; direct source observations remain in
+    the administrator-only subject profile path.
 
 The client instance is reused within the worker provider, so discovery and
 subject snapshot requests share its bounded OAuth token cache. Mapping loads
@@ -42,7 +46,7 @@ independent reasons:
 
 - `.env.example` sets `C1_API_SYNC_ENABLED=false`;
 - `.env.example` deliberately keeps `C1_SYNC_MAPPING_VERSION` on immutable
-  draft `v1`, even though approved immutable `v4` is now `PUBLISHED`.
+  draft `v1`, even though approved immutable `v6` is now `PUBLISHED`.
 - `.env.example` leaves both Batch 7J acceptance selection values blank.
 
 When the gate is false, the worker rejects the job before run acquisition,
@@ -61,7 +65,7 @@ sanitized report passes:
 2. business approval for the Stage 1 selection/calculation and retention rules
    — complete;
 3. a newly reviewed mapping version with `status: PUBLISHED` and no blockers —
-   complete as immutable `v4`;
+   complete as immutable `v6`;
 4. approved external secret injection and exact API/token host allowlists;
 5. successful bounded UAT through discovery, sanitized persistence, Stage 1
    projection, Dashboard, audit, cursor, and cleanup checks.
@@ -72,7 +76,7 @@ subject values and cannot enable scheduled synchronization.
 
 The Batch 7I runner uses `docker-compose.c1-uat.yml` only for its API and worker
 containers. It requires an existing healthy local stack, keeps the persistent
-schedule disabled, selects exact published `v4`, performs one manual
+schedule disabled, selects exact published `v6`, performs one manual
 incremental run, then recreates both containers from base `docker-compose.yml`.
 See `CLINICAL_ONE_BATCH7I_CONTROLLED_UAT.md`.
 The strict report and immutable-record workflow is documented in
@@ -100,10 +104,11 @@ The projection transaction and identity rules are documented in
 ## Verification
 
 All adapter tests use an in-memory client mock. They verify the disabled and
-draft paths, event-window discovery, deduplication, exact mapped item/visit
+draft paths, V6 current-subject FULL discovery, event-window incremental
+discovery, deduplication, exact mapped item/visit
 allowlists, form-association delivery, source-sequence selection, cached client
-use, study-context checks, subject identity checks, and presence-only privacy
-transforms.
+use, study-context checks, subject identity checks, presence-only monitoring
+transforms, and the fixed administrator-only direct-source allowlist.
 
 ```bash
 npm test -- --runInBand src/clinical-one/api-clinical-one-sync.source.spec.ts

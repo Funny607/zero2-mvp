@@ -1,5 +1,6 @@
 import { createHash } from 'crypto';
 import { readFile } from 'fs/promises';
+import { dirname, resolve } from 'path';
 import {
   ClinicalOnePrivacyTransform,
   ValueType,
@@ -24,6 +25,10 @@ import {
   ClinicalOneRepeatMatchMappingStrategy,
 } from './clinical-one-mapping.types';
 import { CLINICAL_ONE_MODES } from './clinical-one.types';
+import {
+  clinicalOneSensitiveObservationValueType,
+  isClinicalOneSensitiveObservationKey,
+} from './clinical-one-sensitive-source-fields';
 
 const ORACLE_ID_PATTERN = /^[A-F0-9]{32}$/;
 const KEY_PATTERN = /^[a-z0-9][a-z0-9_.-]{0,127}$/;
@@ -468,14 +473,34 @@ function validateField(
   sources: Map<string, ClinicalOneMappingSource>,
 ): void {
   const normalizedKey = field.fieldKey.toLowerCase();
-  if (FORBIDDEN_FIELD_TOKENS.some((token) => normalizedKey.includes(token))) {
+  const sensitiveValueType = clinicalOneSensitiveObservationValueType(
+    field.fieldKey,
+  );
+  if (
+    normalizedKey.startsWith('sensitive_') &&
+    !isClinicalOneSensitiveObservationKey(field.fieldKey)
+  ) {
+    invalid('FIELD_SENSITIVE_ALLOWLIST');
+  }
+  if (
+    FORBIDDEN_FIELD_TOKENS.some((token) => normalizedKey.includes(token)) &&
+    !isClinicalOneSensitiveObservationKey(field.fieldKey)
+  ) {
     invalid('FIELD_PRIVACY_FORBIDDEN');
   }
   if (
     PRIVACY_REQUIRED_TOKENS.some((token) => normalizedKey.includes(token)) &&
-    field.privacyTransform !== ClinicalOnePrivacyTransform.PRESENT_BOOLEAN
+    field.privacyTransform !== ClinicalOnePrivacyTransform.PRESENT_BOOLEAN &&
+    !isClinicalOneSensitiveObservationKey(field.fieldKey)
   ) {
     invalid('FIELD_PRIVACY_REQUIRED');
+  }
+  if (
+    sensitiveValueType &&
+    (field.valueType !== sensitiveValueType ||
+      field.privacyTransform !== ClinicalOnePrivacyTransform.NONE)
+  ) {
+    invalid('FIELD_SENSITIVE_ALLOWLIST');
   }
   for (const sourceKey of sourceReferences(field.strategy)) {
     if (!sources.has(sourceKey)) invalid('FIELD_SOURCE_REFERENCE');
@@ -817,6 +842,15 @@ export function clinicalOneMappingAssociationVisitIds(
 export async function loadClinicalOneMappingFile(
   path: string,
 ): Promise<ClinicalOneMappingDocument> {
+  return loadClinicalOneMappingFileInternal(resolve(path), new Set());
+}
+
+async function loadClinicalOneMappingFileInternal(
+  path: string,
+  loading: Set<string>,
+): Promise<ClinicalOneMappingDocument> {
+  if (loading.has(path)) invalid('DOCUMENT_EXTENSION_CYCLE');
+  loading.add(path);
   const raw = await readFile(path);
   if (raw.byteLength > MAX_MAPPING_BYTES) invalid('DOCUMENT_SIZE');
   let parsed: unknown;
@@ -825,7 +859,114 @@ export async function loadClinicalOneMappingFile(
   } catch {
     return invalid('DOCUMENT_JSON');
   }
-  return parseClinicalOneMappingDocument(parsed);
+  try {
+    const candidate = record(parsed, 'DOCUMENT_OBJECT');
+    if (!Object.prototype.hasOwnProperty.call(candidate, 'extends')) {
+      return parseClinicalOneMappingDocument(candidate);
+    }
+    exactKeys(
+      candidate,
+      [
+        'schemaVersion',
+        'mappingVersion',
+        'extends',
+        'status',
+        'activationBlockers',
+        'sourceAdditions',
+        'fieldAdditions',
+      ],
+      ['fieldOverrides'],
+      'DOCUMENT_EXTENSION_KEYS',
+    );
+    if (candidate.schemaVersion !== 1) invalid('SCHEMA_VERSION');
+    const mappingVersion = requiredString(
+      candidate,
+      'mappingVersion',
+      'MAPPING_VERSION',
+      200,
+    );
+    const baseVersion = requiredString(
+      candidate,
+      'extends',
+      'DOCUMENT_EXTENSION_BASE',
+      200,
+    );
+    if (
+      !MAPPING_VERSION_PATTERN.test(mappingVersion) ||
+      !MAPPING_VERSION_PATTERN.test(baseVersion) ||
+      baseVersion === mappingVersion
+    ) {
+      invalid('DOCUMENT_EXTENSION_BASE');
+    }
+    const status = member(
+      candidate.status,
+      CLINICAL_ONE_MAPPING_STATUSES,
+      'MAPPING_STATUS',
+    );
+    if (!Array.isArray(candidate.activationBlockers)) {
+      invalid('ACTIVATION_BLOCKERS');
+    }
+    const activationBlockers = candidate.activationBlockers.map((entry) => {
+      if (typeof entry !== 'string' || !BLOCKER_PATTERN.test(entry)) {
+        return invalid('ACTIVATION_BLOCKERS');
+      }
+      return entry;
+    });
+    if (
+      new Set(activationBlockers).size !== activationBlockers.length ||
+      (status === 'DRAFT' && activationBlockers.length === 0) ||
+      (status === 'PUBLISHED' && activationBlockers.length > 0)
+    ) {
+      invalid('ACTIVATION_BLOCKERS');
+    }
+    const rawFieldOverrides = candidate.fieldOverrides;
+    if (
+      !Array.isArray(candidate.sourceAdditions) ||
+      !Array.isArray(candidate.fieldAdditions) ||
+      (rawFieldOverrides !== undefined &&
+        !Array.isArray(rawFieldOverrides))
+    ) {
+      invalid('DOCUMENT_EXTENSION_COLLECTIONS');
+    }
+    const sourceAdditions = candidate.sourceAdditions.map(parseSource);
+    const fieldAdditions = candidate.fieldAdditions.map(parseField);
+    const fieldOverrides = (
+      Array.isArray(rawFieldOverrides) ? rawFieldOverrides : []
+    ).map(parseField);
+    const base = await loadClinicalOneMappingFileInternal(
+      resolve(dirname(path), `${baseVersion}.json`),
+      loading,
+    );
+    if (base.mappingVersion !== baseVersion) {
+      invalid('DOCUMENT_EXTENSION_BASE');
+    }
+    const overrideKeys = fieldOverrides.map((field) => field.fieldKey);
+    const baseFieldKeys = new Set(base.fields.map((field) => field.fieldKey));
+    if (
+      new Set(overrideKeys).size !== overrideKeys.length ||
+      overrideKeys.some((fieldKey) => !baseFieldKeys.has(fieldKey))
+    ) {
+      invalid('DOCUMENT_EXTENSION_FIELD_OVERRIDES');
+    }
+    const overrideByKey = new Map(
+      fieldOverrides.map((field) => [field.fieldKey, field]),
+    );
+    return parseClinicalOneMappingDocument({
+      ...base,
+      mappingVersion,
+      status,
+      activationBlockers,
+      sources: [...base.sources, ...sourceAdditions],
+      fields: [
+        ...base.fields.map(
+          (field) => overrideByKey.get(field.fieldKey) ?? field,
+        ),
+        ...fieldAdditions,
+      ],
+    });
+  } finally {
+    loading.delete(path);
+  }
 }
 
 export class ClinicalOneMappingRegistry {

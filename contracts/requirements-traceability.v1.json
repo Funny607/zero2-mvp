@@ -222,6 +222,41 @@
       ]
     },
     {
+      "requirementId": "SUBJECT-SENSITIVE-ADMIN",
+      "status": "DELIVERED_GUARDED",
+      "implementation": [
+        {
+          "path": "src/modules/subjects.controller.ts",
+          "contains": ["@Get(':id/sensitive-source-fields')", "Permission.SUBJECT_SENSITIVE_READ"]
+        },
+        {
+          "path": "src/modules/subjects.service.ts",
+          "contains": ["CLINICAL_ONE_SENSITIVE_PROFILE_FIELDS", "SUBJECT_SENSITIVE_SOURCE_READ"]
+        },
+        {
+          "path": "web/src/Zero2Dashboard.tsx",
+          "contains": ["Identity & contact", "Customer-authorised full source data"]
+        }
+      ],
+      "verification": [
+        {
+          "path": "src/modules/subjects.service.spec.ts",
+          "contains": ["returns the authoritative API snapshot and audits access without values"]
+        },
+        {
+          "path": "web/src/Zero2Dashboard.test.tsx",
+          "contains": ["shows approved source values without masking"]
+        },
+        {
+          "path": "src/common/auth/permission-matrix.spec.ts",
+          "contains": ["Permission.SUBJECT_SENSITIVE_READ"]
+        }
+      ],
+      "apiOperations": [
+        "GET /api/v1/subjects/{id}/sensitive-source-fields"
+      ]
+    },
+    {
       "requirementId": "STATUS-DUE-RULES",
       "status": "DELIVERED",
       "implementation": [
@@ -393,7 +428,7 @@
         },
         {
           "path": "web/src/api/clinical-one-capabilities.test.ts",
-          "contains": ["AUTOMATIC_SCHEDULE"]
+          "contains": ["customer-approved schedule interval", "[10, 30, 60]"]
         }
       ],
       "apiOperations": [
@@ -420,7 +455,7 @@
         },
         {
           "path": "src/clinical-one/clinical-one-uat-acceptance.spec.ts",
-          "contains": ["strictly accepts a sanitized Batch 7I PASS report", "creates a privacy-minimized acceptance that authorizes only manual incremental TEST sync"]
+          "contains": ["strictly accepts a sanitized Batch 7I PASS report", "accepts a sanitized real approved-subject v6 PASS when no incremental event is available", "creates a privacy-minimized acceptance for customer-authorised TEST sync operations"]
         }
       ],
       "externalEvidence": {

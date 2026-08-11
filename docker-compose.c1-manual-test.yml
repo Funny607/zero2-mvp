@@ -3,11 +3,16 @@ services:
     environment:
       C1_UAT_ACTIVE: "false"
       C1_APPROVED_SUBJECT_UAT_ACTIVE: "false"
+      C1_LIVE_DEMO_SUBJECT_SCOPE_ACTIVE: "true"
+      C1_LIVE_DEMO_SUBJECT_NUMBER: "${C1_LIVE_DEMO_SUBJECT_NUMBER:?The approved live-demo TEST subject number is required}"
+      C1_LIVE_DEMO_SUBJECT_SCOPE_ACKNOWLEDGE: "${C1_LIVE_DEMO_SUBJECT_SCOPE_ACKNOWLEDGE:?The bounded live-demo subject scope acknowledgement is required}"
       C1_API_SYNC_ENABLED: "true"
       C1_SYNC_SOURCE: API
       C1_SYNC_MODE: test
-      C1_SYNC_MAPPING_VERSION: zero2-test-stage1-1.0.0.37-v4
+      C1_SYNC_MAPPING_VERSION: zero2-test-stage1-1.0.0.37-v6
       C1_SYNC_SCHEDULE_ENABLED: "false"
+      C1_SYNC_FULL_START_UTC: "2023-01-01T00:00:00.000Z"
+      C1_SYNC_FULL_WINDOW_MINUTES: "44640"
       C1_SYNC_UAT_ACCEPTANCE_ID: "${C1_SYNC_UAT_ACCEPTANCE_ID:?A validated Batch 7J acceptance ID is required}"
       C1_SYNC_UAT_ACCEPTANCE_FINGERPRINT: "${C1_SYNC_UAT_ACCEPTANCE_FINGERPRINT:?The exact Batch 7J acceptance fingerprint is required}"
       CLINICAL_ONE_MODE: test
@@ -27,11 +32,16 @@ services:
     environment:
       C1_UAT_ACTIVE: "false"
       C1_APPROVED_SUBJECT_UAT_ACTIVE: "false"
+      C1_LIVE_DEMO_SUBJECT_SCOPE_ACTIVE: "true"
+      C1_LIVE_DEMO_SUBJECT_NUMBER: "${C1_LIVE_DEMO_SUBJECT_NUMBER:?The approved live-demo TEST subject number is required}"
+      C1_LIVE_DEMO_SUBJECT_SCOPE_ACKNOWLEDGE: "${C1_LIVE_DEMO_SUBJECT_SCOPE_ACKNOWLEDGE:?The bounded live-demo subject scope acknowledgement is required}"
       C1_API_SYNC_ENABLED: "true"
       C1_SYNC_SOURCE: API
       C1_SYNC_MODE: test
-      C1_SYNC_MAPPING_VERSION: zero2-test-stage1-1.0.0.37-v4
+      C1_SYNC_MAPPING_VERSION: zero2-test-stage1-1.0.0.37-v6
       C1_SYNC_SCHEDULE_ENABLED: "false"
+      C1_SYNC_FULL_START_UTC: "2023-01-01T00:00:00.000Z"
+      C1_SYNC_FULL_WINDOW_MINUTES: "44640"
       C1_SYNC_UAT_ACCEPTANCE_ID: "${C1_SYNC_UAT_ACCEPTANCE_ID:?A validated Batch 7J acceptance ID is required}"
       C1_SYNC_UAT_ACCEPTANCE_FINGERPRINT: "${C1_SYNC_UAT_ACCEPTANCE_FINGERPRINT:?The exact Batch 7J acceptance fingerprint is required}"
       CLINICAL_ONE_MODE: test

@@ -185,7 +185,7 @@ test('Batch 7H publication preserves fail-closed Clinical One defaults', async (
   );
 });
 
-test('Batch 7I UAT override is explicit, temporary, and schedule-disabled', async () => {
+test('Batch 7I UAT override is explicit, temporary, v6, and schedule-disabled', async () => {
   const source = await readFile(
     join(projectRoot, 'docker-compose.c1-uat.yml'),
     'utf8',
@@ -200,7 +200,7 @@ test('Batch 7I UAT override is explicit, temporary, and schedule-disabled', asyn
     2,
   );
   assert.equal(
-    [...source.matchAll(/C1_SYNC_MAPPING_VERSION:\s*zero2-test-stage1-1\.0\.0\.37-v4/g)]
+    [...source.matchAll(/C1_SYNC_MAPPING_VERSION:\s*zero2-test-stage1-1\.0\.0\.37-v6/g)]
       .length,
     2,
   );
@@ -349,8 +349,8 @@ test('Batch 7K approved-subject UAT is exact, single-run, cursor-safe, and tempo
   assert.doesNotMatch(wrapper, /Set-Content|Add-Content|Out-File/);
 });
 
-test('Batch 7 manual TEST activation uses a mounted external secret and preserves independent gates', async () => {
-  const [compose, enable, disable] = await Promise.all([
+test('customer-authorised live TEST activation uses a mounted external secret and verifies real FULL sync', async () => {
+  const [compose, enable, disable, activate, deactivate, enableWrapper, disableWrapper, liveGuide] = await Promise.all([
     readFile(join(projectRoot, 'docker-compose.c1-manual-test.yml'), 'utf8'),
     readFile(
       join(projectRoot, 'scripts', 'enable-clinical-one-manual-test-sync.ps1'),
@@ -358,6 +358,26 @@ test('Batch 7 manual TEST activation uses a mounted external secret and preserve
     ),
     readFile(
       join(projectRoot, 'scripts', 'disable-clinical-one-manual-test-sync.ps1'),
+      'utf8',
+    ),
+    readFile(
+      join(projectRoot, 'scripts', 'activate-clinical-one-live-demo.mjs'),
+      'utf8',
+    ),
+    readFile(
+      join(projectRoot, 'scripts', 'deactivate-clinical-one-live-demo.mjs'),
+      'utf8',
+    ),
+    readFile(
+      join(projectRoot, 'scripts', 'enable-clinical-one-live-demo.ps1'),
+      'utf8',
+    ),
+    readFile(
+      join(projectRoot, 'scripts', 'disable-clinical-one-live-demo.ps1'),
+      'utf8',
+    ),
+    readFile(
+      join(projectRoot, 'docs', 'CLINICAL_ONE_LIVE_DEMO.md'),
       'utf8',
     ),
   ]);
@@ -390,21 +410,81 @@ test('Batch 7 manual TEST activation uses a mounted external secret and preserve
       .length,
     2,
   );
+  assert.equal(
+    [...compose.matchAll(/C1_LIVE_DEMO_SUBJECT_SCOPE_ACTIVE:\s*"true"/g)]
+      .length,
+    2,
+  );
+  assert.equal(
+    [...compose.matchAll(/C1_LIVE_DEMO_SUBJECT_NUMBER:\s*"\$\{C1_LIVE_DEMO_SUBJECT_NUMBER:\?/g)]
+      .length,
+    2,
+  );
+  assert.equal(
+    [...compose.matchAll(/C1_LIVE_DEMO_SUBJECT_SCOPE_ACKNOWLEDGE:\s*"\$\{C1_LIVE_DEMO_SUBJECT_SCOPE_ACKNOWLEDGE:\?/g)]
+      .length,
+    2,
+  );
   assert.match(compose, /clinical_one_credentials:[\s\S]*file:\s*"\$\{C1_HOST_CREDENTIAL_FILE:\?/);
   assert.doesNotMatch(compose, /CLINICAL_ONE_CLIENT_(?:ID|SECRET):\s*"[^"$]+"/);
 
-  assert.match(enable, /ENABLE_ZERO2_MANUAL_TEST_SYNC/);
+  assert.match(enable, /ENABLE_ZERO2_LIVE_DEMO_SYNC/);
   assert.match(enable, /inspect-clinical-one-uat-acceptance\.ts/);
   assert.match(enable, /manualIncrementalTestSync\s*-ne\s*\$true/);
-  assert.match(enable, /automaticTestSync\s*-ne\s*\$false/);
+  assert.match(enable, /manualFullTestSync\s*-ne\s*\$true/);
+  assert.match(enable, /manualReprocessTestSync\s*-ne\s*\$true/);
+  assert.match(enable, /automaticTestSync\s*-ne\s*\$true/);
+  assert.match(enable, /ApprovedSubjectNumber/);
+  assert.match(enable, /LIMIT_ZERO2_LIVE_DEMO_TO_APPROVED_SUBJECT/);
+  assert.match(enable, /activate-clinical-one-live-demo\.mjs/);
   assert.match(enable, /finally\s*\{/);
   assert.match(enable, /Remove-Item -LiteralPath "Env:\$name"/);
   assert.doesNotMatch(enable, /Get-Content|Set-Content|Add-Content|Out-File/);
 
-  assert.match(disable, /DISABLE_ZERO2_MANUAL_TEST_SYNC/);
+  assert.match(disable, /DISABLE_ZERO2_LIVE_DEMO_SYNC/);
+  assert.match(disable, /deactivate-clinical-one-live-demo\.mjs/);
   assert.match(disable, /docker-compose\.yml/);
   assert.match(disable, /C1_API_SYNC_ENABLED==='true'/);
   assert.match(disable, /\/run\/secrets\/clinical_one\.json/);
+
+  assert.match(activate, /zero2-test-stage1-1\.0\.0\.37-v6/);
+  assert.match(activate, /execution:\s*'FULL'/);
+  assert.match(activate, /APPROVED_TEST_SUBJECT/);
+  assert.match(activate, /subjectLimit:\s*1/);
+  assert.match(activate, /waitForSuccessfulFullSync/);
+  assert.match(activate, /discovered\s*<\s*1/);
+  assert.match(activate, /sensitive-source-fields/);
+  assert.match(activate, /sortBy=updatedAt&sortOrder=desc/);
+  assert.match(activate, /pagination\?\.totalPages/);
+  assert.match(activate, /sourceMode\s*===\s*'CLINICAL_ONE_API'/);
+  assert.match(activate, /enabled:\s*true/);
+  assert.match(activate, /sensitiveValuesPrinted:\s*false/);
+  assert.doesNotMatch(activate, /console\.(?:log|error)|accessToken\s*[,}]/);
+
+  assert.match(deactivate, /enabled:\s*false/);
+  assert.match(deactivate, /sensitiveValuesPrinted:\s*false/);
+  assert.match(enableWrapper, /enable-clinical-one-manual-test-sync\.ps1/);
+  assert.match(disableWrapper, /disable-clinical-one-manual-test-sync\.ps1/);
+  assert.match(liveGuide, /^npm ci$/m);
+  assert.match(liveGuide, /^npm --prefix web ci$/m);
+  assert.doesNotMatch(liveGuide, /^npm(?: --prefix web)? install$/m);
+});
+
+test('live TEST acceptance requires an explicit customer-authorisation acknowledgement', async () => {
+  const [cli, wrapper] = await Promise.all([
+    readFile(
+      join(projectRoot, 'scripts', 'accept-clinical-one-stage1-uat.ts'),
+      'utf8',
+    ),
+    readFile(
+      join(projectRoot, 'scripts', 'accept-clinical-one-stage1-uat.ps1'),
+      'utf8',
+    ),
+  ]);
+  assert.match(cli, /ACCEPT_ZERO2_CUSTOMER_AUTHORISED_LIVE_SYNC/);
+  assert.match(wrapper, /ACCEPT_ZERO2_CUSTOMER_AUTHORISED_LIVE_SYNC/);
+  assert.match(wrapper, /FULL, INCREMENTAL, REPROCESS, and automatic TEST sync/);
+  assert.match(wrapper, /Production sync remains blocked/);
 });
 
 test('PowerShell smoke audit verification does not create a nested REST array', async () => {
@@ -484,7 +564,7 @@ test('Phase 6 CI runs the extended, role, performance, and Clinical One gates', 
     join(projectRoot, '.github', 'workflows', 'ci.yml'),
     'utf8',
   );
-  assert.match(source, /verify_docker_stack\.ps1 -SkipBuild -RunExtendedTests/);
+  assert.match(source, /zero2_extended_test_pack\/run_isolated_tests\.ps1/);
   assert.match(source, /node scripts\/verify-backend-rc-runtime\.mjs/);
   assert.match(source, /verify_clinical_one_docker\.ps1/);
   assert.match(source, /timeout-minutes: 55/);
@@ -502,6 +582,8 @@ test('extended PowerShell tests pass platform-native paths to external Python', 
   assert.match(runner, /\$TestsPath\s*=\s*Join-Path \$PSScriptRoot "tests"/);
   assert.match(runner, /pip install -r \$RequirementsPath/);
   assert.match(runner, /pytest \$TestsPath/);
+  assert.match(runner, /AllowPersistentDatabase/);
+  assert.match(runner, /ZERO2_ISOLATED_TEST_STACK/);
   assert.doesNotMatch(runner, /\$PSScriptRoot\\requirements-test\.txt/);
   assert.doesNotMatch(runner, /\$PSScriptRoot\\tests/);
 
@@ -517,6 +599,16 @@ test('extended PowerShell tests pass platform-native paths to external Python', 
     orchestrator,
     /\$ProjectRoot\\zero2_extended_test_pack\\run_extended_tests\.ps1/,
   );
+
+  const isolatedRunner = await readFile(
+    join(projectRoot, 'zero2_extended_test_pack', 'run_isolated_tests.ps1'),
+    'utf8',
+  );
+  assert.match(isolatedRunner, /COMPOSE_PROJECT_NAME/);
+  assert.match(isolatedRunner, /ZERO2_ISOLATED_TEST_STACK\s*=\s*"1"/);
+  assert.match(isolatedRunner, /docker compose -p \$ProjectName down/);
+  assert.match(isolatedRunner, /--volumes/);
+  assert.match(isolatedRunner, /Get-FreeTcpPort/);
 
   const pytestConfiguration = await readFile(
     join(projectRoot, 'zero2_extended_test_pack', 'pytest.ini'),
@@ -618,6 +710,8 @@ test('dependency policy pins every js-yaml line to a patched release', async () 
   const packageDocument = JSON.parse(
     await readFile(join(projectRoot, 'package.json'), 'utf8'),
   );
+  assert.equal(packageDocument.scripts.postinstall, 'prisma generate');
+  assert.equal(packageDocument.scripts.preverify, 'npm run db:generate');
   assert.equal(packageDocument.dependencies['@nestjs/swagger'], '11.4.6');
   assert.deepEqual(packageDocument.overrides, {
     'js-yaml@>=3.0.0 <4.0.0': '3.15.1',
@@ -644,6 +738,47 @@ test('dependency policy pins every js-yaml line to a patched release', async () 
       .version,
     '5.2.2',
   );
+});
+
+test('web lockfile retains the cross-platform optional dependency graph required by Docker', async () => {
+  const lockDocument = JSON.parse(
+    await readFile(join(projectRoot, 'web', 'package-lock.json'), 'utf8'),
+  );
+  const packages = lockDocument.packages;
+
+  assert.equal(packages['node_modules/@napi-rs/wasm-runtime'].version, '1.2.2');
+  assert.equal(packages['node_modules/@napi-rs/wasm-runtime'].optional, true);
+  assert.equal(packages['node_modules/@emnapi/core'].version, '1.11.1');
+  assert.equal(packages['node_modules/@emnapi/runtime'].version, '1.11.1');
+  assert.equal(packages['node_modules/@emnapi/wasi-threads'].version, '1.2.2');
+  assert.equal(
+    packages['node_modules/@emnapi/core'].dependencies['@emnapi/wasi-threads'],
+    '1.2.2',
+  );
+  for (const dependency of [
+    '@emnapi/core',
+    '@emnapi/runtime',
+    '@emnapi/wasi-threads',
+  ]) {
+    assert.equal(packages[`node_modules/${dependency}`].optional, true);
+  }
+});
+
+test('backend Docker dependency stage provides the Prisma schema before npm postinstall', async () => {
+  const source = await readFile(join(projectRoot, 'Dockerfile'), 'utf8');
+  const packageCopy = source.indexOf(
+    'COPY package.json package-lock.json .npmrc ./',
+  );
+  const schemaCopy = source.indexOf(
+    'COPY prisma/schema.prisma ./prisma/schema.prisma',
+  );
+  const dependencyInstall = source.indexOf('npm ci --include=dev');
+  const remainingSourceCopy = source.indexOf('COPY . .');
+
+  assert.ok(packageCopy >= 0);
+  assert.ok(schemaCopy > packageCopy);
+  assert.ok(dependencyInstall > schemaCopy);
+  assert.ok(remainingSourceCopy > dependencyInstall);
 });
 
 test('Release Candidate packaging is tied to frozen hashes and reviewed main', async () => {

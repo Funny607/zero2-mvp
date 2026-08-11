@@ -62,23 +62,28 @@ export class ApiClinicalOneSyncSource implements ClinicalOneSyncSourceAdapter {
       }
       return [subjectId];
     }
-    const response =
-      payload.execution === ClinicalOneSyncExecution.FULL
-        ? await client.getFullSubjectEvents()
-        : await client.getIncrementalSubjectEvents({
-            startDate: new Date(payload.windowStart),
-            endDate: new Date(payload.windowEnd),
-          });
+    if (payload.execution === ClinicalOneSyncExecution.FULL) {
+      return [...new Set(await client.getAllSubjectIds())];
+    }
+
     const subjectIds: string[] = [];
     const seen = new Set<string>();
-    for (const event of response.events) {
-      for (const subjectId of event.subjects) {
-        if (!seen.has(subjectId)) {
-          seen.add(subjectId);
-          subjectIds.push(subjectId);
+    const collect = (events: Array<{ subjects: string[] }>) => {
+      for (const event of events) {
+        for (const subjectId of event.subjects) {
+          if (!seen.has(subjectId)) {
+            seen.add(subjectId);
+            subjectIds.push(subjectId);
+          }
         }
       }
-    }
+    };
+    const windowStart = new Date(payload.windowStart);
+    const windowEnd = new Date(payload.windowEnd);
+    collect((await client.getIncrementalSubjectEvents({
+      startDate: windowStart,
+      endDate: windowEnd,
+    })).events);
     return subjectIds;
   }
 

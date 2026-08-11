@@ -4,10 +4,21 @@ $ErrorActionPreference = "Stop"
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 Set-Location $projectRoot
 
-Write-Host "This restores the base fail-closed API and worker runtime." -ForegroundColor Yellow
-$acknowledgement = Read-Host "Type DISABLE_ZERO2_MANUAL_TEST_SYNC to continue"
-if ($acknowledgement -cne "DISABLE_ZERO2_MANUAL_TEST_SYNC") {
+Write-Host "This disables the automatic schedule and restores the base fail-closed API and worker runtime." -ForegroundColor Yellow
+$acknowledgement = Read-Host "Type DISABLE_ZERO2_LIVE_DEMO_SYNC to continue"
+if ($acknowledgement -cne "DISABLE_ZERO2_LIVE_DEMO_SYNC") {
     throw "Disable acknowledgement was not provided. No runtime setting was changed."
+}
+
+$env:C1_LIVE_DEMO_ACKNOWLEDGE = "DISABLE_ZERO2_LIVE_DEMO_SYNC"
+try {
+    & node --env-file-if-exists=.env scripts/deactivate-clinical-one-live-demo.mjs
+    if ($LASTEXITCODE -ne 0) {
+        throw "The automatic Clinical One schedule could not be disabled safely."
+    }
+}
+finally {
+    Remove-Item Env:C1_LIVE_DEMO_ACKNOWLEDGE -ErrorAction SilentlyContinue
 }
 
 & docker compose -f docker-compose.yml up --detach --no-deps --force-recreate api worker

@@ -43,11 +43,14 @@ evidence validation, immutable acceptance records, and independent
 control-plane/worker checks; the checked-in API source and schedule remain
 disabled pending acceptance and explicit activation. Batch 7K adds a separate
 one-approved-TEST-subject component UAT so the subject-to-Dashboard chain can
-be verified when a narrow incremental window contains no new events; it does
-not satisfy or weaken the Batch 7J incremental evidence gate. Batch 7 release
-closure adds per-operation UI authorization, approved 10/30/60-minute schedule
-validation, external credential-file support for the guarded runtime, and a
-manual-incremental-only TEST activation/rollback profile.
+be verified when a narrow incremental window contains no new events. The final
+customer-authorised v6 acceptance accepts either that strict real-subject PASS
+or a normal incremental PASS as activation evidence. Batch 7 release closure
+originally added per-operation UI authorization, approved 10/30/60-minute
+schedule validation, and external credential-file support. The current
+customer-demonstration workflow adds real FULL verification, automatic TEST
+incremental sync, and administrator-only direct source fields while leaving
+final readiness/operation enforcement to the API.
 Phase 3 adds the backend contract for the final Filter sidebar: an active,
 UI-neutral filter catalogue plus owner-scoped saved views, immutable-version
 pinning, explicit rebase, optimistic revisions, pinned query execution, CSV
@@ -161,9 +164,9 @@ the supplied Clinical One long-form data:
   counts matching.
 
 The current Batch 8G source qualification has passed 80 backend Jest suites
-(444 tests), 95 foundation/contract tests, 5 frontend Vitest files (34 tests),
+(444 tests), 96 foundation/contract tests, 5 frontend Vitest files (36 tests),
 both production builds, ESLint, Prisma client generation/schema validation,
-the frozen 69-path/76-operation OpenAPI contract, and all 76 route authorization
+the frozen 70-path/77-operation OpenAPI contract, and all 77 route authorization
 policies. Production, complete backend, and complete reference-client npm
 dependency audits report zero known vulnerabilities.
 The current scope contains 21 explicitly classified requirements, 34 traced
@@ -577,20 +580,22 @@ Study Design metadata such as `tgt_visit_form_question.csv` is used for mapping
 QA and must not be uploaded as Subject Data.
 
 The original draft API mapping remains immutable at
-`config/clinical-one/zero2-test-stage1-1.0.0.37-v1.json`. Batch 7F registered
-`v2`, Batch 7G registered `v3` after aggregating 11 unique privacy-safe probe
-reports, and Batch 7H registered immutable `v4` as `PUBLISHED`. All four
-revisions contain the same 25 stable visit/form/item sources and produce the
-same 30 sanitized Stage 1 observations. The approved repeat rule uses the
-form-association source sequence; the associated sequence never redirects or
-replaces it, and a missing relevant source sequence rejects the subject
-snapshot. The public Stage 1 contract now reports `APPROVED` for the current
-fields, status, due-date, and retention rules. Runtime selection deliberately
-remains on `v1`, with API and schedule gates false. Batch 7I can override those
-values only for one controlled local run and restores the base runtime
-afterward. Batch 7J will accept only a real sanitized PASS report and then
-authorizes only manual incremental TEST execution; it does not approve FULL,
-reprocess, automatic schedule, or production sync. See
+`config/clinical-one/zero2-test-stage1-1.0.0.37-v1.json`; `v4` preserves the
+approved 25-source/30-field Stage 1 projection. Customer-authorised immutable
+`v5` extends it to 36 sources and 44 fields, adding the fixed identity, contact,
+hospital, MRN, and oncologist source observations used by the administrator
+subject profile. Immutable `v6` keeps those 36 sources and 44 fields while
+changing the two consent-delegation choices to text so Clinical One values
+`Yes`, `No`, and `Pending` are preserved without boolean coercion. These direct values never enter the Stage 1 list/status
+projection. The repeat rule continues to use the form-association source
+sequence, and a missing relevant source sequence rejects the snapshot.
+
+The checked-in base stays fail-closed on `v1`, so installing or opening the UI
+cannot contact Clinical One. A strict, sanitized real v6 PASS report—either a
+normal incremental run with observed subjects or the exact approved-subject
+REPROCESS UAT—can create an immutable acceptance record. That record authorizes
+customer-approved FULL, INCREMENTAL, REPROCESS, and automatic TEST sync;
+production remains blocked. See
 [`docs/CLINICAL_ONE_STAGE1_MAPPING.md`](docs/CLINICAL_ONE_STAGE1_MAPPING.md) and
 [`docs/CLINICAL_ONE_API_SOURCE_ADAPTER.md`](docs/CLINICAL_ONE_API_SOURCE_ADAPTER.md).
 Each durable snapshot is also projected into the existing Subject,
@@ -599,21 +604,26 @@ MonitoringValue, Stage 1 field, and status models; see
 Manual, scheduled, and reprocess operations are described in
 [`docs/CLINICAL_ONE_SYNC_CONTROL_PLANE.md`](docs/CLINICAL_ONE_SYNC_CONTROL_PLANE.md).
 
-After a real Batch 7I PASS has produced a Batch 7J acceptance record, the
-guarded manual TEST profile can be enabled without copying credentials into
-`.env`:
+After a real v6 PASS has produced an acceptance record, enable the live TEST
+profile without copying credentials into `.env`:
 
 ```powershell
-.\scripts\enable-clinical-one-manual-test-sync.ps1
+.\scripts\enable-clinical-one-live-demo.ps1 -AcceptanceId <acceptance-id>
 ```
 
-It mounts the external `..\clinical_one.json` as a read-only Docker secret and
-enables only manual incremental TEST execution. Restore the checked-in
-fail-closed runtime with:
+It mounts the external `..\clinical_one.json` as a read-only Docker secret,
+selects v6, runs dated month-sized discovery windows, waits for a successful
+real FULL sync with at least one processed
+subject, verifies the administrator sensitive-field API is backed by the API
+snapshot, and then enables 60-minute automatic incremental sync. Restore the
+checked-in fail-closed runtime with:
 
 ```powershell
-.\scripts\disable-clinical-one-manual-test-sync.ps1
+.\scripts\disable-clinical-one-live-demo.ps1
 ```
+
+The complete Windows procedure is in
+[`docs/CLINICAL_ONE_LIVE_DEMO.md`](docs/CLINICAL_ONE_LIVE_DEMO.md).
 
 Submit a real file asynchronously:
 
@@ -765,17 +775,22 @@ runtime commands still require a valid local `.env`.
 ```powershell
 npm ci
 npm --prefix web ci
-npm run lint
+npm run db:generate
+npm run lint:check
 npm run verify:all
 npm audit --omit=dev
 npm --prefix web audit --omit=dev
 ```
 
+`npm ci` generates Prisma Client through `postinstall`, and `npm run verify`
+regenerates it through `preverify`; the explicit command above keeps the clean
+Windows setup sequence visible and independently repeatable.
+
 `npm run verify:all` runs the backend Jest suites, the environment-helper tests,
 the frozen OpenAPI/authorization drift gate, repository and configuration
 security checks, the NestJS production build, Prisma validation, frontend
-Vitest suites, TypeScript build, and the Vite production bundle. CI uses
-`npm run lint:check` so validation never rewrites source files.
+Vitest suites, TypeScript build, and the Vite production bundle. Validation uses
+`npm run lint:check` so it never rewrites source files.
 
 Run the complete Batch 8B source qualification with:
 
@@ -842,9 +857,10 @@ and leaves the stack running for inspection:
 .\scripts\verify_docker_stack.ps1
 ```
 
-Add `-RunExtendedTests` for the complete pytest regression pack, or
-`-StopAfter` to remove containers and the network after success while still
-preserving named volumes.
+This lower-level verifier writes smoke-test records to the selected database.
+Use it only when those retained records are intentional. For the complete
+pytest regression pack, use the isolated command below instead of adding
+`-RunExtendedTests` to a persistent developer stack.
 
 If this verifier reports a PostgreSQL `P1000` or password-authentication
 failure after a new `.env` is generated, an older named database volume is
@@ -875,15 +891,18 @@ With the stack healthy:
 ### Extended API regression pack
 
 ```powershell
-.\zero2_extended_test_pack\run_extended_tests.ps1
+.\zero2_extended_test_pack\run_isolated_tests.ps1
 ```
 
-The helper creates `.venv-zero2-tests` and a unique project-local pytest
-temporary directory. It tests API contracts, roles, invalid inputs, imports,
-data quality, idempotency, and concurrency.
+The isolated helper creates a unique Compose project, PostgreSQL volume, upload
+volume, API port, and web port. It runs the smoke and extended API regression
+packs, then removes only that generated project and its volumes, including on a
+test failure. The normal developer database and running Clinical One stack are
+not selected.
 
-The tests create non-clinical test records. Use a dedicated test database or
-volume, not a production database.
+`run_extended_tests.ps1` remains the lower-level HTTP test runner. It refuses
+an unconfirmed persistent database by default; `-AllowPersistentDatabase` is
+reserved for an explicitly disposable external test database.
 
 ### Optional k6 load test
 
@@ -975,10 +994,11 @@ credentialed CORS.
   component UAT without advancing the incremental cursor. Batch 7J adds strict PASS
   report validation, immutable acceptance records, and independent
   control-plane/worker gates; no real acceptance record is fabricated. Batch 7
-  release-closure code can activate a validated manual-incremental-only TEST
-  runtime using an external Docker secret, but the checked-in base remains
-  disabled. FULL, reprocess, scheduled, and production API executions remain
-  unapproved.
+  customer decision authorizes FULL, INCREMENTAL, REPROCESS, and automatic
+  incremental TEST operations plus administrator-only direct source identity
+  fields. A validated real v6 PASS acceptance and external Docker secret are
+  still required before activation; the checked-in base remains disabled and
+  production sync remains unapproved.
 - `insertedRows` and `updatedRows` are source-event counters, not distinct
   subject counters.
 

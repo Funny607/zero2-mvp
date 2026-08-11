@@ -222,7 +222,13 @@ export class ClinicalOneUatAcceptanceProvider {
       throw new ClinicalOneSyncError('UAT_ACCEPTANCE_INVALID');
     }
     if (payload.trigger === 'SCHEDULED') {
-      throw new ClinicalOneSyncError('AUTOMATIC_SCHEDULE_NOT_APPROVED');
+      if (
+        payload.execution !== ClinicalOneSyncExecution.INCREMENTAL ||
+        !state.authorizations.automaticTestSync
+      ) {
+        throw new ClinicalOneSyncError('AUTOMATIC_SCHEDULE_NOT_APPROVED');
+      }
+      return;
     }
     const executionAuthorized =
       (payload.execution === ClinicalOneSyncExecution.INCREMENTAL &&

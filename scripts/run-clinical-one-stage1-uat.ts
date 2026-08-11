@@ -683,7 +683,7 @@ function assertPublishedMapping(value: unknown): void {
     !Array.isArray(mapping.activationBlockers) ||
     mapping.activationBlockers.length !== 0
   ) {
-    fail('PREFLIGHT', 'PUBLISHED_V4_MAPPING_MISMATCH');
+    fail('PREFLIGHT', 'PUBLISHED_V6_MAPPING_MISMATCH');
   }
 }
 
@@ -1141,7 +1141,7 @@ async function execute(): Promise<void> {
     );
 
     const uatStartedAt = new Date();
-    progress('Selecting published v4 with automatic scheduling disabled.');
+    progress('Selecting published v6 with automatic scheduling disabled.');
     await patchSchedule(settings, {
       enabled: false,
       intervalMinutes: originalControl.schedule.intervalMinutes,

@@ -120,9 +120,14 @@ py -m pytest .\zero2_extended_test_pack\tests\import_tests -q --base-url http://
 
 Reliability/concurrency only:
 
+For normal complete verification, use the isolated runner:
+
 ```powershell
-py -m pytest .\zero2_extended_test_pack\tests\reliability -q --base-url http://localhost:3000
+.\zero2_extended_test_pack\run_isolated_tests.ps1
 ```
+
+Direct pytest commands are only for an already isolated, disposable API and
+database.
 
 ## Run k6 performance test
 
@@ -151,9 +156,10 @@ $env:ZERO2_DURATION="2m"
 ## Notes
 
 - These tests create test subjects with prefixes such as `PYTEST-`, `ASYNC-`, `DQ-`, and `CONC-`, plus non-clinical configuration profiles prefixed `pytest-`.
-- The developer database may be preserved between runs. Each mutable fixture
-  receives a test-specific subject number, and assertions that need a specific
-  row use that unique number instead of assuming it appears on the first page.
+- The supported runner creates a disposable Compose project and removes its
+  database and upload volumes after the suite. Each mutable fixture still
+  receives a test-specific subject number so concurrent assertions remain
+  independent.
 - The 100-mutation concurrency case is intentionally collected last. It runs
   against the real authenticated-write limiter and may receive valid `429`
   responses, but cannot consume the shared admin quota before functional test

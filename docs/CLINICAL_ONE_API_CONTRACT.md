@@ -9,6 +9,7 @@ The durable worker layer is documented in [Clinical One durable sync foundation]
 | Purpose | Request | How ZERO2 uses it |
 | --- | --- | --- |
 | OAuth token | `POST {tokenUrl}` with HTTP Basic client ID and secret; `application/x-www-form-urlencoded`; `grant_type=client_credentials`; space-delimited `scope` | Server-side only. The client caches the token, refreshes before expiry, and shares one in-flight token request. |
+| Discover every current subject for FULL | `GET /ec-dc-svc/rest/v6.0/studies/{studyId}/{mode}/subjects` | The documented current-subject list is the sole FULL discovery universe. IDs are validated, normalized, and deduplicated. Historical event IDs are never treated as the current subject list. |
 | Discover changed subjects | `GET /ec-dataintegration-svc/rest/v1.0/studies/{studyId}/{mode}/subjects/events` | Repeated `events` parameters plus optional UTC `startDate` and `endDate`. This response discovers subject IDs; it is not the changed data payload. |
 | Read subject identity | `GET /ec-dc-svc/rest/v7.0/studies/{studyId}/{mode}/subjects/{subjectId}` | Returns only an application whitelist. DOB, gender, comments, and other unnecessary fields are discarded. |
 | Read selected items | `GET /ec-dataintegration-svc/rest/v2.0/studies/{studyId}/{mode}/dataelements/subjects/{subjectId}/items?itemIds=...` | Uses Designer item IDs, deduplicates them, and sends configurable chunks. The response provides the current observations and operational metadata for those items. |
@@ -17,6 +18,7 @@ The durable worker layer is documented in [Clinical One durable sync foundation]
 Official references:
 
 - [Get a token for authentication](https://docs.oracle.com/en/industries/life-sciences/clinical-one/coapi/get-token-auth.html)
+- [Get subject information, including the V6 all-subject request](https://docs.oracle.com/en/industries/life-sciences/clinical-one/coapi/GETSubjectInformation.html)
 - [Get list of events by type, v1.0](https://docs.oracle.com/en/industries/life-sciences/clinical-one/coapi/op-ec-dataintegration-svc-rest-v1.0-studies-studyid-mode-subjects-events-get.html)
 - [Get subject details, V7.0](https://docs.oracle.com/en/industries/life-sciences/clinical-one/coapi/op-ec-dc-svc-rest-v7.0-studies-studyid-mode-subjects-subjectid-get.html)
 - [Get selected subject items, v2.0](https://docs.oracle.com/en/industries/life-sciences/clinical-one/coapi/op-ec-dataintegration-svc-rest-v2.0-studies-studyid-mode-dataelements-subjects-subjectid-items-get.html)
@@ -27,7 +29,7 @@ Official references:
 1. Oracle documents token validity as 10 minutes. The implementation uses `expires_in` when returned and refreshes early. It also accepts the spaced `expires in` and `token type` spellings shown in Oracle's example.
 2. Events API dates are UTC and are emitted as `dd-MMM-yyyy HH:mm:ss.SSS`.
 3. Multiple event filters are represented by repeating the `events` query parameter, not by one comma-separated value.
-4. The Events response contains event names and subject IDs only. ZERO2 must then take a fresh per-subject snapshot through V7, V2, and, where required, V3.
+4. FULL uses the V6 current-subject list. INCREMENTAL and REPROCESS use the bounded Events response. Both paths then take a fresh per-subject snapshot through V7, V2, and, where required, V3.
 5. The V2 item endpoint requires comma-separated Designer item IDs. Oracle does not publish a maximum number of item IDs on the operation page, so ZERO2 currently uses a conservative configurable chunk size of 50.
 6. V2 provides `value` and operational metadata but does not document item-level verification. V3 is the documented source for `itemR`, `itemF`, `itemD`, `verifiedStatus`, and repeat-form associations.
 7. The form-wide V2 endpoint from the project email has no subject ID in its request path. It is not used for routine per-subject synchronization until its tenant scope is proven safe.
@@ -36,11 +38,11 @@ Official references:
 
 The ZERO2 API email uses `events=Enrolled`. Oracle's current Events request enum lists `New`, `Screened`, and other event filters but not `Enrolled`; the same Oracle page includes `Enrolled` in the response `eventId` enum.
 
-The implementation therefore:
+The incremental implementation therefore:
 
 - keeps the new-subject filter configurable as `Enrolled`, `New`, or `Screened`;
 - defaults to `Enrolled` to match the ZERO2 technical contact's example;
-- does not silently fall back to a different event;
+- falls back from a tenant-rejected `Enrolled` filter only when Oracle returns the specific non-retryable `VALIDATION_ERROR`, trying documented `New` and `Screened` filters in that order;
 - requires a read-only test-tenant probe before automatic synchronization is enabled.
 
 ## Implemented safeguards

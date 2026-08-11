@@ -6,6 +6,7 @@ param(
   [int]$WaitTimeoutSeconds = 240,
   [switch]$SkipBuild,
   [switch]$RunExtendedTests,
+  [switch]$AllowPersistentTestData,
   [switch]$StopAfter
 )
 
@@ -138,6 +139,22 @@ if ($envContent -match `
 if ($envContent -match "POSTGRES_PASSWORD=replace-with-a-random-database-password") {
   throw "The example PostgreSQL password is still present in .env"
 }
+if (
+  $RunExtendedTests -and
+  $env:ZERO2_ISOLATED_TEST_STACK -ne "1" -and
+  -not $AllowPersistentTestData
+) {
+  throw @"
+The extended regression pack writes synthetic records. This verifier will not
+run it against an unconfirmed persistent database.
+
+Use the isolated command:
+  .\zero2_extended_test_pack\run_isolated_tests.ps1
+
+Only for an explicitly disposable current database, add:
+  -AllowPersistentTestData
+"@
+}
 
 Push-Location $ProjectRoot
 try {
@@ -195,9 +212,17 @@ try {
     if (-not (Test-Path -LiteralPath $ExtendedTestScript -PathType Leaf)) {
       throw "Extended API regression runner was not found: $ExtendedTestScript"
     }
-    & pwsh -NoProfile -File `
-      $ExtendedTestScript `
-      -BaseUrl $BaseUrl
+    $extendedTestArguments = @(
+      "-NoProfile",
+      "-File",
+      $ExtendedTestScript,
+      "-BaseUrl",
+      $BaseUrl
+    )
+    if ($AllowPersistentTestData) {
+      $extendedTestArguments += "-AllowPersistentDatabase"
+    }
+    & pwsh @extendedTestArguments
     Assert-LastExitCode "Extended API regression pack"
   } else {
     Write-Host "[7/7] Extended API regression pack skipped (use -RunExtendedTests)"

@@ -7,6 +7,7 @@ import {
   clinicalOneMappingFingerprint,
   clinicalOneMappingItemIds,
   ClinicalOneMappingRegistry,
+  loadClinicalOneMappingFile,
   parseClinicalOneMappingDocument,
 } from './clinical-one-mapping';
 import { STAGE1_FIELD_DEFINITIONS } from '../modules/stage1-monitoring';
@@ -119,6 +120,92 @@ describe('Clinical One mapping document', () => {
         rawMapping('zero2-test-stage1-1.0.0.37-v4'),
       ]),
     ).toBeDefined();
+  });
+
+  it('loads the v5 extension without mutating the published v4 base', async () => {
+    const v4 = parseClinicalOneMappingDocument(
+      rawMapping('zero2-test-stage1-1.0.0.37-v4'),
+    );
+    const v5 = await loadClinicalOneMappingFile(
+      join(
+        process.cwd(),
+        'config',
+        'clinical-one',
+        'zero2-test-stage1-1.0.0.37-v5.json',
+      ),
+    );
+
+    expect(v5).toMatchObject({
+      mappingVersion: 'zero2-test-stage1-1.0.0.37-v5',
+      status: 'PUBLISHED',
+      activationBlockers: [],
+    });
+    expect(v5.sources.slice(0, v4.sources.length)).toEqual(v4.sources);
+    expect(v5.fields.slice(0, v4.fields.length)).toEqual(v4.fields);
+    expect(v5.sources).toHaveLength(36);
+    expect(v5.fields.filter((field) => field.fieldKey.startsWith('sensitive_')))
+      .toHaveLength(14);
+    expect(clinicalOneMappingFingerprint(v5)).toBe(
+      '0d9b9697c017232b8e45227a44d6a6f49a1f5584dee6897149eb7b73551affff',
+    );
+  });
+
+  it('loads the v6 field overrides without mutating published v5', async () => {
+    const v5 = await loadClinicalOneMappingFile(
+      join(
+        process.cwd(),
+        'config',
+        'clinical-one',
+        'zero2-test-stage1-1.0.0.37-v5.json',
+      ),
+    );
+    const v6 = await loadClinicalOneMappingFile(
+      join(
+        process.cwd(),
+        'config',
+        'clinical-one',
+        'zero2-test-stage1-1.0.0.37-v6.json',
+      ),
+    );
+    const delegated = (mapping: typeof v6, key: string) =>
+      mapping.fields.find((field) => field.fieldKey === key);
+
+    expect(delegated(v5, 'main_consent_delegated')?.valueType).toBe(
+      'BOOLEAN',
+    );
+    expect(delegated(v5, 'germline_consent_delegated')?.valueType).toBe(
+      'BOOLEAN',
+    );
+    expect(v6).toMatchObject({
+      mappingVersion: 'zero2-test-stage1-1.0.0.37-v6',
+      status: 'PUBLISHED',
+      activationBlockers: [],
+    });
+    expect(v6.sources).toEqual(v5.sources);
+    expect(v6.fields).toHaveLength(v5.fields.length);
+    expect(delegated(v6, 'main_consent_delegated')).toMatchObject({
+      valueType: 'TEXT',
+      strategy: { kind: 'REPEAT_MATCH', take: 'EARLIEST_REPEAT' },
+    });
+    expect(delegated(v6, 'germline_consent_delegated')).toMatchObject({
+      valueType: 'TEXT',
+      strategy: { kind: 'REPEAT_MATCH', take: 'EARLIEST_REPEAT' },
+    });
+    expect(clinicalOneMappingFingerprint(v6)).toBe(
+      '4b4f015e1ca032fc14b5595877161e54416ec0eaae785556d378a60fc0b2817b',
+    );
+  });
+
+  it('rejects unapproved sensitive field keys', () => {
+    const value = rawMapping();
+    value.fields.push({
+      ...value.fields[0],
+      fieldKey: 'sensitive_unapproved_value',
+    });
+
+    expect(() => parseClinicalOneMappingDocument(value)).toThrow(
+      /FIELD_SENSITIVE_ALLOWLIST/,
+    );
   });
 
   it('requires published association mappings to declare source-sequence policy', () => {

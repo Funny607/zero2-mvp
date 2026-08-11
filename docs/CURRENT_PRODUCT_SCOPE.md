@@ -1,7 +1,7 @@
 # ZERO2 current product scope
 
 Status: approved current delivery boundary  
-Effective date: 9 August 2026  
+Effective date: 10 August 2026
 Scope ID: `zero2-stage1-mvp-2026-08-09`
 
 ## Authority and precedence
@@ -42,6 +42,14 @@ Chromium, keeps Clinical One fail-closed, persists no browser authentication,
 and retains only sanitized fixed-ID evidence. It does not expand the clinical
 product scope.
 
+The 10 August 2026 customer-demonstration decision authorizes real Clinical One
+TEST FULL, INCREMENTAL, REPROCESS, and automatic incremental synchronization.
+It also authorizes direct, unmasked identity/contact/care-team source values in
+the administrator subject workspace. Sync controls remain visible to roles
+that hold their existing permissions. The API remains the final validation
+boundary, Clinical One remains read-only, and rendering the page never submits
+a Clinical One request.
+
 Batch 8G adds `contracts/application-operations.v1.json` as an application-level
 security and local-observability boundary. It adds bounded single-process login
 and authenticated-write limits, privacy-minimized structured access records,
@@ -72,8 +80,10 @@ The product is a Stage 1 central-review monitoring MVP:
 - Clinical One Subject Data CSV baseline and API-outage fallback import;
 - guarded, read-only inbound Clinical One synchronization and durable local
   projection;
-- 10, 30, and 60 minute schedule configuration behind independent runtime and
-  acceptance gates;
+- administrator-only direct Clinical One identity, contact, MRN, hospital and
+  oncologist source values, with audited access and no export;
+- 10, 30, and 60 minute schedule controls available to authorised roles, with
+  runtime and acceptance validation performed by the API on submission;
 - NSC Assignment as the only supported local subject write;
 - audit history, source provenance, and default redaction of sensitive details;
 - bounded application rate limits, privacy-minimized access telemetry, and an
@@ -101,15 +111,17 @@ controls, and approved-subject component path are complete. Batch 7K passed for
 one approved TEST subject and proves the subject-detail, mapping, persistence,
 Stage 1 projection, and Dashboard component chain.
 
-Normal incremental acceptance is separate. The available Batch 7I run did not
-observe a subject event, so no Batch 7J acceptance record exists. The checked-in
-runtime therefore remains fail-closed. No real API operation is approved in the
-base runtime.
+The customer has approved FULL, INCREMENTAL, REPROCESS, and automatic
+incremental TEST operations. Activation still requires a genuine sanitized v6
+PASS report and immutable acceptance record. The report may come from a normal
+incremental window that observed subjects or from the exact approved-subject
+REPROCESS UAT, avoiding dependence on a new event during the demonstration
+window. The checked-in runtime remains fail-closed until the explicit live-demo
+script mounts the external secret, completes and validates a real FULL sync,
+and enables the schedule. Production execution remains unapproved.
 
-A later genuine Batch 7I `PASS` and valid Batch 7J record may authorize only
-manual incremental TEST synchronization. Full, reprocess, automatic, and
-production execution remain unapproved. This is an external acceptance state,
-not missing Batch 8A code.
+No real Clinical One run was fabricated or committed as evidence. The final
+local run and its sanitized report remain an external acceptance action.
 
 ## Foundation retained but not promoted
 

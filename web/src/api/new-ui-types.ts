@@ -1,5 +1,6 @@
 export type Permission =
   | 'subject:read'
+  | 'subject:sensitive:read'
   | 'subject:write'
   | 'subject:history:read'
   | 'import:manage'
@@ -67,6 +68,9 @@ export type ApiSubject = Record<string, unknown> & {
   centralReviewDueDate?: string | null;
   centralReviewStatus?: string | null;
   centralReviewSent?: boolean;
+  cohortAtRegistration?: string | null;
+  confirmedCohort?: string | null;
+  centralReviewCohort?: string | null;
   domainStatuses?: Record<string, string>;
   domainStatus?: Record<string, string>;
   overallStatus?: string;
@@ -105,6 +109,35 @@ export type ApiSubjectDetail = {
   fields?: ApiEffectiveField[];
   monitoringValues?: ApiEffectiveField[];
   manualFields?: unknown[];
+};
+
+export type ApiSubjectSensitiveField = {
+  key: string;
+  label: string;
+  section: 'IDENTITY' | 'CONTACT' | 'CARE_TEAM';
+  valueType: 'TEXT' | 'DATE';
+  value: string | null;
+  source: {
+    channel: 'CLINICAL_ONE_API' | 'C1_CSV_BASELINE';
+    mappingVersion?: string | null;
+    observationKey?: string | null;
+    visitTitle?: string | null;
+    formTitle?: string | null;
+    questionLabel?: string | null;
+    sourceUpdatedAt?: string | null;
+  } | null;
+};
+
+export type ApiSubjectSensitiveProfile = {
+  subjectId: string;
+  subjectNumber: string;
+  classification: 'SENSITIVE_HEALTH_INFORMATION';
+  access: 'ADMIN_ONLY';
+  readOnly: true;
+  sourceMode: 'CLINICAL_ONE_API' | 'C1_CSV_BASELINE';
+  mappingVersion: string | null;
+  sourceUpdatedAt: string | null;
+  fields: ApiSubjectSensitiveField[];
 };
 
 export type ApiDashboardSummary = {
@@ -303,7 +336,7 @@ export type ApiC1Run = Record<string, unknown> & {
   startedAt?: string | null;
   finishedAt?: string | null;
   jobId?: string | null;
-  job?: Pick<ApiJob, 'id' | 'status' | 'progressProcessed' | 'progressTotal' | 'lastError'> | null;
+  job?: ApiJob | null;
 };
 
 export type ApiC1ActionResponse = {
@@ -318,6 +351,11 @@ export type ApiC1Status = Record<string, unknown> & {
     mode?: string;
     source?: string;
     mappingVersion?: string;
+    demonstrationScope?: {
+      active?: boolean;
+      type?: 'APPROVED_TEST_SUBJECT' | 'STANDARD_DISCOVERY' | string;
+      subjectLimit?: number | null;
+    };
     schedule?: { enabled?: boolean; intervalMinutes?: number; overlapSeconds?: number; initialLookbackMinutes?: number; nextRunAt?: string | null; lastScheduledAt?: string | null; lastEnqueuedJobId?: string | null; lastErrorCode?: string | null };
     updatedAt?: string;
   };

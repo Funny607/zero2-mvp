@@ -88,8 +88,10 @@ export function parseSubjectEvents(value: unknown): ClinicalOneSubjectEventsResp
   };
 }
 
-export function parseSubjectIdentity(value: unknown): ClinicalOneSubjectIdentity {
-  const endpoint = 'subject details';
+export function parseSubjectIdentity(
+  value: unknown,
+  endpoint = 'subject details',
+): ClinicalOneSubjectIdentity {
   const source = record(value, endpoint);
   return {
     id: requiredString(source, 'id', endpoint),

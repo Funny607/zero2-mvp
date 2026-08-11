@@ -13,14 +13,16 @@ test('accepts the complete Batch 8G contract and implementation', async () => {
   assert.equal(result.alertCount, 6);
 });
 
-test('covers every frozen runtime authorization shape, including Batch 8E and 8G', () => {
+test('covers every frozen runtime authorization shape, including direct source access', () => {
   const coverage = verifyAuthorizationProbeCoverage();
   assert.ok(coverage.probeSignatures.includes('user:manage'));
   assert.ok(coverage.probeSignatures.includes('operations:read'));
+  assert.ok(coverage.probeSignatures.includes('subject:sensitive:read'));
 
   for (const requiredPath of [
     '/api/v1/users',
     '/api/v1/health/operations',
+    '/api/v1/subjects/{id}/sensitive-source-fields',
   ]) {
     const incompleteProbes = probes.filter(
       (probe) => probe.policy[1] !== requiredPath,

@@ -28,7 +28,7 @@ function clone(value) {
 test('accepts the approved current Stage 1 scope and complete evidence map', async () => {
   const report = await validateProductScope();
   assert.equal(report.ok, true, report.errors.join('\n'));
-  assert.equal(report.requirementCount, 21);
+  assert.equal(report.requirementCount, 22);
   assert.ok(report.tracedApiOperationCount > 20);
 });
 
@@ -46,13 +46,14 @@ test('rejects SSO, Stage 3, or additional local subject writes entering current 
   assert.match(report.errors.join('\n'), /NSC Assignment must remain the only/);
 });
 
-test('rejects fabricated Clinical One acceptance or a broadened runtime authorization', async () => {
+test('rejects fabricated Clinical One acceptance or a production authorization', async () => {
   const current = await documents();
   const changed = clone(current);
   changed.scope.clinicalOneActivation.normalIncrementalAcceptance = 'PASS';
-  changed.scope.clinicalOneActivation.currentlyApprovedRealApiOperations = [
-    'MANUAL_INCREMENTAL_TEST',
-  ];
+  changed.scope.clinicalOneActivation.currentlyApprovedRealApiOperations.push(
+    'PRODUCTION',
+  );
+  changed.scope.clinicalOneActivation.unapprovedOperations = [];
   changed.traceability.entries.find(
     (entry) => entry.requirementId === 'C1-NORMAL-INCREMENTAL-ACCEPTANCE',
   ).status = 'DELIVERED';
@@ -60,7 +61,8 @@ test('rejects fabricated Clinical One acceptance or a broadened runtime authoriz
   const report = await validateProductScope({ documents: changed });
   assert.equal(report.ok, false);
   assert.match(report.errors.join('\n'), /pending event evidence/);
-  assert.match(report.errors.join('\n'), /No real Clinical One API operation is currently approved/);
+  assert.match(report.errors.join('\n'), /exact TEST live-sync set/);
+  assert.match(report.errors.join('\n'), /Production Clinical One synchronization must remain unapproved/);
   assert.match(report.errors.join('\n'), /traceability status must remain PENDING_EXTERNAL_EVIDENCE/);
 });
 
@@ -84,11 +86,13 @@ test('rejects role or version drift against the frozen contracts', async () => {
   const changed = clone(current);
   changed.authorization.rolePermissions.READ_ONLY.push('subject:write');
   changed.authorization.rolePermissions.NCC_MONITOR.push('import:manage');
+  changed.authorization.rolePermissions.NCC_MONITOR.push('subject:sensitive:read');
   changed.package.version = '2.8.0-unreviewed';
 
   const report = await validateProductScope({ documents: changed });
   assert.equal(report.ok, false);
   assert.match(report.errors.join('\n'), /READ_ONLY must not receive subject:write/);
   assert.match(report.errors.join('\n'), /NCC_MONITOR must not receive import:manage/);
+  assert.match(report.errors.join('\n'), /NCC_MONITOR must not receive subject:sensitive:read/);
   assert.match(report.errors.join('\n'), /Application versions must match/);
 });

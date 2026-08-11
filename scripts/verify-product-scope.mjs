@@ -20,6 +20,7 @@ const EXPECTED_REQUIREMENTS = new Map([
   ['APP-SECURITY-OBSERVABILITY', 'DELIVERED'],
   ['DASHBOARD-STAGE1', 'DELIVERED'],
   ['SUBJECT-STAGE1-DETAIL', 'DELIVERED'],
+  ['SUBJECT-SENSITIVE-ADMIN', 'DELIVERED_GUARDED'],
   ['STATUS-DUE-RULES', 'DELIVERED'],
   ['QUERY-WORK-QUEUE', 'DELIVERED'],
   ['SAVED-FILTERS-PERSONAL', 'DELIVERED'],
@@ -171,14 +172,26 @@ function validateScopeBoundary(scope, errors) {
   if (activation?.normalIncrementalAcceptance !== 'PENDING_EVENT_EVIDENCE') {
     addError(errors, 'Normal incremental acceptance must remain pending event evidence.');
   }
-  if (!arraysEqual(activation?.currentlyApprovedRealApiOperations, [])) {
-    addError(errors, 'No real Clinical One API operation is currently approved in the base runtime.');
+  if (activation?.customerAuthorization !== 'APPROVED_TEST_LIVE_SYNC') {
+    addError(errors, 'Customer authorization must remain APPROVED_TEST_LIVE_SYNC.');
   }
-  if (!arraysEqual(activation?.maximumOperationAfterValidBatch7JAcceptance, ['MANUAL_INCREMENTAL_TEST'])) {
-    addError(errors, 'Valid Batch 7J acceptance may authorize only manual incremental TEST.');
+  if (activation?.sensitiveSourceDisplay !== 'ADMIN_ONLY_DIRECT_VALUES') {
+    addError(errors, 'Sensitive source display must remain administrator-only direct values.');
   }
-  if (!arraysEqual(activation?.unapprovedOperations, ['FULL', 'REPROCESS', 'AUTOMATIC', 'PRODUCTION'])) {
-    addError(errors, 'Full, reprocess, automatic, and production operations must remain unapproved.');
+  const approvedTestOperations = [
+    'MANUAL_FULL_TEST',
+    'MANUAL_INCREMENTAL_TEST',
+    'MANUAL_REPROCESS_TEST',
+    'AUTOMATIC_INCREMENTAL_TEST',
+  ];
+  if (!arraysEqual(activation?.currentlyApprovedRealApiOperations, approvedTestOperations)) {
+    addError(errors, 'Customer-approved real API operations must include the exact TEST live-sync set.');
+  }
+  if (!arraysEqual(activation?.maximumOperationAfterValidBatch7JAcceptance, approvedTestOperations)) {
+    addError(errors, 'Valid Batch 7J acceptance must authorize the exact customer-approved TEST live-sync set.');
+  }
+  if (!arraysEqual(activation?.unapprovedOperations, ['PRODUCTION'])) {
+    addError(errors, 'Production Clinical One synchronization must remain unapproved.');
   }
 }
 
@@ -374,6 +387,14 @@ function validateAuthorization(scope, authorization, errors) {
   }
   if (!authorization.rolePermissions.ADMIN?.includes('import:manage')) {
     addError(errors, 'ADMIN must retain import:manage.');
+  }
+  if (!authorization.rolePermissions.ADMIN?.includes('subject:sensitive:read')) {
+    addError(errors, 'ADMIN must retain subject:sensitive:read.');
+  }
+  for (const role of ['NCC_MONITOR', 'READ_ONLY', 'DATA_MANAGER', 'AUDITOR']) {
+    if (authorization.rolePermissions[role]?.includes('subject:sensitive:read')) {
+      addError(errors, `${role} must not receive subject:sensitive:read.`);
+    }
   }
   if (authorization.rolePermissions.NCC_MONITOR?.includes('import:manage')) {
     addError(errors, 'NCC_MONITOR must not receive import:manage.');

@@ -5,6 +5,8 @@ const MAPPING_VERSION = 'zero2-test-stage1-1.0.0.37-v1';
 const EVIDENCE_MAPPING_VERSION = 'zero2-test-stage1-1.0.0.37-v2';
 const MULTI_PROBE_MAPPING_VERSION = 'zero2-test-stage1-1.0.0.37-v3';
 const PUBLISHED_MAPPING_VERSION = 'zero2-test-stage1-1.0.0.37-v4';
+const SENSITIVE_MAPPING_VERSION = 'zero2-test-stage1-1.0.0.37-v5';
+const CURRENT_MAPPING_VERSION = 'zero2-test-stage1-1.0.0.37-v6';
 
 describe('ClinicalOneMappingProvider', () => {
   it('loads, fingerprints, freezes, and caches a registered mapping', async () => {
@@ -82,6 +84,24 @@ describe('ClinicalOneMappingProvider', () => {
             allowAssociatedSequenceFallback: false,
           },
         }),
+        expect.objectContaining({
+          mappingVersion: SENSITIVE_MAPPING_VERSION,
+          status: 'PUBLISHED',
+          sourceCount: 36,
+          fieldCount: 44,
+          activationBlockers: [],
+          fingerprint:
+            '0d9b9697c017232b8e45227a44d6a6f49a1f5584dee6897149eb7b73551affff',
+        }),
+        expect.objectContaining({
+          mappingVersion: CURRENT_MAPPING_VERSION,
+          status: 'PUBLISHED',
+          sourceCount: 36,
+          fieldCount: 44,
+          activationBlockers: [],
+          fingerprint:
+            '4b4f015e1ca032fc14b5595877161e54416ec0eaae785556d378a60fc0b2817b',
+        }),
       ]),
     );
     await expect(provider.describe(MAPPING_VERSION)).resolves.toMatchObject({
@@ -108,6 +128,22 @@ describe('ClinicalOneMappingProvider', () => {
       activationBlockers: [],
       fingerprint:
         '55817cf2b4e15f4dd60b619bafddad34e6b61f60f26d82d784c02cc83f489bc5',
+    });
+    await expect(provider.describe(SENSITIVE_MAPPING_VERSION)).resolves.toMatchObject({
+      mappingVersion: SENSITIVE_MAPPING_VERSION,
+      status: 'PUBLISHED',
+      sourceCount: 36,
+      fieldCount: 44,
+      fingerprint:
+        '0d9b9697c017232b8e45227a44d6a6f49a1f5584dee6897149eb7b73551affff',
+    });
+    await expect(provider.describe(CURRENT_MAPPING_VERSION)).resolves.toMatchObject({
+      mappingVersion: CURRENT_MAPPING_VERSION,
+      status: 'PUBLISHED',
+      sourceCount: 36,
+      fieldCount: 44,
+      fingerprint:
+        '4b4f015e1ca032fc14b5595877161e54416ec0eaae785556d378a60fc0b2817b',
     });
   });
 });

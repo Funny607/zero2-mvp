@@ -29,7 +29,8 @@ The old `SyncJob` and `SyncLog` tables remain only for backward compatibility. N
 3. The handler validates the non-sensitive job payload.
 4. It acquires a renewable lease on the `{studyId, mode}` cursor.
 5. An incremental run skips a window already covered by the cursor. A full run
-   performs unbounded event discovery and establishes a new cursor. A
+   performs server-owned, bounded event discovery from the configured study
+   start and establishes a new cursor. A
    reprocess run always reloads its finite requested window and never advances
    or regresses that cursor.
 6. Otherwise, the selected source discovers subject IDs. Fixture mode returns
@@ -80,8 +81,13 @@ The persistence layer currently enforces these privacy rules:
 ## Idempotency and recovery
 
 - Enqueue deduplication identifies execution mode, source, study, mode, full window, and mapping version.
-- Full discovery sends no date filters to Oracle; its epoch-based stored window
-  is audit/deduplication metadata only.
+- Full discovery divides the server-owned study range into adjacent API windows
+  no longer than 31 days. Each chunk sends the new-subject,
+  `DataElement_Change`, and `Visit_Complete` event types as separate dated
+  Oracle requests, then deduplicates subject IDs across every chunk. If the
+  ZERO2 tenant rejects configured `Enrolled` with its validation response, the
+  composite discovery path tries the documented `New` and `Screened` request
+  filters. The exact configured event remains available to the contract probe.
 - Repeating a completed incremental window does not reload its source.
 - A reprocess execution reloads an old window under a new mapping version without moving the incremental cursor.
 - Repeating an overlapping older window cannot move a newer cursor backwards.

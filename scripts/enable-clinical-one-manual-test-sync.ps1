@@ -1,6 +1,7 @@
 param(
     [string]$CredentialPath = "..\clinical_one.json",
-    [string]$AcceptanceId = ""
+    [string]$AcceptanceId = "",
+    [string]$ApprovedSubjectNumber = ""
 )
 
 Set-StrictMode -Version Latest
@@ -42,6 +43,14 @@ if ($AcceptanceId -notmatch '^[a-z0-9][a-z0-9-]{2,99}$') {
     throw "AcceptanceId has an invalid format."
 }
 
+if ([string]::IsNullOrWhiteSpace($ApprovedSubjectNumber)) {
+    $ApprovedSubjectNumber = Read-Host "Input the approved Clinical One TEST Subject Number for the bounded live demonstration"
+}
+$ApprovedSubjectNumber = $ApprovedSubjectNumber.Trim()
+if ($ApprovedSubjectNumber -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$') {
+    throw "The approved TEST Subject Number format is invalid. No runtime setting was changed."
+}
+
 $inspectionOutput = @(& node --import tsx scripts/inspect-clinical-one-uat-acceptance.ts --acceptance-id $AcceptanceId)
 if ($LASTEXITCODE -ne 0) {
     throw "The selected Batch 7J acceptance record is invalid."
@@ -50,18 +59,19 @@ $inspection = ($inspectionOutput -join [Environment]::NewLine) | ConvertFrom-Jso
 if (
     $inspection.outcome -ne "VALID" -or
     $inspection.authorizations.manualIncrementalTestSync -ne $true -or
-    $inspection.authorizations.manualFullTestSync -ne $false -or
-    $inspection.authorizations.manualReprocessTestSync -ne $false -or
-    $inspection.authorizations.automaticTestSync -ne $false -or
+    $inspection.authorizations.manualFullTestSync -ne $true -or
+    $inspection.authorizations.manualReprocessTestSync -ne $true -or
+    $inspection.authorizations.automaticTestSync -ne $true -or
     $inspection.authorizations.productionSync -ne $false
 ) {
-    throw "The acceptance record does not contain the approved manual-incremental-only scope."
+    throw "The acceptance record does not contain the customer-authorised live TEST scope."
 }
 
-Write-Host "This enables only manual incremental Clinical One TEST sync." -ForegroundColor Yellow
-Write-Host "FULL, REPROCESS, automatic scheduling, and production remain blocked." -ForegroundColor Yellow
-$acknowledgement = Read-Host "Type ENABLE_ZERO2_MANUAL_TEST_SYNC to continue"
-if ($acknowledgement -cne "ENABLE_ZERO2_MANUAL_TEST_SYNC") {
+Write-Host "This enables real Clinical One TEST API sync for one approved subject, verifies FULL sync, and enables the automatic schedule." -ForegroundColor Yellow
+Write-Host "Incremental, FULL, and scheduled discovery remain bounded to that approved TEST subject for this demonstration." -ForegroundColor Yellow
+Write-Host "Production sync remains blocked. Sensitive source values are Admin-only and read-only." -ForegroundColor Yellow
+$acknowledgement = Read-Host "Type ENABLE_ZERO2_LIVE_DEMO_SYNC to continue"
+if ($acknowledgement -cne "ENABLE_ZERO2_LIVE_DEMO_SYNC") {
     throw "Activation acknowledgement was not provided. No runtime setting was changed."
 }
 
@@ -74,7 +84,10 @@ if ($LASTEXITCODE -ne 0) {
 $variableNames = @(
     "C1_HOST_CREDENTIAL_FILE",
     "C1_SYNC_UAT_ACCEPTANCE_ID",
-    "C1_SYNC_UAT_ACCEPTANCE_FINGERPRINT"
+    "C1_SYNC_UAT_ACCEPTANCE_FINGERPRINT",
+    "C1_LIVE_DEMO_ACKNOWLEDGE",
+    "C1_LIVE_DEMO_SUBJECT_NUMBER",
+    "C1_LIVE_DEMO_SUBJECT_SCOPE_ACKNOWLEDGE"
 )
 $previousValues = @{}
 foreach ($name in $variableNames) {
@@ -91,6 +104,9 @@ try {
     $env:C1_HOST_CREDENTIAL_FILE = $resolvedCredentialPath
     $env:C1_SYNC_UAT_ACCEPTANCE_ID = [string]$inspection.acceptanceId
     $env:C1_SYNC_UAT_ACCEPTANCE_FINGERPRINT = [string]$inspection.acceptanceFingerprint
+    $env:C1_LIVE_DEMO_ACKNOWLEDGE = "ENABLE_ZERO2_LIVE_DEMO_SYNC"
+    $env:C1_LIVE_DEMO_SUBJECT_NUMBER = $ApprovedSubjectNumber
+    $env:C1_LIVE_DEMO_SUBJECT_SCOPE_ACKNOWLEDGE = "LIMIT_ZERO2_LIVE_DEMO_TO_APPROVED_SUBJECT"
 
     & docker compose @composeFiles config --quiet
     if ($LASTEXITCODE -ne 0) {
@@ -105,14 +121,20 @@ try {
     if ($LASTEXITCODE -ne 0) {
         throw "The manual TEST sync runtime did not pass stack verification."
     }
-    & docker compose @composeFiles exec -T api node -e "if(process.env.C1_API_SYNC_ENABLED!=='true'||process.env.C1_SYNC_SCHEDULE_ENABLED!=='false'||process.env.C1_CREDENTIAL_FILE!=='/run/secrets/clinical_one.json')process.exit(2)"
+    & docker compose @composeFiles exec -T api node -e "if(process.env.C1_API_SYNC_ENABLED!=='true'||process.env.C1_SYNC_SCHEDULE_ENABLED!=='false'||process.env.C1_CREDENTIAL_FILE!=='/run/secrets/clinical_one.json'||process.env.C1_LIVE_DEMO_SUBJECT_SCOPE_ACTIVE!=='true'||process.env.C1_LIVE_DEMO_SUBJECT_SCOPE_ACKNOWLEDGE!=='LIMIT_ZERO2_LIVE_DEMO_TO_APPROVED_SUBJECT')process.exit(2)"
     if ($LASTEXITCODE -ne 0) {
-        throw "The API container did not retain the required manual-only runtime boundary."
+        throw "The API container did not retain the required secret-mounted TEST runtime boundary."
+    }
+    & node --env-file-if-exists=.env scripts/activate-clinical-one-live-demo.mjs
+    if ($LASTEXITCODE -ne 0) {
+        throw "The live Clinical One FULL sync and automatic schedule could not be activated."
     }
     $activated = $true
 }
 finally {
     if (-not $activated) {
+        $env:C1_LIVE_DEMO_ACKNOWLEDGE = "DISABLE_ZERO2_LIVE_DEMO_SYNC"
+        & node --env-file-if-exists=.env scripts/deactivate-clinical-one-live-demo.mjs
         & docker compose -f docker-compose.yml up --detach --no-deps --force-recreate api worker
     }
     foreach ($name in $variableNames) {
@@ -125,6 +147,8 @@ finally {
     }
 }
 
-Write-Host "Manual incremental Clinical One TEST sync is enabled." -ForegroundColor Green
-Write-Host "Automatic scheduling, FULL, REPROCESS, and production remain disabled." -ForegroundColor Green
-Write-Host "Use .\scripts\disable-clinical-one-manual-test-sync.ps1 to return to the fail-closed runtime." -ForegroundColor Cyan
+$ApprovedSubjectNumber = $null
+
+Write-Host "Real Clinical One TEST sync is enabled and the approved-subject FULL verification completed successfully." -ForegroundColor Green
+Write-Host "Automatic scheduling, FULL, INCREMENTAL, and REPROCESS are enabled within the one-subject demonstration scope; production remains disabled." -ForegroundColor Green
+Write-Host "Use .\scripts\disable-clinical-one-live-demo.ps1 to return to the fail-closed runtime." -ForegroundColor Cyan

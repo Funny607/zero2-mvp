@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 
 export const CLINICAL_ONE_STAGE1_UAT_MAPPING = Object.freeze({
-  mappingVersion: 'zero2-test-stage1-1.0.0.37-v4',
+  mappingVersion: 'zero2-test-stage1-1.0.0.37-v6',
   fingerprint:
-    '55817cf2b4e15f4dd60b619bafddad34e6b61f60f26d82d784c02cc83f489bc5',
+    '4b4f015e1ca032fc14b5595877161e54416ec0eaae785556d378a60fc0b2817b',
   status: 'PUBLISHED',
 });
 
@@ -143,7 +143,7 @@ export function buildClinicalOneUatReport(input: ClinicalOneUatReportInput) {
     dashboardLastSync !== null &&
     dashboardLastSync >= finishedAt;
   const checks: ClinicalOneUatCheck[] = [
-    check('PUBLISHED_V4_MAPPING_VERIFIED', input.mappingVerified),
+    check('PUBLISHED_V6_MAPPING_VERIFIED', input.mappingVerified),
     check('API_RUNTIME_READY', input.runtimeReady),
     check('AUTOMATIC_SCHEDULE_DISABLED', input.scheduleDisabledDuringRun),
     check(

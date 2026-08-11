@@ -53,12 +53,38 @@ interface SelectedValue {
   literal?: string | boolean | number | Date;
 }
 
-function invalidContract(): never {
-  throw new ClinicalOneContractError('mapped item');
+interface ClinicalOneChoiceValue {
+  displayValue: string;
+  matchTokens: string[];
 }
 
-function invalidAssociation(): never {
-  throw new ClinicalOneContractError('form association');
+function diagnosticToken(value: string, maximum = 48): string {
+  return value
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, maximum);
+}
+
+function invalidContract(reason: string, context?: string): never {
+  const reasonToken = diagnosticToken(reason);
+  const contextToken = context ? diagnosticToken(context) : '';
+  const contractCode = [reasonToken, contextToken]
+    .filter(Boolean)
+    .join('_')
+    .slice(0, 80);
+  throw new ClinicalOneContractError('mapped item', contractCode);
+}
+
+function invalidChoiceContract(
+  candidate: Candidate,
+  reason: 'CHOICE_JSON_INVALID' | 'CHOICE_ENTRY_INVALID',
+): never {
+  return invalidContract(reason, candidate.source.sourceKey);
+}
+
+function invalidAssociation(reason: string): never {
+  throw new ClinicalOneContractError('form association', reason);
 }
 
 function normalized(value: unknown): string {
@@ -93,16 +119,19 @@ function sourceVersion(candidate: Candidate): number {
   );
 }
 
-function timeValue(value: string | null): number {
+function timeValue(value: string | null, sourceKey: string): number {
   if (!value) return 0;
   const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return invalidContract();
+  if (Number.isNaN(parsed.getTime())) {
+    return invalidContract('SOURCE_TIME_INVALID', sourceKey);
+  }
   return parsed.getTime();
 }
 
 function candidateOrder(left: Candidate, right: Candidate): number {
   return (
-    timeValue(sourceTime(left)) - timeValue(sourceTime(right)) ||
+    timeValue(sourceTime(left), left.source.sourceKey) -
+      timeValue(sourceTime(right), right.source.sourceKey) ||
     sourceVersion(left) - sourceVersion(right)
   );
 }
@@ -237,7 +266,7 @@ function assertKnownItemLocations(
       sources &&
       !sources.some((source) => sourceMatchesV2(source, row))
     ) {
-      invalidContract();
+      invalidContract('SOURCE_LOCATION_MISMATCH', sources[0].sourceKey);
     }
   }
   for (const row of input.associationDataElements) {
@@ -246,7 +275,7 @@ function assertKnownItemLocations(
       sources &&
       !sources.some((source) => sourceMatchesV3(source, row))
     ) {
-      invalidContract();
+      invalidContract('ASSOCIATION_LOCATION_MISMATCH', sources[0].sourceKey);
     }
   }
 }
@@ -272,7 +301,7 @@ function applyRepeatAssociationRule(
   const source = mapping.sources.find(
     (entry) => entry.sourceKey === rule.associationSourceKey,
   );
-  if (!source) invalidAssociation();
+  if (!source) invalidAssociation('SOURCE_NOT_CONFIGURED');
 
   const sourceSequenceNumbers = new Set<number>();
   for (const association of input.formAssociations.filter((entry) =>
@@ -285,7 +314,7 @@ function applyRepeatAssociationRule(
       !Number.isSafeInteger(association.srcRepeatSequenceNumber) ||
       (association.srcRepeatSequenceNumber as number) < 1
     ) {
-      invalidAssociation();
+      invalidAssociation('SOURCE_REPEAT_INVALID');
     }
     sourceSequenceNumbers.add(association.srcRepeatSequenceNumber as number);
   }
@@ -299,7 +328,7 @@ function applyRepeatAssociationRule(
         candidate.repeatSequenceNumber < 1,
     )
   ) {
-    invalidAssociation();
+    invalidAssociation('CANDIDATE_REPEAT_INVALID');
   }
   candidates.set(
     source.sourceKey,
@@ -337,12 +366,88 @@ function repeatOrder(left: Candidate, right: Candidate): number {
   );
 }
 
+function decodedChoiceValue(candidate: Candidate): ClinicalOneChoiceValue | null {
+  const raw = candidate.v2?.value;
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== 'string') {
+    return invalidContract(
+      'SOURCE_VALUE_TYPE_INVALID',
+      candidate.source.sourceKey,
+    );
+  }
+
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) return null;
+  if (normalized(candidate.source.questionType) !== 'choice') {
+    return { displayValue: trimmed, matchTokens: [trimmed] };
+  }
+
+  if (!trimmed.startsWith('[') && !trimmed.startsWith('{')) {
+    return { displayValue: trimmed, matchTokens: [trimmed] };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return invalidChoiceContract(candidate, 'CHOICE_JSON_INVALID');
+  }
+
+  const entries = Array.isArray(parsed) ? parsed : [parsed];
+  // Clinical One represents an unanswered Choice item as the JSON string `[]`.
+  // It is a valid absence of a value, not a response-contract failure.
+  if (entries.length === 0) return null;
+
+  const labels: string[] = [];
+  const matchTokens: string[] = [];
+  for (const entry of entries) {
+    if (
+      typeof entry !== 'object' ||
+      entry === null ||
+      Array.isArray(entry) ||
+      !('label' in entry) ||
+      !('value' in entry)
+    ) {
+      return invalidChoiceContract(candidate, 'CHOICE_ENTRY_INVALID');
+    }
+    const label = (entry as { label?: unknown }).label;
+    const value = (entry as { value?: unknown }).value;
+
+    // Some responses retain an explicit empty choice placeholder after an
+    // answer has been cleared. Treat the all-empty pair like `[]`, while still
+    // rejecting a partially populated selection.
+    const emptyLabel = label === null || label === undefined || label === '';
+    const emptyValue = value === null || value === undefined || value === '';
+    if (emptyLabel && emptyValue) continue;
+
+    if (
+      typeof label !== 'string' ||
+      label.trim().length === 0 ||
+      (typeof value !== 'string' && typeof value !== 'number') ||
+      String(value).trim().length === 0
+    ) {
+      return invalidChoiceContract(candidate, 'CHOICE_ENTRY_INVALID');
+    }
+    labels.push(label.trim());
+    matchTokens.push(label.trim(), String(value).trim());
+  }
+
+  if (labels.length === 0) return null;
+
+  return {
+    displayValue: labels.join(', '),
+    matchTokens,
+  };
+}
+
 function rawValue(
   candidate: Candidate,
   valueSource: ClinicalOneMappingValueSource,
 ): unknown {
   if (!activeOperation(candidateOperation(candidate))) return undefined;
-  if (valueSource === 'V2_VALUE') return candidate.v2?.value;
+  if (valueSource === 'V2_VALUE') {
+    return decodedChoiceValue(candidate)?.displayValue;
+  }
   if (valueSource === 'V2_DATE_TIME_UTC') {
     return candidate.v2?.dateTimeValueUTC;
   }
@@ -350,7 +455,14 @@ function rawValue(
     return candidate.v2?.numValue ?? candidate.v2?.floatValue;
   }
   if (valueSource === 'V2_TRANSACTION_START') {
-    return candidate.v2?.transactionStart;
+    if (candidate.v2?.transactionStart) {
+      return candidate.v2.transactionStart;
+    }
+    const versionStart = candidate.v2?.versionStart;
+    return typeof versionStart === 'string' &&
+      /(?:Z|[+-]\d{2}:\d{2})$/i.test(versionStart)
+      ? versionStart
+      : undefined;
   }
   if (valueSource === 'V3_VERIFIED_STATUS') {
     return candidate.v3?.verifiedStatus;
@@ -379,8 +491,12 @@ function candidateMatchesValues(
   candidate: Candidate,
   acceptedValues: string[],
 ): boolean {
+  if (!activeOperation(candidateOperation(candidate))) return false;
   const accepted = new Set(acceptedValues.map(normalized));
-  return accepted.has(normalized(rawValue(candidate, 'V2_VALUE')));
+  const value = decodedChoiceValue(candidate);
+  return value
+    ? value.matchTokens.some((token) => accepted.has(normalized(token)))
+    : false;
 }
 
 function matchingRepeatGroup(
@@ -499,38 +615,73 @@ function mappedRawValue(
   return rawValue(selected.candidate, field.strategy.valueSource);
 }
 
-function mappedDate(value: unknown): Date {
+function mappedDate(value: unknown, fieldKey: string): Date {
   if (
     typeof value !== 'string' ||
     !/(?:Z|[+-]\d{2}:\d{2})$/i.test(value)
   ) {
-    return invalidContract();
+    return invalidContract('MAPPED_DATE_FORMAT_INVALID', fieldKey);
   }
   const result = new Date(value);
-  if (Number.isNaN(result.getTime())) return invalidContract();
-  return result;
-}
-
-function mappedBoolean(value: unknown): boolean {
-  if (typeof value === 'boolean') return value;
-  const token = normalized(value);
-  if (TRUE_VALUES.has(token)) return true;
-  if (FALSE_VALUES.has(token)) return false;
-  return invalidContract();
-}
-
-function mappedText(value: unknown): string {
-  if (typeof value !== 'string') return invalidContract();
-  const result = value.trim();
-  if (result.length === 0 || Buffer.byteLength(result, 'utf8') > 4_000) {
-    return invalidContract();
+  if (Number.isNaN(result.getTime())) {
+    return invalidContract('MAPPED_DATE_VALUE_INVALID', fieldKey);
   }
   return result;
 }
 
-function mappedNumber(value: unknown): number {
+function mappedBoolean(
+  value: unknown,
+  fieldKey: string,
+  choiceTokens: string[] = [],
+): boolean {
+  if (typeof value === 'boolean') return value;
+
+  // Clinical One Choice payloads can put the business value in either side
+  // of the `{ value, label }` pair. For example, the API may return
+  // `{ value: "Yes", label: "Selected" }` while exports display `Yes`.
+  // Resolve all preserved tokens, but fail closed if they conflict.
+  const tokens = [value, ...choiceTokens]
+    .map(normalized)
+    .filter((token) => token.length > 0);
+  const matchesTrue = tokens.some((token) => TRUE_VALUES.has(token));
+  const matchesFalse = tokens.some((token) => FALSE_VALUES.has(token));
+  if (matchesTrue && !matchesFalse) return true;
+  if (matchesFalse && !matchesTrue) return false;
+  if (matchesTrue && matchesFalse) {
+    return invalidContract('MAPPED_BOOLEAN_AMBIGUOUS', fieldKey);
+  }
+  return invalidContract('MAPPED_BOOLEAN_INVALID', fieldKey);
+}
+
+function mappedBooleanChoiceTokens(
+  field: ClinicalOneFieldMapping,
+  selected: SelectedValue,
+): string[] {
+  if (
+    selected.literal !== undefined ||
+    !selected.candidate ||
+    field.strategy.kind === 'EVENT_PRESENT' ||
+    field.strategy.valueSource !== 'V2_VALUE'
+  ) {
+    return [];
+  }
+  return decodedChoiceValue(selected.candidate)?.matchTokens ?? [];
+}
+
+function mappedText(value: unknown, fieldKey: string): string {
+  if (typeof value !== 'string') {
+    return invalidContract('MAPPED_TEXT_TYPE_INVALID', fieldKey);
+  }
+  const result = value.trim();
+  if (result.length === 0 || Buffer.byteLength(result, 'utf8') > 4_000) {
+    return invalidContract('MAPPED_TEXT_LENGTH_INVALID', fieldKey);
+  }
+  return result;
+}
+
+function mappedNumber(value: unknown, fieldKey: string): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
-    return invalidContract();
+    return invalidContract('MAPPED_NUMBER_INVALID', fieldKey);
   }
   return value;
 }
@@ -540,7 +691,12 @@ function optionalSourceDate(candidate: Candidate | null): Date | null {
   const value = sourceTime(candidate);
   if (!value) return null;
   const result = new Date(value);
-  if (Number.isNaN(result.getTime())) return invalidContract();
+  if (Number.isNaN(result.getTime())) {
+    return invalidContract(
+      'SOURCE_UPDATED_AT_INVALID',
+      candidate.source.sourceKey,
+    );
+  }
   return result;
 }
 
@@ -568,18 +724,23 @@ function observation(
     sourceUpdatedAt: optionalSourceDate(candidate),
   };
   if (field.valueType === ValueType.DATE) {
-    base.valueDate = value instanceof Date ? value : mappedDate(value);
+    base.valueDate =
+      value instanceof Date ? value : mappedDate(value, field.fieldKey);
   } else if (field.valueType === ValueType.NUMBER) {
-    base.valueNumber = mappedNumber(value);
+    base.valueNumber = mappedNumber(value, field.fieldKey);
   } else if (field.valueType === ValueType.BOOLEAN) {
-    base.valueBoolean = mappedBoolean(value);
+    base.valueBoolean = mappedBoolean(
+      value,
+      field.fieldKey,
+      mappedBooleanChoiceTokens(field, selected),
+    );
   } else if (
     field.valueType === ValueType.TEXT ||
     field.valueType === ValueType.STATUS
   ) {
-    base.valueText = mappedText(value);
+    base.valueText = mappedText(value, field.fieldKey);
   } else {
-    return invalidContract();
+    return invalidContract('MAPPED_VALUE_TYPE_UNSUPPORTED', field.fieldKey);
   }
   return base;
 }
@@ -588,7 +749,9 @@ function eventObservation(
   field: ClinicalOneFieldMapping,
   input: ClinicalOneMappingInput,
 ): ClinicalOneSnapshotObservationInput {
-  if (field.strategy.kind !== 'EVENT_PRESENT') return invalidContract();
+  if (field.strategy.kind !== 'EVENT_PRESENT') {
+    return invalidContract('EVENT_STRATEGY_INVALID', field.fieldKey);
+  }
   const visitId = field.strategy.visitId;
   const matchingRows = [
     ...input.items.filter((row) => row.eventId === visitId),
@@ -602,7 +765,9 @@ function eventObservation(
     .filter((value): value is string => Boolean(value))
     .map((value) => {
       const date = new Date(value);
-      if (Number.isNaN(date.getTime())) return invalidContract();
+      if (Number.isNaN(date.getTime())) {
+        return invalidContract('EVENT_SOURCE_DATE_INVALID', field.fieldKey);
+      }
       return date;
     })
     .sort((left, right) => left.getTime() - right.getTime());
@@ -637,7 +802,7 @@ export function mapClinicalOneObservations(
       (row) => row.studyVersion !== input.studyVersion,
     )
   ) {
-    invalidContract();
+    invalidContract('ROW_STUDY_VERSION_MISMATCH');
   }
   assertKnownItemLocations(mapping, input);
 
@@ -663,10 +828,15 @@ export function mapClinicalOneObservations(
   );
 }
 
-function optionalIdentityDate(value: string | null | undefined): Date | null {
+function optionalIdentityDate(
+  value: string | null | undefined,
+  fieldName: string,
+): Date | null {
   if (!value) return null;
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return invalidContract();
+  if (Number.isNaN(date.getTime())) {
+    return invalidContract('SUBJECT_DATE_INVALID', fieldName);
+  }
   return date;
 }
 
@@ -681,8 +851,14 @@ export function mapClinicalOneSubjectSnapshot(
     c1SiteId: input.subject.siteId ?? null,
     studyVersion: input.subject.studyVersion,
     subjectState: input.subject.state,
-    subjectStateDate: optionalIdentityDate(input.subject.stateDate),
-    sourceUpdatedAt: optionalIdentityDate(input.subject.sourceTimeStamp),
+    subjectStateDate: optionalIdentityDate(
+      input.subject.stateDate,
+      'SUBJECT_STATE_DATE',
+    ),
+    sourceUpdatedAt: optionalIdentityDate(
+      input.subject.sourceTimeStamp,
+      'SUBJECT_SOURCE_TIMESTAMP',
+    ),
     observations: mapClinicalOneObservations(mapping, {
       studyVersion: input.subject.studyVersion,
       items: input.items,

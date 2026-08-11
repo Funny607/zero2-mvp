@@ -1,6 +1,7 @@
 import {
   buildClinicalOneApprovedSubjectUatReport,
   buildFailedClinicalOneApprovedSubjectUatReport,
+  CLINICAL_ONE_APPROVED_SUBJECT_UAT_CHECKS,
   ClinicalOneApprovedSubjectUatReportInput,
 } from './clinical-one-approved-subject-uat-report';
 
@@ -21,7 +22,7 @@ const input = (): ClinicalOneApprovedSubjectUatReportInput => ({
     source: 'API',
     execution: 'REPROCESS',
     trigger: 'MANUAL',
-    mappingVersion: 'zero2-test-stage1-1.0.0.37-v4',
+    mappingVersion: 'zero2-test-stage1-1.0.0.37-v6',
     windowStart: '2026-08-09T00:00:00.000Z',
     windowEnd: '2026-08-09T00:01:00.000Z',
     finishedAt: '2026-08-09T00:02:00.000Z',
@@ -70,6 +71,9 @@ describe('approved-subject Clinical One UAT report', () => {
       identifiersIncluded: false,
     });
     expect(report.checks).toHaveLength(19);
+    expect(report.checks.map((item) => item.check)).toEqual(
+      CLINICAL_ONE_APPROVED_SUBJECT_UAT_CHECKS,
+    );
     expect(report.checks.every((item) => item.outcome === 'PASS')).toBe(true);
     const serialized = JSON.stringify(report);
     expect(serialized).not.toMatch(/Z08-0001|11111111111111111111111111111111/);

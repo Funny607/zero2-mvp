@@ -12,6 +12,7 @@
     "applicationSecurityObservability": "PASS_REQUIRED",
     "clinicalOneApprovedSubjectComponent": "PASS",
     "clinicalOneNormalIncremental": "PENDING_EVENT_EVIDENCE",
+    "clinicalOneCustomerAuthorisation": "APPROVED_TEST_LIVE_SYNC",
     "clinicalOneCheckedInRuntime": "FAIL_CLOSED",
     "sso": "EXCLUDED",
     "productionPlatform": "EXCLUDED"
@@ -96,7 +97,7 @@
         "ADMIN_SAVED_VIEW_LIFECYCLE",
         "ADMIN_CSV_IMPORT_DURABLE_JOB",
         "ADMIN_LOCAL_USER_LIFECYCLE",
-        "CLINICAL_ONE_FAIL_CLOSED_PRESENTATION",
+        "CLINICAL_ONE_OPERATOR_CONTROLS",
         "NCC_MONITOR_ROLE_BOUNDARY",
         "READ_ONLY_ROLE_BOUNDARY",
         "RESPONSIVE_KEYBOARD_MODAL"
@@ -131,7 +132,14 @@
     "clinicalOneNormalIncremental": {
       "requiredForThisSourceCandidate": false,
       "currentState": "PENDING_EVENT_EVIDENCE",
-      "reason": "The committed runtime remains fail-closed and no real Clinical One API operation is approved."
+      "customerAuthorisation": "APPROVED_TEST_LIVE_SYNC",
+      "approvedOperations": [
+        "MANUAL_FULL_TEST",
+        "MANUAL_INCREMENTAL_TEST",
+        "MANUAL_REPROCESS_TEST",
+        "AUTOMATIC_INCREMENTAL_TEST"
+      ],
+      "reason": "Customer-authorised TEST operations are implemented; genuine local Clinical One PASS evidence remains untracked and is required before activation."
     }
   },
   "provenance": {
@@ -154,6 +162,8 @@
     "windowsCommand": "scripts/verify_product_rc.ps1",
     "packageCommand": "npm run release:package",
     "localOperationsCommand": "npm run verify:batch8d",
-    "windowsLocalOperationsCommand": "scripts/verify_product_deployment.ps1"
+    "windowsLocalOperationsCommand": "scripts/verify_product_deployment.ps1",
+    "clinicalOneLiveActivationCommand": "scripts/enable-clinical-one-live-demo.ps1",
+    "clinicalOneLiveDeactivationCommand": "scripts/disable-clinical-one-live-demo.ps1"
   }
 }

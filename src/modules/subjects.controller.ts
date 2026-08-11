@@ -43,6 +43,16 @@ export class SubjectsController {
     return this.subjectsService.detail(id);
   }
 
+  @RequirePermissions(Permission.SUBJECT_SENSITIVE_READ)
+  @Get(':id/sensitive-source-fields')
+  @Header('Cache-Control', 'no-store, private')
+  sensitiveSourceFields(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Req() req: any,
+  ) {
+    return this.subjectsService.sensitiveSourceFields(id, req.user);
+  }
+
   @Get(':id/stages/:stageKey')
   stageProjection(
     @Param('id', new ParseUUIDPipe()) id: string,

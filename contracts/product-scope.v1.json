@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "scopeId": "zero2-stage1-mvp-2026-08-09",
   "scopeStatus": "APPROVED_CURRENT_SCOPE",
-  "approvedOn": "2026-08-09",
+  "approvedOn": "2026-08-10",
   "applicationVersion": "2.8.0-rc.1",
   "authority": "CURRENT_PROJECT_DECISIONS_AND_IMPLEMENTED_MAIN",
   "historicalMaterialPolicy": "REFERENCE_ONLY_UNLESS_RECONFIRMED",
@@ -41,14 +41,21 @@
     "checkedInRuntime": "FAIL_CLOSED",
     "approvedSubjectComponentUat": "PASS",
     "normalIncrementalAcceptance": "PENDING_EVENT_EVIDENCE",
-    "currentlyApprovedRealApiOperations": [],
+    "customerAuthorization": "APPROVED_TEST_LIVE_SYNC",
+    "sensitiveSourceDisplay": "ADMIN_ONLY_DIRECT_VALUES",
+    "currentlyApprovedRealApiOperations": [
+      "MANUAL_FULL_TEST",
+      "MANUAL_INCREMENTAL_TEST",
+      "MANUAL_REPROCESS_TEST",
+      "AUTOMATIC_INCREMENTAL_TEST"
+    ],
     "maximumOperationAfterValidBatch7JAcceptance": [
-      "MANUAL_INCREMENTAL_TEST"
+      "MANUAL_FULL_TEST",
+      "MANUAL_INCREMENTAL_TEST",
+      "MANUAL_REPROCESS_TEST",
+      "AUTOMATIC_INCREMENTAL_TEST"
     ],
     "unapprovedOperations": [
-      "FULL",
-      "REPROCESS",
-      "AUTOMATIC",
       "PRODUCTION"
     ]
   },
@@ -88,6 +95,12 @@
       "title": "Stage 1 subject list, detail and monitoring projection",
       "deliveryClass": "CURRENT",
       "status": "DELIVERED"
+    },
+    {
+      "id": "SUBJECT-SENSITIVE-ADMIN",
+      "title": "Administrator-only direct Clinical One identity, contact and care-team source values",
+      "deliveryClass": "CURRENT",
+      "status": "DELIVERED_GUARDED"
     },
     {
       "id": "STATUS-DUE-RULES",

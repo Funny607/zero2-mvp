@@ -227,6 +227,13 @@ export const probes = [
     request: { method: 'GET', path: '/subjects?page=1&pageSize=1' },
   },
   {
+    policy: ['GET', '/api/v1/subjects/{id}/sensitive-source-fields'],
+    request: {
+      method: 'GET',
+      path: `/subjects/${missingId}/sensitive-source-fields`,
+    },
+  },
+  {
     policy: ['PATCH', '/api/v1/subjects/{id}/manual-fields'],
     request: {
       method: 'PATCH',

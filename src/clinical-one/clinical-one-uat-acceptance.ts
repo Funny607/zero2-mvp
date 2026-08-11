@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { ClinicalOneConfigError } from './clinical-one.errors';
+import { CLINICAL_ONE_APPROVED_SUBJECT_UAT_CHECKS } from './clinical-one-approved-subject-uat-report';
 import { CLINICAL_ONE_STAGE1_UAT_MAPPING } from './clinical-one-uat-report';
 
 const ZERO2_STUDY_ID = '6CB2D67E502542918EEE047B62361193';
@@ -11,7 +12,7 @@ const ISO_TIMESTAMP_PATTERN =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 export const CLINICAL_ONE_STAGE1_UAT_CHECKS = Object.freeze([
-  'PUBLISHED_V4_MAPPING_VERIFIED',
+  'PUBLISHED_V6_MAPPING_VERIFIED',
   'API_RUNTIME_READY',
   'AUTOMATIC_SCHEDULE_DISABLED',
   'MANUAL_INCREMENTAL_RUN_SUCCEEDED',
@@ -34,6 +35,7 @@ type JsonRecord = Record<string, unknown>;
 
 export interface AcceptedClinicalOneUatReport {
   reportVersion: 1;
+  evidenceType: 'NORMAL_INCREMENTAL' | 'APPROVED_SUBJECT_REPROCESS';
   generatedAt: string;
   runReference: string;
   windowDurationSeconds: number;
@@ -55,6 +57,7 @@ export interface ClinicalOneUatAcceptanceDocument {
     status: 'PUBLISHED';
   };
   evidence: {
+    evidenceType: 'NORMAL_INCREMENTAL' | 'APPROVED_SUBJECT_REPROCESS';
     reportVersion: 1;
     reportGeneratedAt: string;
     reportFingerprint: string;
@@ -68,9 +71,9 @@ export interface ClinicalOneUatAcceptanceDocument {
   };
   authorizations: {
     manualIncrementalTestSync: true;
-    manualFullTestSync: false;
-    manualReprocessTestSync: false;
-    automaticTestSync: false;
+    manualFullTestSync: true;
+    manualReprocessTestSync: true;
+    automaticTestSync: true;
     productionSync: false;
   };
 }
@@ -219,6 +222,9 @@ export function parseAcceptedClinicalOneUatReport(
   value: unknown,
 ): AcceptedClinicalOneUatReport {
   const source = record(value, 'REPORT_OBJECT');
+  if (source.purpose === 'CONTROLLED_TEST_TENANT_APPROVED_SUBJECT_STAGE1_UAT') {
+    return parseAcceptedApprovedSubjectUatReport(source, value);
+  }
   exactKeys(
     source,
     [
@@ -369,10 +375,207 @@ export function parseAcceptedClinicalOneUatReport(
 
   return {
     reportVersion: 1,
+    evidenceType: 'NORMAL_INCREMENTAL',
     generatedAt,
     runReference,
     windowDurationSeconds,
     reportFingerprint: clinicalOneUatDocumentFingerprint(value),
+  };
+}
+
+function parseAcceptedApprovedSubjectUatReport(
+  source: JsonRecord,
+  originalValue: unknown,
+): AcceptedClinicalOneUatReport {
+  exactKeys(
+    source,
+    [
+      'reportVersion',
+      'generatedAt',
+      'purpose',
+      'persistence',
+      'sensitiveDataIncluded',
+      'selection',
+      'mapping',
+      'run',
+      'dashboard',
+      'cursor',
+      'checks',
+      'cleanup',
+      'overall',
+    ],
+    'REPORT_KEYS',
+  );
+  literal(source.reportVersion, 1, 'REPORT_VERSION');
+  const generatedAt = isoTimestamp(source.generatedAt, 'REPORT_GENERATED_AT');
+  literal(
+    source.purpose,
+    'CONTROLLED_TEST_TENANT_APPROVED_SUBJECT_STAGE1_UAT',
+    'REPORT_PURPOSE',
+  );
+  literal(
+    source.persistence,
+    'ZERO2_LOCAL_TEST_DATABASE',
+    'REPORT_PERSISTENCE',
+  );
+  literal(source.sensitiveDataIncluded, false, 'REPORT_PRIVACY');
+  literal(source.overall, 'PASS', 'REPORT_OVERALL');
+
+  const selection = record(source.selection, 'REPORT_SELECTION_OBJECT');
+  exactKeys(
+    selection,
+    ['method', 'requestedSubjects', 'identifiersIncluded'],
+    'REPORT_SELECTION_KEYS',
+  );
+  literal(
+    selection.method,
+    'EXACT_APPROVED_TEST_SUBJECT_NUMBER',
+    'REPORT_SELECTION_METHOD',
+  );
+  literal(selection.requestedSubjects, 1, 'REPORT_SELECTION_COUNT');
+  literal(selection.identifiersIncluded, false, 'REPORT_SELECTION_PRIVACY');
+
+  const mapping = record(source.mapping, 'REPORT_MAPPING_OBJECT');
+  exactKeys(
+    mapping,
+    ['mappingVersion', 'fingerprint', 'status'],
+    'REPORT_MAPPING_KEYS',
+  );
+  literal(
+    mapping.mappingVersion,
+    CLINICAL_ONE_STAGE1_UAT_MAPPING.mappingVersion,
+    'REPORT_MAPPING_VERSION',
+  );
+  literal(
+    mapping.fingerprint,
+    CLINICAL_ONE_STAGE1_UAT_MAPPING.fingerprint,
+    'REPORT_MAPPING_FINGERPRINT',
+  );
+  literal(mapping.status, 'PUBLISHED', 'REPORT_MAPPING_STATUS');
+
+  const run = record(source.run, 'REPORT_RUN_OBJECT');
+  exactKeys(
+    run,
+    [
+      'reference',
+      'status',
+      'source',
+      'execution',
+      'trigger',
+      'mappingVersion',
+      'windowDurationSeconds',
+      'discoveredSubjects',
+      'processedSubjects',
+      'failedSubjects',
+      'changedSnapshots',
+      'unchangedSnapshots',
+      'jobAttemptCount',
+      'errorRecordCount',
+    ],
+    'REPORT_RUN_KEYS',
+  );
+  const runReference = stringValue(run, 'reference', 'REPORT_RUN_REFERENCE', 24);
+  if (!RUN_REFERENCE_PATTERN.test(runReference)) invalid('REPORT_RUN_REFERENCE');
+  literal(run.status, 'SUCCESS', 'REPORT_RUN_STATUS');
+  literal(run.source, 'API', 'REPORT_RUN_SOURCE');
+  literal(run.execution, 'REPROCESS', 'REPORT_RUN_EXECUTION');
+  literal(run.trigger, 'MANUAL', 'REPORT_RUN_TRIGGER');
+  literal(
+    run.mappingVersion,
+    CLINICAL_ONE_STAGE1_UAT_MAPPING.mappingVersion,
+    'REPORT_RUN_MAPPING',
+  );
+  const windowDurationSeconds = positiveCount(
+    run,
+    'windowDurationSeconds',
+    'REPORT_RUN_WINDOW',
+  );
+  if (windowDurationSeconds > 3_600) invalid('REPORT_RUN_WINDOW');
+  literal(
+    count(run, 'discoveredSubjects', 'REPORT_RUN_DISCOVERED'),
+    1,
+    'REPORT_RUN_DISCOVERED',
+  );
+  literal(
+    count(run, 'processedSubjects', 'REPORT_RUN_PROCESSED'),
+    1,
+    'REPORT_RUN_PROCESSED',
+  );
+  literal(
+    count(run, 'failedSubjects', 'REPORT_RUN_FAILED'),
+    0,
+    'REPORT_RUN_FAILED',
+  );
+  const changed = count(run, 'changedSnapshots', 'REPORT_RUN_CHANGED');
+  const unchanged = count(run, 'unchangedSnapshots', 'REPORT_RUN_UNCHANGED');
+  if (changed + unchanged !== 1) invalid('REPORT_RUN_COUNTERS');
+  literal(
+    count(run, 'jobAttemptCount', 'REPORT_RUN_ATTEMPTS'),
+    1,
+    'REPORT_RUN_ATTEMPTS',
+  );
+  literal(
+    count(run, 'errorRecordCount', 'REPORT_RUN_ERRORS'),
+    0,
+    'REPORT_RUN_ERRORS',
+  );
+
+  const dashboard = record(source.dashboard, 'REPORT_DASHBOARD_OBJECT');
+  exactKeys(dashboard, ['before', 'after'], 'REPORT_DASHBOARD_KEYS');
+  parseDashboard(dashboard.before, 'REPORT_DASHBOARD_BEFORE', false);
+  parseDashboard(dashboard.after, 'REPORT_DASHBOARD_AFTER', true);
+
+  const cursor = record(source.cursor, 'REPORT_CURSOR_OBJECT');
+  exactKeys(
+    cursor,
+    ['normalIncrementalCursorUnchanged'],
+    'REPORT_CURSOR_KEYS',
+  );
+  literal(
+    cursor.normalIncrementalCursorUnchanged,
+    true,
+    'REPORT_CURSOR_CHANGED',
+  );
+
+  if (!Array.isArray(source.checks)) invalid('REPORT_CHECKS_ARRAY');
+  const checks = source.checks as unknown[];
+  if (checks.length !== CLINICAL_ONE_APPROVED_SUBJECT_UAT_CHECKS.length) {
+    invalid('REPORT_CHECKS_COUNT');
+  }
+  checks.forEach((value, index) => {
+    const item = record(value, 'REPORT_CHECK_OBJECT');
+    exactKeys(item, ['check', 'outcome'], 'REPORT_CHECK_KEYS');
+    literal(
+      item.check,
+      CLINICAL_ONE_APPROVED_SUBJECT_UAT_CHECKS[index],
+      'REPORT_CHECK_NAME',
+    );
+    literal(item.outcome, 'PASS', 'REPORT_CHECK_OUTCOME');
+  });
+
+  const cleanup = record(source.cleanup, 'REPORT_CLEANUP_OBJECT');
+  exactKeys(
+    cleanup,
+    [
+      'apiGateDisabled',
+      'scheduleDisabled',
+      'mappingRestored',
+      'containerCredentialsRemoved',
+      'processCredentialsRestored',
+    ],
+    'REPORT_CLEANUP_KEYS',
+  );
+  for (const key of Object.keys(cleanup)) {
+    literal(cleanup[key], true, 'REPORT_CLEANUP_INCOMPLETE');
+  }
+
+  return {
+    reportVersion: 1,
+    evidenceType: 'APPROVED_SUBJECT_REPROCESS',
+    generatedAt,
+    runReference,
+    windowDurationSeconds,
+    reportFingerprint: clinicalOneUatDocumentFingerprint(originalValue),
   };
 }
 
@@ -406,6 +609,7 @@ export function buildClinicalOneUatAcceptance(
     mode: 'test',
     mapping: { ...CLINICAL_ONE_STAGE1_UAT_MAPPING },
     evidence: {
+      evidenceType: report.evidenceType,
       reportVersion: report.reportVersion,
       reportGeneratedAt: report.generatedAt,
       reportFingerprint: report.reportFingerprint,
@@ -419,9 +623,9 @@ export function buildClinicalOneUatAcceptance(
     },
     authorizations: {
       manualIncrementalTestSync: true,
-      manualFullTestSync: false,
-      manualReprocessTestSync: false,
-      automaticTestSync: false,
+      manualFullTestSync: true,
+      manualReprocessTestSync: true,
+      automaticTestSync: true,
       productionSync: false,
     },
   };
@@ -491,6 +695,7 @@ export function parseClinicalOneUatAcceptanceDocument(
   exactKeys(
     evidence,
     [
+      'evidenceType',
       'reportVersion',
       'reportGeneratedAt',
       'reportFingerprint',
@@ -500,6 +705,17 @@ export function parseClinicalOneUatAcceptanceDocument(
     ],
     'ACCEPTANCE_EVIDENCE_KEYS',
   );
+  const evidenceType = stringValue(
+    evidence,
+    'evidenceType',
+    'ACCEPTANCE_EVIDENCE_TYPE',
+  );
+  if (
+    evidenceType !== 'NORMAL_INCREMENTAL' &&
+    evidenceType !== 'APPROVED_SUBJECT_REPROCESS'
+  ) {
+    invalid('ACCEPTANCE_EVIDENCE_TYPE');
+  }
   literal(evidence.reportVersion, 1, 'ACCEPTANCE_REPORT_VERSION');
   const reportGeneratedAt = isoTimestamp(
     evidence.reportGeneratedAt,
@@ -574,13 +790,13 @@ export function parseClinicalOneUatAcceptanceDocument(
     true,
     'ACCEPTANCE_MANUAL_INCREMENTAL',
   );
-  literal(authorizations.manualFullTestSync, false, 'ACCEPTANCE_MANUAL_FULL');
+  literal(authorizations.manualFullTestSync, true, 'ACCEPTANCE_MANUAL_FULL');
   literal(
     authorizations.manualReprocessTestSync,
-    false,
+    true,
     'ACCEPTANCE_MANUAL_REPROCESS',
   );
-  literal(authorizations.automaticTestSync, false, 'ACCEPTANCE_AUTOMATIC');
+  literal(authorizations.automaticTestSync, true, 'ACCEPTANCE_AUTOMATIC');
   literal(authorizations.productionSync, false, 'ACCEPTANCE_PRODUCTION');
 
   return {
@@ -594,6 +810,7 @@ export function parseClinicalOneUatAcceptanceDocument(
     mode: 'test',
     mapping: { ...CLINICAL_ONE_STAGE1_UAT_MAPPING },
     evidence: {
+      evidenceType,
       reportVersion: 1,
       reportGeneratedAt,
       reportFingerprint,
@@ -604,9 +821,9 @@ export function parseClinicalOneUatAcceptanceDocument(
     verification: { allChecksPassed: true, cleanupVerified: true },
     authorizations: {
       manualIncrementalTestSync: true,
-      manualFullTestSync: false,
-      manualReprocessTestSync: false,
-      automaticTestSync: false,
+      manualFullTestSync: true,
+      manualReprocessTestSync: true,
+      automaticTestSync: true,
       productionSync: false,
     },
   };

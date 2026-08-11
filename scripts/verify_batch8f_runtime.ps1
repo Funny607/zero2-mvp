@@ -25,7 +25,7 @@ Push-Location $ProjectRoot
 $PreviousBrowserBase = $env:ZERO2_BROWSER_BASE_URL
 try {
   if (-not (Test-Path -LiteralPath "$ProjectRoot\node_modules\@playwright\test")) {
-    throw "Playwright dependency is missing. Run npm install once, then rerun this script."
+    throw "Playwright dependency is missing. Run npm ci once, then rerun this script."
   }
 
   Write-Host "[1/7] Verifying the complete Batch 8F source and safety contracts"

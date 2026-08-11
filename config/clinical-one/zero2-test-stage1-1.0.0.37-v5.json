@@ -1,0 +1,339 @@
+{
+  "schemaVersion": 1,
+  "mappingVersion": "zero2-test-stage1-1.0.0.37-v5",
+  "extends": "zero2-test-stage1-1.0.0.37-v4",
+  "status": "PUBLISHED",
+  "activationBlockers": [],
+  "sourceAdditions": [
+    {
+      "sourceKey": "first_name",
+      "visitId": "168E5114173E46569A174B6FD4758492",
+      "visitTitle": "Registration",
+      "formId": "D5B5EF7BD9AF447A86120A25A407F028",
+      "formTitle": "Patient Demographics",
+      "itemId": "DE9E6DB3160E4409AC13184532AD8960",
+      "itemRefName": "FNAME",
+      "questionLabel": "First name",
+      "questionType": "text",
+      "fetchStrategy": "SUBJECT_ITEMS"
+    },
+    {
+      "sourceKey": "date_of_birth",
+      "visitId": "168E5114173E46569A174B6FD4758492",
+      "visitTitle": "Registration",
+      "formId": "D5B5EF7BD9AF447A86120A25A407F028",
+      "formTitle": "Patient Demographics",
+      "itemId": "9D4E5785C97C4DFDA07C4CA58AE253D0",
+      "itemRefName": "DOB",
+      "questionLabel": "Date of birth",
+      "questionType": "datetime",
+      "fetchStrategy": "SUBJECT_ITEMS"
+    },
+    {
+      "sourceKey": "hospital_mrn",
+      "visitId": "168E5114173E46569A174B6FD4758492",
+      "visitTitle": "Registration",
+      "formId": "D5B5EF7BD9AF447A86120A25A407F028",
+      "formTitle": "Patient Demographics",
+      "itemId": "50DA357D05D6436292C7CF48FED44935",
+      "itemRefName": "MRN",
+      "questionLabel": "Hospital MRN",
+      "questionType": "text",
+      "fetchStrategy": "SUBJECT_ITEMS"
+    },
+    {
+      "sourceKey": "phone_number",
+      "visitId": "C0713703578B41479EDE81522B71760B",
+      "visitTitle": "General Patient Information Log",
+      "formId": "F4F823C269EC4A3E87460F0B4F977D76",
+      "formTitle": "Patient Contact Details",
+      "itemId": "AB5D5579D46D40CCAECBE16F35803016",
+      "itemRefName": "CONTNO",
+      "questionLabel": "Phone number",
+      "questionType": "text",
+      "fetchStrategy": "SUBJECT_ITEMS"
+    },
+    {
+      "sourceKey": "email_address",
+      "visitId": "C0713703578B41479EDE81522B71760B",
+      "visitTitle": "General Patient Information Log",
+      "formId": "F4F823C269EC4A3E87460F0B4F977D76",
+      "formTitle": "Patient Contact Details",
+      "itemId": "58145D1EB26B4171B0010DE5195746F8",
+      "itemRefName": "CONTEMAIL",
+      "questionLabel": "Email address",
+      "questionType": "text",
+      "fetchStrategy": "SUBJECT_ITEMS"
+    },
+    {
+      "sourceKey": "address_town_city",
+      "visitId": "C0713703578B41479EDE81522B71760B",
+      "visitTitle": "General Patient Information Log",
+      "formId": "F4F823C269EC4A3E87460F0B4F977D76",
+      "formTitle": "Patient Contact Details",
+      "itemId": "69B63ADE5E684BCA8115BED154FF2DCD",
+      "itemRefName": "CONTADD",
+      "questionLabel": "Patient's address at registration: Town, suburb, or city",
+      "questionType": "text",
+      "fetchStrategy": "SUBJECT_ITEMS"
+    },
+    {
+      "sourceKey": "patient_state_other",
+      "visitId": "C0713703578B41479EDE81522B71760B",
+      "visitTitle": "General Patient Information Log",
+      "formId": "F4F823C269EC4A3E87460F0B4F977D76",
+      "formTitle": "Patient Contact Details",
+      "itemId": "622C92922177482980111FEAC2E74EDF",
+      "itemRefName": "ADREGSTATEO",
+      "questionLabel": "Specify the patient's state or country at registration",
+      "questionType": "text",
+      "fetchStrategy": "SUBJECT_ITEMS"
+    },
+    {
+      "sourceKey": "current_hospital",
+      "visitId": "C0713703578B41479EDE81522B71760B",
+      "visitTitle": "General Patient Information Log",
+      "formId": "CF920700824844EF87BE4FCA475B12DB",
+      "formTitle": "Current hospital/clinician details",
+      "itemId": "D5ECD594C9094008978708A779399F54",
+      "itemRefName": "CURHOSP",
+      "questionLabel": "Current treating hospital",
+      "questionType": "choice",
+      "fetchStrategy": "SUBJECT_ITEMS"
+    },
+    {
+      "sourceKey": "current_hospital_other",
+      "visitId": "C0713703578B41479EDE81522B71760B",
+      "visitTitle": "General Patient Information Log",
+      "formId": "CF920700824844EF87BE4FCA475B12DB",
+      "formTitle": "Current hospital/clinician details",
+      "itemId": "1EEFA7709A0A4C1299134871948EE73A",
+      "itemRefName": "CURHOSPO",
+      "questionLabel": "Specify the current treating hospital",
+      "questionType": "text",
+      "fetchStrategy": "SUBJECT_ITEMS"
+    },
+    {
+      "sourceKey": "oncologist_name",
+      "visitId": "C0713703578B41479EDE81522B71760B",
+      "visitTitle": "General Patient Information Log",
+      "formId": "CF920700824844EF87BE4FCA475B12DB",
+      "formTitle": "Current hospital/clinician details",
+      "itemId": "79F5A6AED6AA4DB3B6A3E094C22C6856",
+      "itemRefName": "CURONCN",
+      "questionLabel": "Name of current treating oncologist",
+      "questionType": "text",
+      "fetchStrategy": "SUBJECT_ITEMS"
+    },
+    {
+      "sourceKey": "oncologist_email_value",
+      "visitId": "C0713703578B41479EDE81522B71760B",
+      "visitTitle": "General Patient Information Log",
+      "formId": "CF920700824844EF87BE4FCA475B12DB",
+      "formTitle": "Current hospital/clinician details",
+      "itemId": "9A31A154867A43949101E5BC2D897A9B",
+      "itemRefName": "CLEMAIL",
+      "questionLabel": "Email address of current treating oncologist",
+      "questionType": "text",
+      "fetchStrategy": "SUBJECT_ITEMS"
+    }
+  ],
+  "fieldAdditions": [
+    {
+      "fieldKey": "sensitive_first_name",
+      "label": "First name",
+      "valueType": "TEXT",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "DIRECT",
+        "sourceKey": "first_name",
+        "valueSource": "V2_VALUE",
+        "take": "LATEST"
+      }
+    },
+    {
+      "fieldKey": "sensitive_last_name",
+      "label": "Last name",
+      "valueType": "TEXT",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "DIRECT",
+        "sourceKey": "registration_last_name",
+        "valueSource": "V2_VALUE",
+        "take": "LATEST"
+      }
+    },
+    {
+      "fieldKey": "sensitive_date_of_birth",
+      "label": "Date of birth",
+      "valueType": "DATE",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "DIRECT",
+        "sourceKey": "date_of_birth",
+        "valueSource": "V2_DATE_TIME_UTC",
+        "take": "LATEST"
+      }
+    },
+    {
+      "fieldKey": "sensitive_hospital_mrn",
+      "label": "Hospital MRN",
+      "valueType": "TEXT",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "DIRECT",
+        "sourceKey": "hospital_mrn",
+        "valueSource": "V2_VALUE",
+        "take": "LATEST"
+      }
+    },
+    {
+      "fieldKey": "sensitive_phone_number",
+      "label": "Phone number",
+      "valueType": "TEXT",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "DIRECT",
+        "sourceKey": "phone_number",
+        "valueSource": "V2_VALUE",
+        "take": "LATEST"
+      }
+    },
+    {
+      "fieldKey": "sensitive_email_address",
+      "label": "Email address",
+      "valueType": "TEXT",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "DIRECT",
+        "sourceKey": "email_address",
+        "valueSource": "V2_VALUE",
+        "take": "LATEST"
+      }
+    },
+    {
+      "fieldKey": "sensitive_address_town_city",
+      "label": "Town, suburb or city",
+      "valueType": "TEXT",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "DIRECT",
+        "sourceKey": "address_town_city",
+        "valueSource": "V2_VALUE",
+        "take": "LATEST"
+      }
+    },
+    {
+      "fieldKey": "sensitive_state_country",
+      "label": "State or country",
+      "valueType": "TEXT",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "DIRECT",
+        "sourceKey": "patient_state",
+        "valueSource": "V2_VALUE",
+        "take": "LATEST"
+      }
+    },
+    {
+      "fieldKey": "sensitive_state_country_other",
+      "label": "Specified state or country",
+      "valueType": "TEXT",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "DIRECT",
+        "sourceKey": "patient_state_other",
+        "valueSource": "V2_VALUE",
+        "take": "LATEST"
+      }
+    },
+    {
+      "fieldKey": "sensitive_postcode",
+      "label": "Postcode",
+      "valueType": "TEXT",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "DIRECT",
+        "sourceKey": "patient_postcode",
+        "valueSource": "V2_VALUE",
+        "take": "LATEST"
+      }
+    },
+    {
+      "fieldKey": "sensitive_current_hospital",
+      "label": "Current treating hospital",
+      "valueType": "TEXT",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "DIRECT",
+        "sourceKey": "current_hospital",
+        "valueSource": "V2_VALUE",
+        "take": "LATEST"
+      }
+    },
+    {
+      "fieldKey": "sensitive_current_hospital_other",
+      "label": "Specified current treating hospital",
+      "valueType": "TEXT",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "DIRECT",
+        "sourceKey": "current_hospital_other",
+        "valueSource": "V2_VALUE",
+        "take": "LATEST"
+      }
+    },
+    {
+      "fieldKey": "sensitive_current_oncologist",
+      "label": "Current treating oncologist",
+      "valueType": "TEXT",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "DIRECT",
+        "sourceKey": "oncologist_name",
+        "valueSource": "V2_VALUE",
+        "take": "LATEST"
+      }
+    },
+    {
+      "fieldKey": "sensitive_current_oncologist_email",
+      "label": "Current treating oncologist email",
+      "valueType": "TEXT",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "DIRECT",
+        "sourceKey": "oncologist_email_value",
+        "valueSource": "V2_VALUE",
+        "take": "LATEST"
+      }
+    }
+  ]
+}

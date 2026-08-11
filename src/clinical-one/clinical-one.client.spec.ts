@@ -156,6 +156,68 @@ describe('ClinicalOneClient', () => {
     expect([...url.searchParams.keys()]).toEqual(['exactSearchKeyword']);
   });
 
+  it('lists every current study subject through the documented V6 endpoint', async () => {
+    const secondSubjectId = '22222222222222222222222222222222';
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(tokenResponse())
+      .mockResolvedValueOnce(
+        jsonResponse(
+          successfulEnvelope([
+            {
+              id: SUBJECT_ID.toLowerCase(),
+              subjectNumber: 'Z08-0001',
+              studyId: STUDY_ID.toLowerCase(),
+              studyVersion: '1.0.0.37',
+              state: 'Enrolled',
+              dob: 'PRIVATE-DOB',
+            },
+            {
+              id: secondSubjectId,
+              subjectNumber: 'Z08-0002',
+              studyId: STUDY_ID,
+              studyVersion: '1.0.0.37',
+              state: 'Enrolled',
+              comment: 'PRIVATE-COMMENT',
+            },
+          ]),
+        ),
+      );
+    const client = new ClinicalOneClient(config(), { fetch: fetchMock });
+
+    await expect(client.getAllSubjectIds()).resolves.toEqual([
+      SUBJECT_ID,
+      secondSubjectId,
+    ]);
+    const url = new URL(String(fetchMock.mock.calls[1][0]));
+    expect(url.pathname).toBe(
+      `/ec-dc-svc/rest/v6.0/studies/${STUDY_ID}/test/subjects`,
+    );
+    expect([...url.searchParams.keys()]).toEqual([]);
+  });
+
+  it('rejects a cross-study subject returned by the current-subject list', async () => {
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(tokenResponse())
+      .mockResolvedValueOnce(
+        jsonResponse([
+          {
+            id: SUBJECT_ID,
+            subjectNumber: 'Z08-0001',
+            studyId: '22222222222222222222222222222222',
+            studyVersion: '1.0.0.37',
+            state: 'Enrolled',
+          },
+        ]),
+      );
+    const client = new ClinicalOneClient(config(), { fetch: fetchMock });
+
+    await expect(client.getAllSubjectIds()).rejects.toMatchObject({
+      contractCode: 'STUDY_ID_MISMATCH',
+    });
+  });
+
   it('returns no V8 subject ID when no exact subject number matches', async () => {
     const fetchMock = jest
       .fn()
@@ -206,6 +268,8 @@ describe('ClinicalOneClient', () => {
     const fetchMock = jest
       .fn()
       .mockResolvedValueOnce(tokenResponse())
+      .mockResolvedValueOnce(jsonResponse(eventsResponse()))
+      .mockResolvedValueOnce(jsonResponse(eventsResponse()))
       .mockResolvedValueOnce(jsonResponse(eventsResponse()));
     const client = new ClinicalOneClient(config({ newSubjectEvent: 'New' }), {
       fetch: fetchMock,
@@ -216,31 +280,90 @@ describe('ClinicalOneClient', () => {
       endDate: new Date('2026-05-23T00:00:00.000Z'),
     });
 
-    const url = new URL(String(fetchMock.mock.calls[1][0]));
-    expect(url.searchParams.getAll('events')).toEqual([
-      'New',
-      'DataElement_Change',
-      'Visit_Complete',
+    const urls = fetchMock.mock.calls
+      .slice(1)
+      .map(([input]) => new URL(String(input)));
+    expect(urls.map((url) => url.searchParams.getAll('events'))).toEqual([
+      ['New'],
+      ['DataElement_Change'],
+      ['Visit_Complete'],
     ]);
-    expect(url.searchParams.get('startDate')).toBe('22-May-2026 00:00:00.000');
-    expect(url.searchParams.get('endDate')).toBe('23-May-2026 00:00:00.000');
+    for (const url of urls) {
+      expect(url.searchParams.get('startDate')).toBe(
+        '22-May-2026 00:00:00.000',
+      );
+      expect(url.searchParams.get('endDate')).toBe(
+        '23-May-2026 00:00:00.000',
+      );
+    }
   });
 
-  it('uses every documented event without dates for full discovery', async () => {
+  it('requires a bounded date range for full discovery', async () => {
+    const client = new ClinicalOneClient(config(), { fetch: jest.fn() });
+
+    await expect(client.getFullSubjectEvents({})).rejects.toThrow(
+      'requires a bounded event date range',
+    );
+  });
+
+  it('uses three dated ZERO2 event requests for one full-discovery chunk', async () => {
     const fetchMock = jest
       .fn()
       .mockResolvedValueOnce(tokenResponse())
+      .mockResolvedValueOnce(jsonResponse(eventsResponse()))
+      .mockResolvedValueOnce(jsonResponse(eventsResponse()))
       .mockResolvedValueOnce(jsonResponse(eventsResponse()));
     const client = new ClinicalOneClient(config(), { fetch: fetchMock });
 
-    await client.getFullSubjectEvents();
+    await client.getFullSubjectEvents({
+      startDate: new Date('2026-05-01T00:00:00.000Z'),
+      endDate: new Date('2026-06-01T00:00:00.000Z'),
+    });
 
-    const url = new URL(String(fetchMock.mock.calls[1][0]));
-    expect(url.searchParams.getAll('events')).toEqual(
-      expect.arrayContaining(['New', 'Screened', 'DataElement_Change', 'Visit_Complete']),
-    );
-    expect(url.searchParams.get('startDate')).toBeNull();
-    expect(url.searchParams.get('endDate')).toBeNull();
+    const urls = fetchMock.mock.calls
+      .slice(1)
+      .map(([input]) => new URL(String(input)));
+    expect(urls.map((url) => url.searchParams.getAll('events'))).toEqual([
+      ['Enrolled'],
+      ['DataElement_Change'],
+      ['Visit_Complete'],
+    ]);
+    for (const url of urls) {
+      expect(url.searchParams.get('startDate')).toBe(
+        '01-May-2026 00:00:00.000',
+      );
+      expect(url.searchParams.get('endDate')).toBe(
+        '01-Jun-2026 00:00:00.000',
+      );
+    }
+  });
+
+  it('falls back to a documented new-subject request filter after tenant validation rejects Enrolled', async () => {
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(tokenResponse())
+      .mockResolvedValueOnce(
+        jsonResponse({ errorCode: 'VALIDATION_ERROR' }, 400),
+      )
+      .mockResolvedValueOnce(jsonResponse(eventsResponse()))
+      .mockResolvedValueOnce(jsonResponse(eventsResponse()))
+      .mockResolvedValueOnce(jsonResponse(eventsResponse()));
+    const client = new ClinicalOneClient(config(), { fetch: fetchMock });
+
+    await client.getFullSubjectEvents({
+      startDate: new Date('2026-05-01T00:00:00.000Z'),
+      endDate: new Date('2026-06-01T00:00:00.000Z'),
+    });
+
+    const urls = fetchMock.mock.calls
+      .slice(1)
+      .map(([input]) => new URL(String(input)));
+    expect(urls.map((url) => url.searchParams.getAll('events'))).toEqual([
+      ['Enrolled'],
+      ['New'],
+      ['DataElement_Change'],
+      ['Visit_Complete'],
+    ]);
   });
 
   it('shares one token request across concurrent API calls and caches the token', async () => {

@@ -39,6 +39,11 @@ import {
   STAGE1_RULE_VERSION,
 } from '../projections/stage1-projection.persistence';
 import { auditSummary } from '../common/utils/sensitive-record.util';
+import {
+  CLINICAL_ONE_SENSITIVE_MAPPING_VERSION,
+  CLINICAL_ONE_SENSITIVE_OBSERVATION_KEYS,
+  CLINICAL_ONE_SENSITIVE_PROFILE_FIELDS,
+} from '../clinical-one/clinical-one-sensitive-source-fields';
 
 type DatabaseClient = PrismaService | Prisma.TransactionClient;
 
@@ -393,6 +398,168 @@ export class SubjectsService {
 
   async detail(id: string) {
     return this.detailWithDb(id, this.prisma);
+  }
+
+  async sensitiveSourceFields(id: string, user: RequestUser) {
+    const subject = await this.getSubjectOrThrow(id);
+    const snapshot = await this.prisma.clinicalOneSubjectSnapshot.findFirst({
+      where: { subjectId: id },
+      orderBy: [{ capturedAt: 'desc' }, { id: 'desc' }],
+      select: {
+        capturedAt: true,
+        sourceUpdatedAt: true,
+        lastSyncRun: { select: { mappingVersion: true } },
+        observations: {
+          where: {
+            fieldKey: { in: [...CLINICAL_ONE_SENSITIVE_OBSERVATION_KEYS] },
+          },
+          orderBy: [{ sourceUpdatedAt: 'desc' }, { id: 'desc' }],
+          select: {
+            fieldKey: true,
+            valueType: true,
+            isPresent: true,
+            valueText: true,
+            valueDate: true,
+            sourceUpdatedAt: true,
+          },
+        },
+      },
+    });
+    const apiAuthoritative = Boolean(
+      snapshot &&
+        (snapshot.lastSyncRun?.mappingVersion ===
+          CLINICAL_ONE_SENSITIVE_MAPPING_VERSION ||
+          snapshot.observations.length > 0),
+    );
+    const rawEvents = apiAuthoritative
+      ? []
+      : await this.prisma.rawC1Event.findMany({
+          where: {
+            subjectId: id,
+            OR: CLINICAL_ONE_SENSITIVE_PROFILE_FIELDS.flatMap((field) =>
+              field.csvSources.map((source) => ({
+                visitTitle: source.visitTitle,
+                formTitle: source.formTitle,
+                questionLabel: source.questionLabel,
+              })),
+            ),
+          },
+          orderBy: [{ eventDateTime: 'desc' }, { createdAt: 'desc' }],
+          select: {
+            visitTitle: true,
+            formTitle: true,
+            questionLabel: true,
+            typeOfChange: true,
+            valueText: true,
+            eventDateTime: true,
+            createdAt: true,
+          },
+        });
+
+    const observationByKey = new Map(
+      (snapshot?.observations ?? []).map((observation) => [
+        observation.fieldKey,
+        observation,
+      ]),
+    );
+    const fields = CLINICAL_ONE_SENSITIVE_PROFILE_FIELDS.map((definition) => {
+      if (apiAuthoritative) {
+        const observation = definition.observationKeys
+          .map((key) => observationByKey.get(key))
+          .find((entry) => entry?.isPresent);
+        const value = observation
+          ? observation.valueType === ValueType.DATE
+            ? isoOrNull(observation.valueDate)
+            : observation.valueText
+          : null;
+        return {
+          key: definition.key,
+          label: definition.label,
+          section: definition.section,
+          valueType: definition.valueType,
+          value,
+          source: {
+            channel: 'CLINICAL_ONE_API' as const,
+            mappingVersion:
+              snapshot?.lastSyncRun?.mappingVersion ??
+              CLINICAL_ONE_SENSITIVE_MAPPING_VERSION,
+            observationKey: observation?.fieldKey ?? null,
+            sourceUpdatedAt: isoOrNull(
+              observation?.sourceUpdatedAt ?? snapshot?.sourceUpdatedAt,
+            ),
+          },
+        };
+      }
+
+      const event = definition.csvSources
+        .map((source) =>
+          rawEvents.find(
+            (entry) =>
+              entry.visitTitle === source.visitTitle &&
+              entry.formTitle === source.formTitle &&
+              entry.questionLabel === source.questionLabel,
+          ),
+        )
+        .find(Boolean);
+      const removed = ['CLEARED', 'DELETED', 'REMOVED'].includes(
+        (event?.typeOfChange ?? '').trim().toUpperCase(),
+      );
+      return {
+        key: definition.key,
+        label: definition.label,
+        section: definition.section,
+        valueType: definition.valueType,
+        value: removed ? null : event?.valueText ?? null,
+        source: event
+          ? {
+              channel: 'C1_CSV_BASELINE' as const,
+              visitTitle: event.visitTitle,
+              formTitle: event.formTitle,
+              questionLabel: event.questionLabel,
+              sourceUpdatedAt: isoOrNull(
+                event.eventDateTime ?? event.createdAt,
+              ),
+            }
+          : null,
+      };
+    });
+
+    await this.prisma.auditLog.create({
+      data: {
+        actorUserId: user.id,
+        subjectId: id,
+        action: 'SUBJECT_SENSITIVE_SOURCE_READ',
+        entityType: 'Subject',
+        entityId: id,
+        afterJson: {
+          access: 'ADMIN_ONLY',
+          readOnly: true,
+          sourceMode: apiAuthoritative
+            ? 'CLINICAL_ONE_API'
+            : 'C1_CSV_BASELINE',
+          fieldCount: fields.length,
+          populatedFieldCount: fields.filter((field) => field.value !== null)
+            .length,
+        },
+        reason: 'Customer-authorised read-only subject identity access',
+      },
+    });
+
+    return {
+      subjectId: id,
+      subjectNumber: subject.subjectNumber,
+      classification: 'SENSITIVE_HEALTH_INFORMATION',
+      access: 'ADMIN_ONLY',
+      readOnly: true,
+      sourceMode: apiAuthoritative
+        ? 'CLINICAL_ONE_API'
+        : 'C1_CSV_BASELINE',
+      mappingVersion: snapshot?.lastSyncRun?.mappingVersion ?? null,
+      sourceUpdatedAt: isoOrNull(
+        snapshot?.sourceUpdatedAt ?? snapshot?.capturedAt,
+      ),
+      fields,
+    };
   }
 
   async stageProjection(id: string, stageKey = STAGE1_KEY) {

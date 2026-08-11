@@ -18,10 +18,10 @@ $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 Set-Location $projectRoot
 $resolvedReport = (Resolve-Path -LiteralPath $ReportPath -ErrorAction Stop).Path
 
-Write-Host "This validates one sanitized Batch 7I PASS report and creates an immutable local acceptance record." -ForegroundColor Yellow
-Write-Host "It does not enable API sync, automatic scheduling, FULL sync, reprocessing, or production sync." -ForegroundColor Yellow
-$acknowledgement = Read-Host "Type ACCEPT_BATCH7I_PASS to continue"
-if ($acknowledgement -cne "ACCEPT_BATCH7I_PASS") {
+Write-Host "This validates one sanitized v6 normal-incremental or approved-subject TEST UAT PASS report and creates an immutable local acceptance record." -ForegroundColor Yellow
+Write-Host "The record authorises FULL, INCREMENTAL, REPROCESS, and automatic TEST sync. Production sync remains blocked." -ForegroundColor Yellow
+$acknowledgement = Read-Host "Type ACCEPT_ZERO2_CUSTOMER_AUTHORISED_LIVE_SYNC to continue"
+if ($acknowledgement -cne "ACCEPT_ZERO2_CUSTOMER_AUTHORISED_LIVE_SYNC") {
     throw "UAT acceptance acknowledgement was not provided. No record was created."
 }
 
@@ -35,4 +35,4 @@ if ($LASTEXITCODE -ne 0) {
     throw "Batch 7J UAT acceptance failed safely with exit code $LASTEXITCODE."
 }
 
-Write-Host "Acceptance record created. Review the printed fingerprint before changing local runtime configuration." -ForegroundColor Green
+Write-Host "Acceptance record created. Review the printed fingerprint before enabling the customer-authorised live TEST runtime." -ForegroundColor Green

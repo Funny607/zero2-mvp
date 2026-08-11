@@ -5,7 +5,10 @@ import {
   ClinicalOneSyncSource,
   JobStatus,
 } from '@prisma/client';
-import { ClinicalOneSyncError } from './clinical-one.errors';
+import {
+  ClinicalOneContractError,
+  ClinicalOneSyncError,
+} from './clinical-one.errors';
 import { ClinicalOneSyncJobHandler } from './clinical-one-sync-job.handler';
 
 const payload = {
@@ -197,6 +200,54 @@ describe('ClinicalOneSyncJobHandler', () => {
         c1SubjectId: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
         retryable: true,
       }),
+    );
+  });
+
+  it('preserves safe contract diagnostics and does not retry deterministic subject contracts', async () => {
+    const subjectId = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+    const persistence = {
+      startRun: jest.fn().mockResolvedValue({
+        runId: 'run-1',
+        cursorId: 'cursor-1',
+        cursorBefore: null,
+        alreadyCovered: false,
+      }),
+      markDiscovered: jest.fn(),
+      updateRunProgress: jest.fn(),
+      renewLease: jest.fn(),
+      completeRun: jest.fn(),
+      failRun: jest.fn(),
+      recordError: jest.fn(),
+    };
+    const source = {
+      source: ClinicalOneSyncSource.FIXTURE,
+      discoverSubjectIds: jest.fn().mockResolvedValue([subjectId]),
+      loadSubjectSnapshot: jest.fn().mockRejectedValue(
+        new ClinicalOneContractError(
+          'mapped item',
+          'CHOICE_ENTRY_INVALID_REGISTRATION_MONITORING',
+        ),
+      ),
+    };
+    const handler = createHandler(persistence, source);
+    const expectedCode =
+      'C1_CONTRACT_INVALID_CHOICE_ENTRY_INVALID_REGISTRATION_MONITORING';
+
+    await expect(handler.handle(job, jest.fn())).rejects.toMatchObject({
+      code: expectedCode,
+      retryable: false,
+    });
+    expect(persistence.recordError).toHaveBeenCalledWith(
+      'job-c1-1',
+      1,
+      ClinicalOneSyncErrorPhase.SUBJECT_LOAD,
+      expectedCode,
+      { c1SubjectId: subjectId, retryable: false },
+    );
+    expect(persistence.failRun).toHaveBeenCalledWith(
+      'job-c1-1',
+      expectedCode,
+      expect.objectContaining({ processed: 1, failed: 1 }),
     );
   });
 

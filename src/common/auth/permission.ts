@@ -2,6 +2,7 @@ import { UserRoleName } from '@prisma/client';
 
 export const Permission = {
   SUBJECT_READ: 'subject:read',
+  SUBJECT_SENSITIVE_READ: 'subject:sensitive:read',
   SUBJECT_WRITE: 'subject:write',
   SUBJECT_HISTORY_READ: 'subject:history:read',
   IMPORT_MANAGE: 'import:manage',

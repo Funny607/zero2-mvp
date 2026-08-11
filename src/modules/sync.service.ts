@@ -510,10 +510,10 @@ export class SyncService {
     if (execution === ClinicalOneSyncExecution.FULL) {
       if (body.windowStart || body.windowEnd) {
         throw new BadRequestException(
-          'Full execution discovers all available subject events and does not accept a window',
+          'Full execution uses the server-owned study window and does not accept a window',
         );
       }
-      windowStart = new Date(0);
+      windowStart = getClinicalOneControlPlaneDefaults().fullSyncStartUtc;
       windowEnd = new Date(Math.floor(now.getTime() / 1_000) * 1_000);
       this.assertWindow(windowStart, windowEnd);
     } else if (execution === ClinicalOneSyncExecution.REPROCESS) {
@@ -810,6 +810,11 @@ export class SyncService {
       mode: configuration.mode,
       source: configuration.source,
       mappingVersion: configuration.mappingVersion,
+      demonstrationScope: {
+        active: false,
+        type: 'STANDARD_DISCOVERY',
+        subjectLimit: null,
+      },
       schedule: {
         enabled: configuration.scheduleEnabled,
         intervalMinutes: configuration.intervalMinutes,

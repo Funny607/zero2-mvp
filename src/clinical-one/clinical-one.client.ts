@@ -94,6 +94,7 @@ export class ClinicalOneClient {
   ) => void;
   private cachedToken?: CachedToken;
   private tokenRequest?: Promise<CachedToken>;
+  private resolvedCompositeNewSubjectEvent?: ClinicalOneEventFilter;
 
   constructor(
     private readonly config: ClinicalOneConfig,
@@ -116,21 +117,73 @@ export class ClinicalOneClient {
     return this.getSubjectEvents({ ...range, events: [this.config.newSubjectEvent] });
   }
 
-  async getFullSubjectEvents(): Promise<ClinicalOneSubjectEventsResponse> {
-    return this.getSubjectEvents({ events: [...DOCUMENTED_EVENT_FILTERS] });
+  async getFullSubjectEvents(
+    range: Omit<SubjectEventsQuery, 'events'>,
+  ): Promise<ClinicalOneSubjectEventsResponse> {
+    if (!range.startDate || !range.endDate) {
+      throw new ClinicalOneConfigError(
+        'Clinical One full discovery requires a bounded event date range',
+      );
+    }
+    return this.getZero2SubjectEventsByType(range);
   }
 
   async getIncrementalSubjectEvents(
     range: Omit<SubjectEventsQuery, 'events'> = {},
   ): Promise<ClinicalOneSubjectEventsResponse> {
-    return this.getSubjectEvents({
-      ...range,
-      events: [
-        this.config.newSubjectEvent,
-        'DataElement_Change',
-        'Visit_Complete',
-      ],
-    });
+    return this.getZero2SubjectEventsByType(range);
+  }
+
+  private async getZero2SubjectEventsByType(
+    range: Omit<SubjectEventsQuery, 'events'> = {},
+  ): Promise<ClinicalOneSubjectEventsResponse> {
+    const responses: ClinicalOneSubjectEventsResponse[] = [];
+    responses.push(await this.getNewSubjectEventsWithFallback(range));
+    for (const event of ['DataElement_Change', 'Visit_Complete'] as const) {
+      responses.push(await this.getSubjectEvents({ ...range, events: [event] }));
+    }
+    const first = responses[0];
+    return {
+      tenant: first?.tenant,
+      studyId: first?.studyId,
+      mode: first?.mode,
+      events: responses.flatMap((response) => response.events),
+    };
+  }
+
+  private async getNewSubjectEventsWithFallback(
+    range: Omit<SubjectEventsQuery, 'events'>,
+  ): Promise<ClinicalOneSubjectEventsResponse> {
+    const candidates = this.resolvedCompositeNewSubjectEvent
+      ? [this.resolvedCompositeNewSubjectEvent]
+      : [
+          ...new Set<ClinicalOneEventFilter>([
+            this.config.newSubjectEvent,
+            'New',
+            'Screened',
+          ]),
+        ];
+    let firstValidationError: ClinicalOneRequestError | undefined;
+    for (const event of candidates) {
+      try {
+        const response = await this.getSubjectEvents({ ...range, events: [event] });
+        this.resolvedCompositeNewSubjectEvent = event;
+        return response;
+      } catch (error) {
+        if (
+          error instanceof ClinicalOneRequestError &&
+          error.status === 400 &&
+          error.oracleCode?.toUpperCase() === 'VALIDATION_ERROR'
+        ) {
+          firstValidationError ??= error;
+          continue;
+        }
+        throw error;
+      }
+    }
+    throw firstValidationError ?? new ClinicalOneConfigError(
+      'No Clinical One new-subject event filter is available',
+    );
   }
 
   async getSubjectEvents(query: SubjectEventsQuery): Promise<ClinicalOneSubjectEventsResponse> {
@@ -157,7 +210,27 @@ export class ClinicalOneClient {
       url.searchParams.set('endDate', formatClinicalOneUtcDate(query.endDate));
     }
 
-    const result = parseSubjectEvents(await this.authorizedJson('subject events', url));
+    let value: unknown;
+    try {
+      value = await this.authorizedJson('subject events', url);
+    } catch (error) {
+      if (error instanceof ClinicalOneRequestError) {
+        const eventCode = [...new Set(query.events)]
+          .join('_')
+          .toUpperCase()
+          .replace(/[^A-Z0-9]+/g, '_')
+          .slice(0, 60);
+        throw new ClinicalOneRequestError(
+          error.endpoint,
+          error.status,
+          error.oracleCode,
+          error.retryable,
+          `EVENT_${eventCode}`,
+        );
+      }
+      throw error;
+    }
+    const result = parseSubjectEvents(value);
     if (
       result.studyId &&
       result.studyId.toUpperCase() !== this.config.studyId.toUpperCase()
@@ -190,6 +263,39 @@ export class ClinicalOneClient {
       throw new ClinicalOneContractError('subject details');
     }
     return result;
+  }
+
+  async getAllSubjectIds(): Promise<string[]> {
+    const url = this.apiUrl(
+      `/ec-dc-svc/rest/v6.0/studies/${this.config.studyId}/${this.config.mode}/subjects`,
+    );
+    const value = await this.authorizedJson('subject list', url);
+    if (!Array.isArray(value)) {
+      throw new ClinicalOneContractError('subject list');
+    }
+
+    return value.map((entry) => {
+      const source = jsonRecord(entry);
+      const returnedStudyId = source?.studyId;
+      if (
+        returnedStudyId !== undefined &&
+        (typeof returnedStudyId !== 'string' ||
+          returnedStudyId.toUpperCase() !== this.config.studyId.toUpperCase())
+      ) {
+        throw new ClinicalOneContractError(
+          'subject list',
+          'STUDY_ID_MISMATCH',
+        );
+      }
+      const subject = parseSubjectIdentity(entry, 'subject list');
+      if (!ORACLE_ID_CASE_INSENSITIVE_PATTERN.test(subject.id)) {
+        throw new ClinicalOneContractError(
+          'subject list',
+          'SUBJECT_ID_FORMAT',
+        );
+      }
+      return subject.id.toUpperCase();
+    });
   }
 
   async findSubjectIdByExactNumber(subjectNumber: string): Promise<string | null> {

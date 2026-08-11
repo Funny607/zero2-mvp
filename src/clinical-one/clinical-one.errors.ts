@@ -21,6 +21,7 @@ export class ClinicalOneRequestError extends Error {
     readonly status?: number,
     readonly oracleCode?: string,
     readonly retryable = false,
+    readonly diagnosticCode?: string,
   ) {
     const statusText = status ? ` with status ${status}` : '';
     const codeText = oracleCode ? ` (${oracleCode})` : '';

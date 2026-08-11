@@ -19,6 +19,7 @@ import type {
   ApiSavedFilterSidebar,
   ApiStage1Contract,
   ApiSubjectDetail,
+  ApiSubjectSensitiveProfile,
   ApiSubjectList,
   ApiUser,
 } from './new-ui-types';
@@ -188,6 +189,7 @@ export const api = {
     (page, pageSize) => apiRequest<ApiSubjectList>(`/subjects${queryString({ ...query, page, pageSize })}`),
   ),
   subject: (id: string) => apiRequest<ApiSubjectDetail>(`/subjects/${id}`),
+  subjectSensitive: (id: string) => apiRequest<ApiSubjectSensitiveProfile>(`/subjects/${id}/sensitive-source-fields`),
   updateNsc: (id: string, value: string | null, reason?: string) => apiRequest<ApiSubjectDetail>(`/subjects/${id}/manual-fields`, { method: 'PATCH', body: JSON.stringify({ fields: [{ key: 'nsc', value }], reason: reason || undefined }) }),
   subjectHistory: (id: string) => apiRequest<{ data?: ApiAuditEntry[] } | ApiAuditEntry[]>(`/subjects/${id}/history?page=1&pageSize=100`),
   reports: (id: string) => apiRequest<ApiReportList>(`/subjects/${id}/reports?page=1&pageSize=100`),
@@ -230,6 +232,7 @@ export const api = {
   operationalStatus: () => apiRequest<ApiOperationalStatus>('/health/operations'),
   c1Status: () => apiRequest<ApiC1Status>('/sync/clinical-one/status'),
   c1Runs: () => apiRequest<{ data: ApiC1Run[] } | ApiC1Run[]>('/sync/clinical-one/runs?page=1&pageSize=100'),
+  c1Run: (id: string) => apiRequest<ApiC1Run>(`/sync/clinical-one/runs/${encodeURIComponent(id)}`),
   triggerC1: (execution: 'FULL' | 'INCREMENTAL' | 'REPROCESS', window?: { windowStart: string; windowEnd: string }) => apiRequest<ApiC1ActionResponse>('/sync/clinical-one/runs', { method: 'POST', body: JSON.stringify({ execution, ...window }) }),
   retryC1: (id: string) => apiRequest<ApiC1ActionResponse>(`/sync/clinical-one/runs/${id}/retry`, { method: 'POST' }),
   reprocessC1: (id: string) => apiRequest<ApiC1ActionResponse>(`/sync/clinical-one/runs/${id}/reprocess`, { method: 'POST' }),

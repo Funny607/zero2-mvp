@@ -259,6 +259,31 @@ describe('ClinicalOneSnapshotProjectionService', () => {
     );
   });
 
+  it('validates sensitive observations but never projects them into monitoring values', async () => {
+    const sensitive = observation('sensitive_first_name', ValueType.TEXT, {
+      valueText: 'Synthetic',
+    });
+    const { service, transaction } = harness({
+      snapshot: snapshot({
+        observations: [
+          observation('registration_date', ValueType.DATE, {
+            valueDate: REGISTRATION_DATE,
+          }),
+          observation('registration_monitoring_status', ValueType.STATUS, {
+            valueText: 'Complete',
+          }),
+          sensitive,
+        ],
+      }),
+    });
+
+    await expect(service.projectSnapshot('snapshot-1', PROJECTED_AT)).resolves
+      .toMatchObject({ projectedObservationCount: 2 });
+    expect(JSON.stringify(transaction.monitoringValue.upsert.mock.calls)).not
+      .toContain('Synthetic');
+    expect(transaction.monitoringValue.upsert).toHaveBeenCalledTimes(1);
+  });
+
   it('links an existing subject by subject number, preserves NSC, and ignores legacy overrides', async () => {
     const existing = {
       id: 'subject-existing',

@@ -22,6 +22,7 @@ async function main(): Promise<void> {
         acceptanceId: inspected.document.acceptanceId,
         acceptanceFingerprint: inspected.fingerprint,
         mappingVersion: inspected.document.mapping.mappingVersion,
+        evidenceType: inspected.document.evidence.evidenceType,
         authorizations: inspected.document.authorizations,
       },
       null,
