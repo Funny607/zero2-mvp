@@ -33,7 +33,7 @@ COPY --chown=node:node --from=builder /app/scripts/verify-database.mjs ./scripts
 COPY --chown=node:node --from=builder /app/package.json ./
 COPY --chown=node:node --from=builder /app/package-lock.json ./
 COPY --chown=node:node --from=builder /app/.npmrc ./
-RUN install -d -o node -g node -m 0770 /app/data/uploads
+RUN install -d -o node -g node -m 0770 /app/data/uploads /run/zero2-secrets
 USER node
 EXPOSE 3000
 CMD ["node", "dist/src/main.js"]

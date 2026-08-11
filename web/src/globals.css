@@ -402,6 +402,17 @@ code {
   border-color: transparent;
 }
 
+.button--danger {
+  color: var(--red-700);
+  background: var(--red-50);
+  border-color: var(--red-100);
+}
+
+.button--danger:hover:not(:disabled) {
+  background: #ffd2df;
+  border-color: var(--red-600);
+}
+
 .icon-button {
   display: inline-grid;
   width: 40px;
@@ -1328,6 +1339,92 @@ td small {
 
 .audit-entry:last-child {
   border-bottom: 0;
+}
+
+.audit-entry--button {
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--grey-200);
+  color: inherit;
+  background: #fff;
+  cursor: pointer;
+  text-align: left;
+}
+
+.audit-entry--button:hover {
+  background: var(--blue-50);
+}
+
+.audit-entry--button > svg {
+  align-self: center;
+  color: var(--blue-700);
+}
+
+.log-folder,
+.log-viewer {
+  overflow: hidden;
+  border: 1px solid var(--grey-200);
+  border-radius: var(--radius-md);
+  background: var(--grey-50);
+}
+
+.log-folder__path,
+.log-file-row,
+.log-file-row > span,
+.log-viewer__header {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.log-folder__path,
+.log-viewer__header {
+  padding: 11px 13px;
+  border-bottom: 1px solid var(--grey-200);
+}
+
+.log-folder__path code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.log-file-row {
+  justify-content: space-between;
+  gap: 18px;
+  padding: 13px;
+  background: #fff;
+}
+
+.log-file-row > span > span {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.log-file-row small {
+  color: var(--grey-500);
+}
+
+.log-viewer__header {
+  justify-content: space-between;
+  background: #fff;
+}
+
+.log-viewer pre {
+  max-height: 360px;
+  overflow: auto;
+  margin: 0;
+  padding: 15px;
+  color: #d7e2f0;
+  background: #101828;
+  font: 0.74rem/1.55 ui-monospace, SFMono-Regular, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.credential-management-card {
+  grid-column: 1 / -1;
 }
 
 .audit-entry__summary > div:first-child {

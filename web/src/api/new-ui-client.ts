@@ -1,5 +1,7 @@
 import type {
   ApiAuditEntry,
+  ApiAuditDetail,
+  ApiAuditSensitiveDetails,
   ApiC1ActionResponse,
   ApiC1Run,
   ApiC1Status,
@@ -10,6 +12,7 @@ import type {
   ApiHealth,
   ApiImportBatch,
   ApiJob,
+  ApiLogFolder,
   ApiManagedUser,
   ApiManagedUserList,
   ApiOperationalStatus,
@@ -22,6 +25,7 @@ import type {
   ApiSubjectSensitiveProfile,
   ApiSubjectList,
   ApiUser,
+  ApiClinicalOneCredentialStatus,
 } from './new-ui-types';
 
 const TOKEN_KEY = 'zero2.accessToken';
@@ -207,6 +211,7 @@ export const api = {
   configuration: (key: string) => apiRequest<ApiConfigurationProfile>(`/configurations/${encodeURIComponent(key)}`),
   configurationVersion: (key: string, version: number) => apiRequest<ApiConfigurationVersion>(`/configurations/${encodeURIComponent(key)}/versions/${version}`),
   createProfile: (body: { key: string; name: string; description: string }) => apiRequest<ApiConfigurationProfile>('/configurations/profiles', { method: 'POST', body: JSON.stringify(body) }),
+  deleteProfile: (key: string) => apiRequest<{ deleted: boolean; profileKey: string; deletedVersions: number; deletedSavedFilters: number }>(`/configurations/profiles/${encodeURIComponent(key)}`, { method: 'DELETE' }),
   importConfiguration: (body: unknown) => apiRequest<ApiConfigurationProfile>('/configurations/import', { method: 'POST', body: JSON.stringify(body) }),
   cloneVersion: (key: string, sourceVersion: number) => apiRequest<ApiConfigurationVersion>(`/configurations/${encodeURIComponent(key)}/versions`, { method: 'POST', body: JSON.stringify({ sourceVersion }) }),
   validateVersion: (key: string, version: number) => apiRequest<{ report: Record<string, unknown>; version: ApiConfigurationVersion }>(`/configurations/${encodeURIComponent(key)}/versions/${version}/validate`, { method: 'POST' }),
@@ -225,9 +230,17 @@ export const api = {
   importBatch: (id: string) => apiRequest<ApiImportBatch>(`/import/batches/${encodeURIComponent(id)}`),
   jobs: () => apiRequest<{ data: ApiJob[] } | ApiJob[]>('/jobs?page=1&pageSize=100'),
   job: (id: string) => apiRequest<ApiJob>(`/jobs/${id}`),
+  jobLogFolder: (id: string) => apiRequest<ApiLogFolder>(`/jobs/${encodeURIComponent(id)}/logs`),
+  jobLog: (id: string, fileName: string) => apiRequest<string>(`/jobs/${encodeURIComponent(id)}/logs/${encodeURIComponent(fileName)}`),
+  downloadJobLog: (id: string, fileName: string) => apiDownload(`/jobs/${encodeURIComponent(id)}/logs/${encodeURIComponent(fileName)}`, fileName),
   retryJob: (id: string) => apiRequest<ApiJob>(`/jobs/${id}/retry`, { method: 'POST' }),
   recalculate: () => apiRequest<ApiJob>('/jobs/recalculate-status', { method: 'POST', body: JSON.stringify({ stageKey: 'stage1' }) }),
   audit: () => apiRequest<ApiAuditEntry[]>('/audit?take=250'),
+  auditDetail: (id: string) => apiRequest<ApiAuditDetail>(`/audit/${encodeURIComponent(id)}`),
+  auditSensitiveDetails: (id: string) => apiRequest<ApiAuditSensitiveDetails>(`/audit/${encodeURIComponent(id)}/sensitive-details`),
+  auditLogFolder: (id: string) => apiRequest<ApiLogFolder>(`/audit/${encodeURIComponent(id)}/logs`),
+  auditLog: (id: string, fileName: string) => apiRequest<string>(`/audit/${encodeURIComponent(id)}/logs/${encodeURIComponent(fileName)}`),
+  downloadAuditLog: (id: string, fileName: string) => apiDownload(`/audit/${encodeURIComponent(id)}/logs/${encodeURIComponent(fileName)}`, fileName),
   health: () => apiRequest<ApiHealth>('/health/system', {}, [503]),
   operationalStatus: () => apiRequest<ApiOperationalStatus>('/health/operations'),
   c1Status: () => apiRequest<ApiC1Status>('/sync/clinical-one/status'),
@@ -237,4 +250,8 @@ export const api = {
   retryC1: (id: string) => apiRequest<ApiC1ActionResponse>(`/sync/clinical-one/runs/${id}/retry`, { method: 'POST' }),
   reprocessC1: (id: string) => apiRequest<ApiC1ActionResponse>(`/sync/clinical-one/runs/${id}/reprocess`, { method: 'POST' }),
   updateC1Schedule: (body: { enabled: boolean; intervalMinutes: number; overlapSeconds: number; initialLookbackMinutes: number }) => apiRequest<Record<string, unknown>>(`/sync/clinical-one/schedule`, { method: 'PATCH', body: JSON.stringify(body) }),
+  c1CredentialStatus: () => apiRequest<ApiClinicalOneCredentialStatus>('/sync/clinical-one/credentials'),
+  configureC1Credentials: (clientId: string, clientSecret: string) => apiRequest<ApiClinicalOneCredentialStatus>('/sync/clinical-one/credentials', { method: 'POST', body: JSON.stringify({ clientId, clientSecret }) }),
+  discoverC1Credentials: () => apiRequest<ApiClinicalOneCredentialStatus>('/sync/clinical-one/credentials/discover', { method: 'POST' }),
+  clearC1Credentials: () => apiRequest<ApiClinicalOneCredentialStatus>('/sync/clinical-one/credentials', { method: 'DELETE' }),
 };

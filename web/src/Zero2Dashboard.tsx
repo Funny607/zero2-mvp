@@ -21,10 +21,13 @@ import {
   EyeOff,
   FileCog,
   FileJson,
+  FileText,
   FileWarning,
+  FolderOpen,
   Gauge,
   Info,
   Link2,
+  KeyRound,
   ListFilter,
   LockKeyhole,
   LogOut,
@@ -91,10 +94,13 @@ import {
 } from './api/adapters';
 import type {
   ApiAuditEntry,
+  ApiAuditDetail,
   ApiC1Run,
   ApiC1Status,
   ApiDashboardSummary,
   ApiHealth,
+  ApiLogFolder,
+  ApiClinicalOneCredentialStatus,
   ApiManagedUser,
   ApiOperationalStatus,
   ApiReportList,
@@ -537,6 +543,7 @@ type FilterWorkspaceModal =
 
 type FilterLiveActions = {
   createProfile: (profile: FilterProfile) => void;
+  deleteProfile: (profileKey: string) => void;
   importProfile: (profile: FilterProfile) => void;
   saveFilter: (profileKey: string, versionNumber: number, definition: FilterDefinition, originalKey?: string) => void;
   deleteFilter: (profileKey: string, versionNumber: number, filterKey: string) => void;
@@ -547,7 +554,7 @@ type FilterLiveActions = {
   exportVersion: (profileKey: string, versionNumber: number) => void;
 };
 
-function FiltersPage({
+export function FiltersPage({
   profiles,
   setProfiles,
   canManage,
@@ -634,6 +641,20 @@ function FiltersPage({
     setVersionNumber(1);
     onNotify('Filter profile created.');
     return true;
+  };
+
+  const deleteProfile = () => {
+    if (!canManage || !profile.deletable) return;
+    if (!window.confirm(`Delete profile “${profile.name}” and all of its versions and saved views?`)) return;
+    if (liveActions) {
+      liveActions.deleteProfile(profile.key);
+      return;
+    }
+    const remaining = profiles.filter((item) => item.key !== profile.key);
+    setProfiles(remaining);
+    setProfileKey(remaining[0]?.key ?? '');
+    setVersionNumber(remaining[0]?.versions[0]?.versionNumber ?? 1);
+    onNotify('User-created filter profile deleted.');
   };
 
   const importProfile = (imported: FilterProfile) => {
@@ -732,7 +753,7 @@ function FiltersPage({
       <section className="configuration-content">
         <div className="section-toolbar filter-profile-toolbar">
           <div><span className="eyebrow">{profile.key}</span><h2>{profile.name}</h2><p>{profile.description || 'No profile description.'}</p></div>
-          <div className="button-row"><button type="button" className="button button--secondary" disabled={!activeVersion} onClick={() => activeVersion && onApply({ profileKey: profile.key })}><ListFilter size={16} /> Use active filters</button><button type="button" className="button button--secondary" onClick={exportVersion}><Download size={16} /> Export selected version</button></div>
+          <div className="button-row"><button type="button" className="button button--secondary" disabled={!activeVersion} onClick={() => activeVersion && onApply({ profileKey: profile.key })}><ListFilter size={16} /> Use active filters</button><button type="button" className="button button--secondary" onClick={exportVersion}><Download size={16} /> Export selected version</button>{canManage && profile.deletable ? <button type="button" className="button button--danger" onClick={deleteProfile}><Trash2 size={16} /> Delete profile</button> : null}</div>
         </div>
         <div className="version-strip" role="list" aria-label="Filter profile versions">
           {profile.versions.map((item) => <button role="listitem" type="button" key={item.versionNumber} className={`version-chip ${version.versionNumber === item.versionNumber ? 'version-chip--active' : ''}`} onClick={() => setVersionNumber(item.versionNumber)}><strong>v{item.versionNumber}</strong><StatusBadge status={item.status} compact /></button>)}
@@ -1175,26 +1196,65 @@ function jobTypeLabel(type: BackgroundJob['type']) {
   return 'Monitoring recalculation';
 }
 
-function JobsPage({ jobs, canRecalculate, onOpenJob, onRetry, onRecalculate, onRefresh }: { jobs: BackgroundJob[]; canRecalculate: boolean; onOpenJob: (id: string) => void; onRetry: (id: string) => void; onRecalculate: () => void; onRefresh: () => void }) {
+export function JobsPage({ jobs, canRecalculate, onOpenJob, onRetry, onRecalculate, onRefresh }: { jobs: BackgroundJob[]; canRecalculate: boolean; onOpenJob: (id: string) => void; onRetry: (id: string) => void; onRecalculate: () => void; onRefresh: () => void }) {
   const [status, setStatus] = useState('');
   const [type, setType] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [logFolder, setLogFolder] = useState<ApiLogFolder | null>(null);
+  const [logContent, setLogContent] = useState<string | null>(null);
+  const [logName, setLogName] = useState<string | null>(null);
+  const [logError, setLogError] = useState<string | null>(null);
   const selected = jobs.find((job) => job.id === selectedId) ?? null;
   const filtered = jobs.filter((job) => (!status || job.status === status) && (!type || job.type === type));
+
+  const closeDetails = () => {
+    setSelectedId(null);
+    setLogFolder(null);
+    setLogContent(null);
+    setLogName(null);
+    setLogError(null);
+  };
+  const openLogFolder = async (jobId: string) => {
+    try {
+      setLogError(null);
+      setLogFolder(await api.jobLogFolder(jobId));
+    } catch (error) {
+      setLogError(error instanceof Error ? error.message : 'The job log folder could not be opened.');
+    }
+  };
+  const openLog = async (jobId: string, fileName: string) => {
+    try {
+      setLogError(null);
+      setLogName(fileName);
+      setLogContent(await api.jobLog(jobId, fileName));
+    } catch (error) {
+      setLogError(error instanceof Error ? error.message : 'The job log could not be opened.');
+    }
+  };
+
   return <div className="page">
-    <PageHeader eyebrow="Operations" title="Background jobs" description="Inspect durable import, synchronisation and monitoring-calculation jobs, including attempts and retry state." actions={<div className="button-row">{canRecalculate ? <button type="button" className="button button--secondary" onClick={onRecalculate}><CalendarClock size={17} /> Recalculate monitoring</button> : null}<button type="button" className="button button--secondary" onClick={onRefresh}><RefreshCw size={17} /> Refresh</button></div>} />
-    <section className="filter-panel filter-panel--compact"><label>Status<select value={status} onChange={(event) => setStatus(event.target.value)}><option value="">All statuses</option>{['PENDING', 'RUNNING', 'RETRY_WAIT', 'SUCCESS', 'PARTIAL_SUCCESS', 'FAILED', 'CANCELLED'].map((value) => <option key={value}>{humanize(value)}</option>)}</select></label><label>Job type<select value={type} onChange={(event) => setType(event.target.value)}><option value="">All job types</option><option value="IMPORT_CSV">CSV import</option><option value="RECALCULATE_STATUS">Monitoring recalculation</option><option value="C1_INCREMENTAL_SYNC">Clinical One sync</option></select></label></section>
-    <section className="table-card"><div className="table-card__header"><div><h2>Processing history</h2><p>{filtered.length} jobs</p></div></div><div className="table-scroll"><table><thead><tr><th>Job</th><th>Type</th><th>Status</th><th>Progress</th><th>Attempts</th><th>Created</th></tr></thead><tbody>{filtered.map((job) => <tr key={job.id}><td><button type="button" className="table-link-button" onClick={() => { setSelectedId(job.id); onOpenJob(job.id); }}>{job.label}</button><small>{job.id}</small></td><td>{jobTypeLabel(job.type)}</td><td><StatusBadge status={job.status} /></td><td>{job.progressTotal ? <ProgressBar value={Math.round((job.progressProcessed / job.progressTotal) * 100)} /> : '—'}</td><td>{job.attemptCount} / {job.maxAttempts}</td><td>{job.createdAt}</td></tr>)}</tbody></table></div></section>
-    {selected ? <Modal title="Background job details" onClose={() => setSelectedId(null)} footer={<><button type="button" className="button button--ghost" onClick={() => setSelectedId(null)}>Close</button>{['FAILED', 'CANCELLED'].includes(selected.status) ? <button type="button" className="button button--primary" onClick={() => { onRetry(selected.id); setSelectedId(null); }}><RotateCcw size={16} /> Retry job</button> : null}</>}><div className="stack"><div className="section-toolbar"><div><h3>{jobTypeLabel(selected.type)}</h3><p>{selected.id}</p></div><StatusBadge status={selected.status} /></div><DefinitionList items={[{ label: 'Processed', value: `${selected.progressProcessed} of ${selected.progressTotal}` }, { label: 'Attempts', value: `${selected.attemptCount} of ${selected.maxAttempts}` }, { label: 'Created', value: selected.createdAt }, { label: 'Started', value: selected.startedAt ?? '—' }, { label: 'Heartbeat', value: selected.heartbeatAt ?? '—' }, { label: 'Finished', value: selected.finishedAt ?? '—' }]} />{selected.lastError ? <div className="inline-alert inline-alert--error"><strong>Last error</strong><p>{selected.lastError}</p></div> : null}<section className="nested-section"><h3>Attempt history</h3><div className="table-scroll"><table><thead><tr><th>Attempt</th><th>Status</th><th>Worker</th><th>Started</th><th>Error</th></tr></thead><tbody>{selected.attempts.map((attempt) => <tr key={attempt.number}><td>{attempt.number}</td><td><StatusBadge status={attempt.status} /></td><td>{attempt.worker}</td><td>{attempt.startedAt}</td><td>{attempt.error ?? '—'}</td></tr>)}</tbody></table></div></section></div></Modal> : null}
+    <PageHeader eyebrow="Operations" title="Background jobs" description="Inspect durable import, synchronisation and monitoring-calculation jobs, including attempts, retry state and structured logs." actions={<div className="button-row">{canRecalculate ? <button type="button" className="button button--secondary" onClick={onRecalculate}><CalendarClock size={17} /> Recalculate monitoring</button> : null}<button type="button" className="button button--secondary" onClick={onRefresh}><RefreshCw size={17} /> Refresh</button></div>} />
+    <section className="filter-panel filter-panel--compact"><label>Status<select value={status} onChange={(event) => setStatus(event.target.value)}><option value="">All statuses</option>{['PENDING', 'RUNNING', 'RETRY_WAIT', 'SUCCESS', 'PARTIAL_SUCCESS', 'FAILED', 'CANCELLED'].map((value) => <option key={value} value={value}>{humanize(value)}</option>)}</select></label><label>Job type<select value={type} onChange={(event) => setType(event.target.value)}><option value="">All job types</option><option value="IMPORT_CSV">CSV import</option><option value="RECALCULATE_STATUS">Monitoring recalculation</option><option value="C1_INCREMENTAL_SYNC">Clinical One sync</option></select></label></section>
+    <section className="table-card"><div className="table-card__header"><div><h2>Processing history</h2><p>{filtered.length} jobs</p></div></div><div className="table-scroll"><table><thead><tr><th>Job</th><th>Type</th><th>Status</th><th>Progress</th><th>Attempts</th><th>Created</th></tr></thead><tbody>{filtered.map((job) => <tr key={job.id}><td><button type="button" className="table-link-button" onClick={() => { setSelectedId(job.id); setLogFolder(null); setLogContent(null); onOpenJob(job.id); }}>{job.label}</button><small>{job.id}</small></td><td>{jobTypeLabel(job.type)}</td><td><StatusBadge status={job.status} /></td><td>{job.progressTotal ? <ProgressBar value={Math.round((job.progressProcessed / job.progressTotal) * 100)} /> : '—'}</td><td>{job.attemptCount} / {job.maxAttempts}</td><td>{job.createdAt}</td></tr>)}</tbody></table></div></section>
+    {selected ? <Modal title="Background job details" onClose={closeDetails} footer={<><button type="button" className="button button--ghost" onClick={closeDetails}>Close</button>{['FAILED', 'CANCELLED'].includes(selected.status) ? <button type="button" className="button button--primary" onClick={() => { onRetry(selected.id); closeDetails(); }}><RotateCcw size={16} /> Retry job</button> : null}</>}><div className="stack"><div className="section-toolbar"><div><h3>{jobTypeLabel(selected.type)}</h3><p>{selected.id}</p></div><StatusBadge status={selected.status} /></div><DefinitionList items={[{ label: 'Processed', value: `${selected.progressProcessed} of ${selected.progressTotal}` }, { label: 'Attempts', value: `${selected.attemptCount} of ${selected.maxAttempts}` }, { label: 'Created', value: selected.createdAt }, { label: 'Started', value: selected.startedAt ?? '—' }, { label: 'Heartbeat', value: selected.heartbeatAt ?? '—' }, { label: 'Finished', value: selected.finishedAt ?? '—' }]} />{selected.lastError ? <div className="inline-alert inline-alert--error"><strong>Last error</strong><p>{selected.lastError}</p></div> : null}<section className="nested-section"><h3>Attempt history</h3><div className="table-scroll"><table><thead><tr><th>Attempt</th><th>Status</th><th>Worker</th><th>Started</th><th>Error</th></tr></thead><tbody>{selected.attempts.map((attempt) => <tr key={attempt.number}><td>{attempt.number}</td><td><StatusBadge status={attempt.status} /></td><td>{attempt.worker}</td><td>{attempt.startedAt}</td><td>{attempt.error ?? '—'}</td></tr>)}</tbody></table></div></section><section className="nested-section"><div className="section-toolbar"><div><h3>Structured log</h3><p>Durable job, attempt and safe Clinical One error records.</p></div><button type="button" className="button button--secondary" onClick={() => void openLogFolder(selected.id)}><FolderOpen size={16} /> Open log folder</button></div>{logError ? <div className="inline-alert inline-alert--error"><FileWarning size={18} /><div><strong>Log unavailable</strong><p>{logError}</p></div></div> : null}{logFolder ? <div className="log-folder"><div className="log-folder__path"><FolderOpen size={17} /><code>{logFolder.path}</code></div>{logFolder.files.map((file) => <div className="log-file-row" key={file.name}><span><FileText size={17} /><span><strong>{file.name}</strong><small>{file.sizeBytes.toLocaleString()} bytes · {formatDateTime(file.updatedAt)}</small></span></span><div className="button-row"><button type="button" className="button button--secondary button--small" onClick={() => void openLog(selected.id, file.name)}>Open log</button><button type="button" className="button button--ghost button--small" onClick={() => void api.downloadJobLog(selected.id, file.name)}><Download size={14} /> Download</button></div></div>)}</div> : null}{logContent != null ? <div className="log-viewer"><div className="log-viewer__header"><strong>{logName}</strong><button type="button" className="icon-button" aria-label="Close log" onClick={() => { setLogContent(null); setLogName(null); }}><X size={16} /></button></div><pre>{logContent}</pre></div> : null}</section></div></Modal> : null}
   </div>;
 }
 
-function ConfigurationPage({ status, contract, canManageSchedule, onSaveSchedule }: { status?: ApiC1Status | null; contract?: ApiStage1Contract | null; canManageSchedule: boolean; onSaveSchedule: (enabled: boolean, intervalMinutes: number) => void }) {
+export function ConfigurationPage({ status, contract, credentialStatus, canManageSchedule, onSaveSchedule, onSaveCredentials, onDiscoverCredentials, onClearCredentials }: { status?: ApiC1Status | null; contract?: ApiStage1Contract | null; credentialStatus?: ApiClinicalOneCredentialStatus | null; canManageSchedule: boolean; onSaveSchedule: (enabled: boolean, intervalMinutes: number) => void; onSaveCredentials: (clientId: string, clientSecret: string) => void; onDiscoverCredentials: () => void; onClearCredentials: () => void }) {
   const schedule = status?.configuration?.schedule ?? status?.schedule;
   const runtimeState = clinicalOneRuntimeState(status);
   const [interval, setInterval] = useState(String(schedule?.intervalMinutes ?? 60));
+  const [clientId, setClientId] = useState('');
+  const [clientSecret, setClientSecret] = useState('');
   const contractStatus = contract?.approvalStatus ?? 'UNAVAILABLE';
   const c1FieldCount = (contract?.fields ?? []).filter((field) => field.sourceType !== 'MANUAL' && field.key !== 'central_review_due_date').length;
+  const submitCredentials = (event: FormEvent) => {
+    event.preventDefault();
+    if (!clientId || !clientSecret) return;
+    onSaveCredentials(clientId, clientSecret);
+    setClientId('');
+    setClientSecret('');
+  };
   return <div className="page">
     <PageHeader eyebrow="Monitoring rules" title="Configuration" description={`Review the ${humanize(contractStatus).toLowerCase()} data ownership, privacy, due-date and synchronisation rules reported by the backend.`} />
     <div className="configuration-clinical-grid">
@@ -1205,18 +1265,71 @@ function ConfigurationPage({ status, contract, canManageSchedule, onSaveSchedule
     </div>
     <div className="configuration-lower-grid">
       <Card><div className="card-heading"><div><h2>Synchronisation schedule</h2><p>Automatic Clinical One refresh with manual refresh available to authorised roles.</p></div><StatusBadge status={schedule?.enabled === true ? 'Operational' : runtimeState === 'UNAVAILABLE' ? 'Unavailable' : 'Disabled'} /></div><div className="form-grid"><label>Refresh interval<select value={interval} onChange={(event) => setInterval(event.target.value)} disabled={!canManageSchedule}>{CLINICAL_ONE_SCHEDULE_INTERVALS.map((minutes) => <option key={minutes} value={minutes}>{minutes === 60 ? 'Every hour' : `Every ${minutes} minutes`}</option>)}</select></label><label>Business timezone<input value={STAGE1_BUSINESS_TIME_ZONE} disabled /></label></div>{runtimeState !== 'READY' ? <p className="label-hint">Authorised schedule controls remain available; the backend validates the current runtime configuration when changes are submitted.</p> : null}<div className="card-actions">{canManageSchedule ? <><button type="button" className="button button--primary" onClick={() => onSaveSchedule(true, Number(interval))}><CheckCircle2 size={16} /> Save and enable</button><button type="button" className="button button--ghost" onClick={() => onSaveSchedule(false, Number(interval))}>Disable schedule</button></> : <span className="label-hint">Schedule management requires the sync:manage permission.</span>}</div></Card>
+      {credentialStatus ? <Card className="credential-management-card"><div className="card-heading"><div><h2>Clinical One API credentials</h2><p>Administrator-managed runtime ID and secret. Saving credentials does not enable sync or scheduling.</p></div><StatusBadge status={credentialStatus.configured ? 'Configured' : credentialStatus.featureEnabled ? 'Missing' : 'Disabled'} /></div>{credentialStatus.configured ? <DefinitionList items={[{ label: 'Client ID', value: credentialStatus.maskedClientId ?? 'Configured' }, { label: 'Source', value: humanize(credentialStatus.source ?? 'unknown') }, { label: 'Fingerprint', value: credentialStatus.credentialFingerprint ?? '—' }, { label: 'Runtime file selected', value: credentialStatus.runtimeFileSelected ? 'Yes' : 'No — update C1_CREDENTIAL_FILE configuration' }]} /> : null}{credentialStatus.featureEnabled ? <><form className="form-stack" onSubmit={submitCredentials}><label>Clinical One client ID<input value={clientId} onChange={(event) => setClientId(event.target.value)} maxLength={4096} autoComplete="off" required /></label><label>Clinical One client secret<input type="password" value={clientSecret} onChange={(event) => setClientSecret(event.target.value)} maxLength={4096} autoComplete="new-password" required /></label><div className="button-row"><button type="submit" className="button button--primary"><KeyRound size={16} /> Save runtime credentials</button><button type="button" className="button button--secondary" onClick={onDiscoverCredentials}><Search size={16} /> Auto-find file</button>{credentialStatus.source === 'ADMIN_RUNTIME_FILE' ? <button type="button" className="button button--ghost" onClick={() => { if (window.confirm('Remove the administrator-managed Clinical One runtime credential file?')) onClearCredentials(); }}><Trash2 size={16} /> Remove</button> : null}</div></form><div className="inline-alert"><ShieldCheck size={18} /><div><strong>Secret-safe control</strong><p>The secret is written to the shared runtime secret volume with restrictive permissions. It is never returned, logged or included in audit snapshots.</p></div></div></> : <div className="inline-alert"><LockKeyhole size={18} /><div><strong>Administrator credential entry is disabled</strong><p>Set C1_ADMIN_CREDENTIALS_ENABLED=true in server configuration and restart API and worker. The UI cannot enable this feature.</p></div></div>}</Card> : null}
       <Card><div className="card-heading"><div><h2>Monitoring status meanings</h2><p>Consistent outcomes used across the dashboard and tracker export.</p></div></div><div className="status-rule-list"><div><StatusBadge status="COMPLETE" /><span>Required data and monitoring outcome are complete.</span></div><div><StatusBadge status="PENDING" /><span>Work has started but is not ready for central review.</span></div><div><StatusBadge status="MISSING" /><span>A required source value or verification outcome is absent.</span></div><div><StatusBadge status="OVERDUE" /><span>The calculated review due date has passed with outstanding work.</span></div><div><StatusBadge status="NOT_APPLICABLE" /><span>The conditional requirement does not apply.</span></div></div></Card>
     </div>
   </div>;
 }
 
-function AuditPage({ entries, onRefresh }: { entries?: ApiAuditEntry[]; onRefresh: () => void }) {
+export function AuditPage({ entries, onRefresh }: { entries?: ApiAuditEntry[]; onRefresh: () => void }) {
   const [query, setQuery] = useState('');
   const [activityType, setActivityType] = useState('');
-  const items = entries?.map((entry) => ({ id: entry.id, action: humanize(entry.action ?? 'activity'), actor: entry.actorEmail || entry.actorUserId || 'System', entity: entry.entityId || entry.entityType || 'ZERO2', createdAt: formatDateTime(entry.createdAt), detail: entry.reason || (entry.sensitiveDetails?.available ? 'Sensitive snapshots retained and redacted in this list.' : 'Protected audit event.'), type: (entry.action ?? '').includes('SYNC') ? 'sync' : entry.actorUserId ? 'user' : 'system' })) ?? [];
-  const filtered = items.filter((event) => {
-    return `${event.action} ${event.actor} ${event.entity}`.toLowerCase().includes(query.toLowerCase()) && (!activityType || activityType === event.type);
-  });
+  const [selected, setSelected] = useState<ApiAuditDetail | null>(null);
+  const [logFolder, setLogFolder] = useState<ApiLogFolder | null>(null);
+  const [logContent, setLogContent] = useState<string | null>(null);
+  const [logName, setLogName] = useState<string | null>(null);
+  const [protectedSnapshots, setProtectedSnapshots] = useState<unknown | null>(null);
+  const [detailError, setDetailError] = useState<string | null>(null);
+  const items = entries?.map((entry) => ({
+    id: entry.id,
+    action: humanize(entry.action ?? 'activity'),
+    actor: entry.actorName || entry.actorEmail || entry.actorUserId || 'System',
+    entity: entry.subjectNumber || entry.entityId || entry.entityType || 'ZERO2',
+    createdAt: formatDateTime(entry.createdAt),
+    detail: entry.reason || (entry.sensitiveDetails?.available ? 'Sensitive snapshots retained and redacted in this list.' : 'Protected audit event.'),
+    type: (entry.action ?? '').includes('SYNC') ? 'sync' : entry.actorUserId ? 'user' : 'system',
+  })) ?? [];
+  const filtered = items.filter((event) => `${event.action} ${event.actor} ${event.entity}`.toLowerCase().includes(query.toLowerCase()) && (!activityType || activityType === event.type));
+
+  const openEntry = async (id: string) => {
+    try {
+      setDetailError(null);
+      setLogContent(null);
+      setProtectedSnapshots(null);
+      const detail = await api.auditDetail(id);
+      setSelected(detail);
+      setLogFolder(detail.logFolder);
+    } catch (error) {
+      setDetailError(error instanceof Error ? error.message : 'The audit entry could not be opened.');
+    }
+  };
+  const openLog = async (fileName: string) => {
+    if (!selected) return;
+    try {
+      setDetailError(null);
+      setLogName(fileName);
+      setLogContent(await api.auditLog(selected.id, fileName));
+    } catch (error) {
+      setDetailError(error instanceof Error ? error.message : 'The audit log could not be opened.');
+    }
+  };
+  const revealSnapshots = async () => {
+    if (!selected || !window.confirm('Reveal the protected before/after snapshots? This access is recorded in Audit.')) return;
+    try {
+      setDetailError(null);
+      setProtectedSnapshots(await api.auditSensitiveDetails(selected.id));
+    } catch (error) {
+      setDetailError(error instanceof Error ? error.message : 'Protected snapshots could not be loaded.');
+    }
+  };
+  const closeDetail = () => {
+    setSelected(null);
+    setLogFolder(null);
+    setLogContent(null);
+    setLogName(null);
+    setProtectedSnapshots(null);
+    setDetailError(null);
+  };
   const exportVisible = () => {
     const escape = (value: string) => `"${value.replaceAll('"', '""')}"`;
     const rows = [['Action', 'Actor', 'Entity', 'Created at', 'Detail'], ...filtered.map((entry) => [entry.action, entry.actor, entry.entity, entry.createdAt, entry.detail])];
@@ -1228,7 +1341,8 @@ function AuditPage({ entries, onRefresh }: { entries?: ApiAuditEntry[]; onRefres
     anchor.click();
     URL.revokeObjectURL(url);
   };
-  return <div className="page"><PageHeader eyebrow="Governance" title="Audit" description="Review NSC changes, Clinical One refreshes and calculated status changes." actions={<div className="button-row"><button type="button" className="button button--secondary" onClick={exportVisible}><Download size={17} /> Export visible CSV</button><button type="button" className="button button--secondary" onClick={onRefresh}><RefreshCw size={17} /> Refresh audit</button></div>} /><section className="filter-panel filter-panel--compact"><label className="search-field">Search activity<div><Search size={18} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Action, user or subject" /></div></label><label>Activity type<select value={activityType} onChange={(event) => setActivityType(event.target.value)}><option value="">All activity</option><option value="user">User action</option><option value="sync">Clinical One sync</option><option value="system">System event</option></select></label></section><div className="inline-alert"><ShieldCheck size={18} /><div><strong>Audit snapshots are redacted by default</strong><p>Sensitive before/after details require a deliberate, separately authorised reveal and are never loaded into this list.</p></div></div><section className="table-card"><div className="table-card__header"><div><h2>Recent activity</h2><p>{filtered.length} audit entries</p></div></div><div className="audit-list">{filtered.map((entry) => <article key={entry.id} className="audit-entry"><div className="audit-entry__summary"><div><strong>{entry.action}</strong><span>{entry.actor} · {entry.createdAt}</span></div><p>{entry.entity} · {entry.detail}</p></div></article>)}</div></section></div>;
+
+  return <div className="page"><PageHeader eyebrow="Governance" title="Audit" description="Open individual audit entries, inspect their protected details and review the corresponding structured log." actions={<div className="button-row"><button type="button" className="button button--secondary" onClick={exportVisible}><Download size={17} /> Export visible CSV</button><button type="button" className="button button--secondary" onClick={onRefresh}><RefreshCw size={17} /> Refresh audit</button></div>} /><section className="filter-panel filter-panel--compact"><label className="search-field">Search activity<div><Search size={18} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Action, user or subject" /></div></label><label>Activity type<select value={activityType} onChange={(event) => setActivityType(event.target.value)}><option value="">All activity</option><option value="user">User action</option><option value="sync">Clinical One sync</option><option value="system">System event</option></select></label></section><div className="inline-alert"><ShieldCheck size={18} /><div><strong>Audit snapshots are redacted by default</strong><p>Sensitive before/after details require a deliberate reveal. Every reveal is recorded as a new audit event.</p></div></div>{detailError && !selected ? <div className="inline-alert inline-alert--error"><FileWarning size={18} /><div><strong>Audit detail unavailable</strong><p>{detailError}</p></div></div> : null}<section className="table-card"><div className="table-card__header"><div><h2>Recent activity</h2><p>{filtered.length} audit entries</p></div></div><div className="audit-list">{filtered.map((entry) => <button type="button" key={entry.id} className="audit-entry audit-entry--button" onClick={() => void openEntry(entry.id)}><div className="audit-entry__summary"><div><strong>{entry.action}</strong><span>{entry.actor} · {entry.createdAt}</span></div><p>{entry.entity} · {entry.detail}</p></div><ArrowRight size={18} /></button>)}</div></section>{selected ? <Modal title="Audit entry details" onClose={closeDetail} footer={<button type="button" className="button button--primary" onClick={closeDetail}>Close</button>}><div className="stack"><div className="section-toolbar"><div><span className="eyebrow">{selected.entityType}</span><h3>{humanize(selected.action ?? selected.details.action)}</h3><p>{selected.id}</p></div><ShieldCheck size={23} /></div><DefinitionList items={[{ label: 'Actor', value: selected.actor ? `${selected.actor.name} · ${selected.actor.email}` : 'System' }, { label: 'Subject', value: selected.subject?.subjectNumber ?? '—' }, { label: 'Entity', value: `${selected.details.entityType} · ${selected.details.entityId ?? '—'}` }, { label: 'Created', value: formatDateTime(selected.createdAt) }, { label: 'Reason', value: selected.details.reason ?? '—' }, { label: 'Protected snapshots', value: selected.sensitiveDetails?.available ? 'Available · redacted' : 'None' }]} />{detailError ? <div className="inline-alert inline-alert--error"><FileWarning size={18} /><div><strong>Request failed</strong><p>{detailError}</p></div></div> : null}{selected.sensitiveDetails?.available ? <div className="card-actions"><button type="button" className="button button--secondary" onClick={() => void revealSnapshots()}><ShieldCheck size={16} /> Reveal protected snapshots</button></div> : null}{protectedSnapshots ? <div className="log-viewer"><div className="log-viewer__header"><strong>Protected before/after snapshots</strong><button type="button" className="icon-button" aria-label="Close protected snapshots" onClick={() => setProtectedSnapshots(null)}><X size={16} /></button></div><pre>{JSON.stringify(protectedSnapshots, null, 2)}</pre></div> : null}<section className="nested-section"><div className="section-toolbar"><div><h3>Corresponding log</h3><p>The application log excludes credentials and protected snapshots.</p></div><button type="button" className="button button--secondary" onClick={() => void api.auditLogFolder(selected.id).then(setLogFolder).catch((error) => setDetailError(error instanceof Error ? error.message : 'The log folder could not be opened.'))}><FolderOpen size={16} /> Open log folder</button></div>{logFolder ? <div className="log-folder"><div className="log-folder__path"><FolderOpen size={17} /><code>{logFolder.path}</code></div>{logFolder.files.map((file) => <div className="log-file-row" key={file.name}><span><FileText size={17} /><span><strong>{file.name}</strong><small>{file.sizeBytes.toLocaleString()} bytes · {formatDateTime(file.updatedAt)}</small></span></span><div className="button-row"><button type="button" className="button button--secondary button--small" onClick={() => void openLog(file.name)}>Open log</button><button type="button" className="button button--ghost button--small" onClick={() => void api.downloadAuditLog(selected.id, file.name)}><Download size={14} /> Download</button></div></div>)}</div> : null}{logContent != null ? <div className="log-viewer"><div className="log-viewer__header"><strong>{logName}</strong><button type="button" className="icon-button" aria-label="Close log" onClick={() => { setLogContent(null); setLogName(null); }}><X size={16} /></button></div><pre>{logContent}</pre></div> : null}</section></div></Modal> : null}</div>;
 }
 
 export function SystemPage({ health, operations, c1Status, contract, auditEntries, onRefresh }: { health?: ApiHealth | null; operations?: ApiOperationalStatus | null; c1Status?: ApiC1Status | null; contract?: ApiStage1Contract | null; auditEntries?: ApiAuditEntry[]; onRefresh: () => void }) {
@@ -1340,6 +1454,7 @@ export default function App() {
   const [health, setHealth] = useState<ApiHealth | null>(null);
   const [operationalStatus, setOperationalStatus] = useState<ApiOperationalStatus | null>(null);
   const [c1Status, setC1Status] = useState<ApiC1Status | null>(null);
+  const [c1CredentialStatus, setC1CredentialStatus] = useState<ApiClinicalOneCredentialStatus | null>(null);
   const [c1Runs, setC1Runs] = useState<ApiC1Run[] | undefined>(undefined);
   const monitoredC1Runs = useRef(new Set<string>());
   const [managedUsers, setManagedUsers] = useState<ApiManagedUser[]>([]);
@@ -1373,6 +1488,7 @@ export default function App() {
     setHealth(null);
     setOperationalStatus(null);
     setC1Status(null);
+    setC1CredentialStatus(null);
     setC1Runs(undefined);
     setManagedUsers([]);
   };
@@ -1422,7 +1538,10 @@ export default function App() {
   const openSubject = (subject: Subject, parent: 'subjects' | 'clinical' = 'subjects') => {
     setSelectedId(subject.id);
     setSubjectParent(parent);
-    setSubjectTab(hasPermission('subject:sensitive:read') ? 'identity' : 'monitoring');
+    // Keep the established monitoring workflow as the landing tab for every
+    // role. Administrators can still open the protected identity tab
+    // explicitly, but gaining that permission must not change navigation.
+    setSubjectTab('monitoring');
     setView('subject');
     window.scrollTo({ top: 0, behavior: 'smooth' });
     void runAction(async () => {
@@ -1475,6 +1594,9 @@ export default function App() {
     if (permissions.has('sync:read')) {
       optionalTasks.push(api.c1Status().then(setC1Status));
       optionalTasks.push(api.c1Runs().then((response) => setC1Runs(Array.isArray(response) ? response : response.data)));
+    }
+    if (permissions.has('config:manage')) {
+      optionalTasks.push(api.c1CredentialStatus().then(setC1CredentialStatus));
     }
     if (permissions.has('user:manage')) {
       optionalTasks.push(api.allUsers().then((response) => setManagedUsers(response.data)));
@@ -1817,6 +1939,28 @@ export default function App() {
   const refreshConfigurationProfiles = async () => {
     setFilterProfiles(await loadFilterProfilesFromApi());
   };
+  const saveClinicalOneCredentials = (clientId: string, clientSecret: string) => {
+    void runAction(async () => {
+      setC1CredentialStatus(await api.configureC1Credentials(clientId, clientSecret));
+      if (hasPermission('sync:read')) setC1Status(await api.c1Status());
+      notify('Clinical One runtime credentials saved. Sync and scheduling remain controlled by server configuration.');
+    });
+  };
+  const discoverClinicalOneCredentials = () => {
+    void runAction(async () => {
+      const result = await api.discoverC1Credentials();
+      setC1CredentialStatus(result);
+      if (hasPermission('sync:read')) setC1Status(await api.c1Status());
+      notify(`Clinical One credential file found in ${humanize(result.discoveredFrom ?? 'configured path')}.`);
+    });
+  };
+  const clearClinicalOneCredentials = () => {
+    void runAction(async () => {
+      setC1CredentialStatus(await api.clearC1Credentials());
+      if (hasPermission('sync:read')) setC1Status(await api.c1Status());
+      notify('Administrator-managed Clinical One credentials removed.');
+    });
+  };
   const filterBody = (definition: FilterDefinition) => ({
     key: definition.key,
     label: definition.label,
@@ -1832,6 +1976,7 @@ export default function App() {
   });
   const liveFilterActions: FilterLiveActions | undefined = hasPermission('config:manage') ? {
     createProfile: (profile) => void runAction(async () => { await api.createProfile({ key: profile.key, name: profile.name, description: profile.description }); await refreshConfigurationProfiles(); notify('Filter profile created as draft version 1.'); }),
+    deleteProfile: (profileKey) => void runAction(async () => { const result = await api.deleteProfile(profileKey); await refreshConfigurationProfiles(); if (hasPermission('saved-filter:read')) await refreshPersonalSavedFilters(); notify(`Profile deleted with ${result.deletedVersions} version${result.deletedVersions === 1 ? '' : 's'} and ${result.deletedSavedFilters} saved view${result.deletedSavedFilters === 1 ? '' : 's'}.`); }),
     importProfile: (profile) => void runAction(async () => { const version = profile.versions[0]; await api.importConfiguration({ schemaVersion: version.schemaVersion, profile: { key: profile.key, name: profile.name, description: profile.description }, filters: version.filters.map(filterBody) }); await refreshConfigurationProfiles(); notify('Configuration imported as a draft.'); }),
     saveFilter: (profileKey, versionNumber, definition, originalKey) => void runAction(async () => { if (originalKey) await api.updateConfigurationFilter(profileKey, versionNumber, originalKey, filterBody(definition)); else await api.addConfigurationFilter(profileKey, versionNumber, filterBody(definition)); await refreshConfigurationProfiles(); notify(originalKey ? 'Draft filter updated.' : 'Draft filter added.'); }),
     deleteFilter: (profileKey, versionNumber, filterKey) => void runAction(async () => { await api.deleteConfigurationFilter(profileKey, versionNumber, filterKey); await refreshConfigurationProfiles(); notify('Draft filter deleted.'); }),
@@ -1858,7 +2003,7 @@ export default function App() {
     {view === 'subject' && selectedSubject ? <SubjectDetailPage subject={selectedSubject} fields={selectedFields} sensitiveProfile={subjectSensitiveProfiles[selectedId]} reports={subjectReports[selectedId]} audit={subjectAudits[selectedId]} tab={subjectTab} canViewSensitive={hasPermission('subject:sensitive:read')} canEditNsc={hasPermission('subject:write')} canRebuildReports={hasPermission('report:manage')} onTab={setSubjectTab} onBack={() => navigate(subjectParent)} onAssignNsc={() => setNscOpen(true)} onRebuildReports={rebuildReports} /> : null}
     {view === 'imports' ? <ImportsPage batches={batches} onQueue={queueImport} onOpenJobs={() => { navigate('jobs'); refreshJobs(); }} onRefresh={refreshImports} /> : null}
     {view === 'jobs' ? <JobsPage jobs={jobs} canRecalculate={hasPermission('status:manage')} onOpenJob={openJobDetails} onRetry={retryJob} onRecalculate={queueRecalculation} onRefresh={refreshJobs} /> : null}
-    {view === 'configuration' ? <ConfigurationPage status={c1Status} contract={stage1Contract} canManageSchedule={hasPermission('sync:manage')} onSaveSchedule={updateSchedule} /> : null}
+    {view === 'configuration' ? <ConfigurationPage status={c1Status} contract={stage1Contract} credentialStatus={c1CredentialStatus} canManageSchedule={hasPermission('sync:manage')} onSaveSchedule={updateSchedule} onSaveCredentials={saveClinicalOneCredentials} onDiscoverCredentials={discoverClinicalOneCredentials} onClearCredentials={clearClinicalOneCredentials} /> : null}
     {view === 'users' ? <UserAdministrationPage users={managedUsers} currentUser={user} busy={busy} actions={userAdministrationActions} /> : null}
     {view === 'audit' ? <AuditPage entries={auditEntries} onRefresh={refreshAudit} /> : null}
     {view === 'system' ? <SystemPage health={health} operations={operationalStatus} c1Status={c1Status} contract={stage1Contract} auditEntries={auditEntries} onRefresh={refreshHealth} /> : null}

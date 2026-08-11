@@ -470,6 +470,63 @@ test('customer-authorised live TEST activation uses a mounted external secret an
   assert.doesNotMatch(liveGuide, /^npm(?: --prefix web)? install$/m);
 });
 
+test('Windows BAT control enables all-subject TEST sync and restores fail-closed without embedded secrets', async () => {
+  const [bat, enable, disable, disableApi, disabledCompose] = await Promise.all([
+    readFile(join(projectRoot, 'CLINICAL_ONE_SYNC_CONTROL.bat'), 'utf8'),
+    readFile(
+      join(projectRoot, 'scripts', 'enable-clinical-one-all-subject-test-sync.ps1'),
+      'utf8',
+    ),
+    readFile(
+      join(projectRoot, 'scripts', 'disable-clinical-one-sync.ps1'),
+      'utf8',
+    ),
+    readFile(
+      join(projectRoot, 'scripts', 'disable-clinical-one-sync.mjs'),
+      'utf8',
+    ),
+    readFile(join(projectRoot, 'docker-compose.c1-sync-disabled.yml'), 'utf8'),
+  ]);
+
+  assert.match(bat, /enable-clinical-one-all-subject-test-sync\.ps1/);
+  assert.match(bat, /disable-clinical-one-sync\.ps1/);
+  assert.doesNotMatch(bat, /clientId|clientSecret|Z\d{2}-\d{4}/);
+
+  assert.match(enable, /ENABLE_ZERO2_ALL_SUBJECT_TEST_SYNC/);
+  assert.match(enable, /docker-compose\.c1-all-subject-test\.yml/);
+  assert.match(enable, /zero2-test-stage1-1\.0\.0\.37-v6/);
+  assert.match(enable, /manualIncrementalTestSync\s*-eq\s*\$true/);
+  assert.match(enable, /manualFullTestSync\s*-eq\s*\$true/);
+  assert.match(enable, /manualReprocessTestSync\s*-eq\s*\$true/);
+  assert.match(enable, /productionSync\s*-eq\s*\$false/);
+  assert.match(enable, /C1_SYNC_SCHEDULE_ENABLED!=='false'/);
+  assert.match(enable, /C1_LIVE_DEMO_SUBJECT_SCOPE_ACTIVE!=='false'/);
+  assert.doesNotMatch(enable, /run-clinical-one-all-subject-full-test\.mjs/);
+  assert.doesNotMatch(enable, /CLINICAL_ONE_CLIENT_(?:ID|SECRET)\s*=/);
+
+  assert.match(disable, /DISABLE_ZERO2_CLINICAL_ONE_SYNC/);
+  assert.match(disable, /docker-compose\.c1-sync-disabled\.yml/);
+  assert.match(disable, /disable-clinical-one-sync\.mjs/);
+  assert.match(disableApi, /enabled:\s*false/);
+  assert.match(disableApi, /apiGateEnabled\s*!==\s*false/);
+  assert.match(disableApi, /subjectDataDeleted:\s*false/);
+  assert.doesNotMatch(disableApi, /console\.(?:log|error)|accessToken\s*[,}]/);
+
+  assert.equal(
+    [...disabledCompose.matchAll(/C1_API_SYNC_ENABLED:\s*"false"/g)].length,
+    2,
+  );
+  assert.equal(
+    [...disabledCompose.matchAll(/C1_SYNC_SCHEDULE_ENABLED:\s*"false"/g)].length,
+    2,
+  );
+  assert.equal(
+    [...disabledCompose.matchAll(/C1_LIVE_DEMO_SUBJECT_SCOPE_ACTIVE:\s*"false"/g)].length,
+    2,
+  );
+  assert.doesNotMatch(disabledCompose, /C1_API_SYNC_ENABLED:\s*"true"/);
+});
+
 test('live TEST acceptance requires an explicit customer-authorisation acknowledgement', async () => {
   const [cli, wrapper] = await Promise.all([
     readFile(

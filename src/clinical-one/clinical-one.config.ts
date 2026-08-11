@@ -128,13 +128,25 @@ export function loadClinicalOneConfig(
   const environmentClientId = environment.CLINICAL_ONE_CLIENT_ID?.trim() ?? '';
   const environmentClientSecret =
     environment.CLINICAL_ONE_CLIENT_SECRET?.trim() ?? '';
-  const credentialFile = environment.C1_CREDENTIAL_FILE?.trim() ?? '';
+  const explicitCredentialFile = environment.C1_CREDENTIAL_FILE?.trim() ?? '';
+  const administratorCredentialStore =
+    environment.C1_ADMIN_CREDENTIAL_STORE?.trim() ?? '';
+  const administratorCredentialManagementEnabled =
+    environment.C1_ADMIN_CREDENTIALS_ENABLED?.trim().toLowerCase() === 'true';
   if ((environmentClientId.length > 0) !== (environmentClientSecret.length > 0)) {
     throw new ClinicalOneConfigError('Clinical One environment credentials are incomplete');
   }
-  if (credentialFile && environmentClientId && environmentClientSecret) {
+  if (explicitCredentialFile && environmentClientId && environmentClientSecret) {
     throw new ClinicalOneConfigError('Clinical One credential sources conflict');
   }
+
+  const credentialFile =
+    explicitCredentialFile ||
+    (!environmentClientId &&
+    !environmentClientSecret &&
+    administratorCredentialManagementEnabled
+      ? administratorCredentialStore
+      : '');
 
   let clientId = environmentClientId;
   let clientSecret = environmentClientSecret;

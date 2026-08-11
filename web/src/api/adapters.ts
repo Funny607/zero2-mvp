@@ -293,5 +293,11 @@ export function configurationProfileFromApi(profile: ApiConfigurationProfile): F
     else rawVersions.push(profile.activeVersion);
   }
   const versions = rawVersions.map(configurationVersionFromApi).sort((left, right) => right.versionNumber - left.versionNumber);
-  return { key: profile.key, name: profile.name, description: profile.description ?? '', versions };
+  return {
+    key: profile.key,
+    name: profile.name,
+    description: profile.description ?? '',
+    deletable: Boolean(profile.createdById),
+    versions,
+  };
 }

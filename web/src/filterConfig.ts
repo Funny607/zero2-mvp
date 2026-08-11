@@ -29,6 +29,7 @@ export type FilterProfile = {
   key: string;
   name: string;
   description: string;
+  deletable?: boolean;
   versions: FilterVersion[];
 };
 

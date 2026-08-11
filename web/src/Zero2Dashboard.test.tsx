@@ -1,13 +1,213 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Zero2Dashboard, {
+  AuditPage,
   canAccessView,
   ClinicalSyncPage,
+  ConfigurationPage,
   criteriaToApiFilters,
+  FiltersPage,
+  JobsPage,
   SensitiveIdentityPanel,
   SystemPage,
 } from './Zero2Dashboard';
 import type { ApiC1Status, ApiOperationalStatus } from './api/new-ui-types';
+import type { BackgroundJob } from './data';
+import type { FilterProfile } from './filterConfig';
+import { api } from './api/new-ui-client';
+
+describe('administrator management workspaces', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('opens a background job structured log from its detail dialog', async () => {
+    const job: BackgroundJob = {
+      id: '00000000-0000-4000-8000-000000000020',
+      label: 'Clinical One synchronisation',
+      type: 'C1_INCREMENTAL_SYNC',
+      status: 'SUCCESS',
+      progressProcessed: 1,
+      progressTotal: 1,
+      attemptCount: 1,
+      maxAttempts: 3,
+      createdAt: '11 Aug 2026, 5:00 pm AEST',
+      startedAt: '11 Aug 2026, 5:00 pm AEST',
+      heartbeatAt: '11 Aug 2026, 5:00 pm AEST',
+      finishedAt: '11 Aug 2026, 5:00 pm AEST',
+      attempts: [{
+        number: 1,
+        status: 'SUCCESS',
+        worker: 'worker-1',
+        startedAt: '11 Aug 2026, 5:00 pm AEST',
+      }],
+    };
+    vi.spyOn(api, 'jobLogFolder').mockResolvedValue({
+      kind: 'VIRTUAL_READ_ONLY',
+      path: `zero2://logs/background-jobs/${job.id}`,
+      files: [{
+        name: `background-job-${job.id}.log`,
+        mimeType: 'text/plain',
+        sizeBytes: 42,
+        updatedAt: '2026-08-11T07:00:00.000Z',
+      }],
+    });
+    vi.spyOn(api, 'jobLog').mockResolvedValue('BACKGROUND_JOB_CURRENT_STATE status=SUCCESS');
+
+    render(<JobsPage
+      jobs={[job]}
+      canRecalculate={false}
+      onOpenJob={vi.fn()}
+      onRetry={vi.fn()}
+      onRecalculate={vi.fn()}
+      onRefresh={vi.fn()}
+    />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clinical One synchronisation' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open log folder' }));
+    expect(await screen.findByText(`zero2://logs/background-jobs/${job.id}`)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Open log' }));
+    expect(await screen.findByText(/BACKGROUND_JOB_CURRENT_STATE/)).toBeInTheDocument();
+  });
+
+  it('opens a clickable audit entry and its corresponding safe log', async () => {
+    const id = '00000000-0000-4000-8000-000000000030';
+    const fileName = `audit-${id}.log`;
+    vi.spyOn(api, 'auditDetail').mockResolvedValue({
+      id,
+      action: 'CONFIGURATION_PROFILE_DELETE',
+      entityType: 'ConfigurationProfile',
+      entityId: 'profile-1',
+      createdAt: '2026-08-11T07:00:00.000Z',
+      actorUserId: 'admin-1',
+      reason: 'Administrator deleted a user-created profile',
+      sensitiveDetails: { available: false, redacted: true },
+      actor: { id: 'admin-1', email: 'admin@example.test', name: 'Admin' },
+      subject: null,
+      details: {
+        action: 'CONFIGURATION_PROFILE_DELETE',
+        entityType: 'ConfigurationProfile',
+        entityId: 'profile-1',
+        reason: 'Administrator deleted a user-created profile',
+        hasBeforeSnapshot: false,
+        hasAfterSnapshot: false,
+      },
+      logFolder: {
+        kind: 'VIRTUAL_READ_ONLY',
+        path: `zero2://logs/audit/${id}`,
+        files: [{
+          name: fileName,
+          mimeType: 'text/plain',
+          sizeBytes: 48,
+          updatedAt: '2026-08-11T07:00:00.000Z',
+        }],
+      },
+    });
+    vi.spyOn(api, 'auditLog').mockResolvedValue('AUDIT_EVENT sensitiveSnapshotsExcluded=true');
+
+    render(<AuditPage entries={[{
+      id,
+      action: 'CONFIGURATION_PROFILE_DELETE',
+      entityType: 'ConfigurationProfile',
+      entityId: 'profile-1',
+      createdAt: '2026-08-11T07:00:00.000Z',
+      actorUserId: 'admin-1',
+      actorName: 'Admin',
+      sensitiveDetails: { available: false, redacted: true },
+    }]} onRefresh={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Configuration Profile Delete/ }));
+    expect(await screen.findByRole('dialog', { name: 'Audit entry details' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Open log' }));
+    expect(await screen.findByText(/sensitiveSnapshotsExcluded=true/)).toBeInTheDocument();
+  });
+
+  it('allows deletion only for a user-created filter profile', () => {
+    const profile: FilterProfile = {
+      key: 'admin-created-profile',
+      name: 'Admin-created profile',
+      description: 'User-managed profile',
+      deletable: true,
+      versions: [{
+        versionNumber: 1,
+        status: 'ACTIVE',
+        schemaVersion: '1.0',
+        checksum: '1234567890abcdef',
+        updatedAt: '11 Aug 2026, 5:00 pm AEST',
+        filters: [],
+      }],
+    };
+    const deleteProfile = vi.fn();
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const liveActions = {
+      createProfile: vi.fn(),
+      deleteProfile,
+      importProfile: vi.fn(),
+      saveFilter: vi.fn(),
+      deleteFilter: vi.fn(),
+      validateVersion: vi.fn(),
+      activateVersion: vi.fn(),
+      rollbackVersion: vi.fn(),
+      cloneVersion: vi.fn(),
+      exportVersion: vi.fn(),
+    };
+
+    render(<FiltersPage
+      profiles={[profile]}
+      setProfiles={vi.fn()}
+      canManage
+      liveActions={liveActions}
+      onApply={vi.fn()}
+      onNotify={vi.fn()}
+    />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete profile' }));
+    expect(deleteProfile).toHaveBeenCalledWith(profile.key);
+  });
+
+  it('keeps credential entry config-gated and never displays the submitted secret', () => {
+    const saveCredentials = vi.fn();
+    render(<ConfigurationPage
+      credentialStatus={{
+        featureEnabled: true,
+        configured: false,
+        source: null,
+        maskedClientId: null,
+        credentialFingerprint: null,
+        storedFileState: 'MISSING',
+        runtimeFileSelected: true,
+        discovery: {
+          enabled: true,
+          candidateCount: 3,
+          scopes: ['PROJECT_DIRECTORY', 'PROJECT_PARENT', 'CONFIGURED_PATHS'],
+        },
+        safeguards: {
+          secretReturned: false,
+          secretAudited: false,
+          enablesApiSync: false,
+          enablesAutomaticSchedule: false,
+          productionSyncEnabled: false,
+        },
+      }}
+      canManageSchedule={false}
+      onSaveSchedule={vi.fn()}
+      onSaveCredentials={saveCredentials}
+      onDiscoverCredentials={vi.fn()}
+      onClearCredentials={vi.fn()}
+    />);
+    const secret = 'synthetic-client-secret';
+    fireEvent.change(screen.getByLabelText('Clinical One client ID'), {
+      target: { value: 'synthetic-client-id' },
+    });
+    const secretInput = screen.getByLabelText('Clinical One client secret');
+    expect(secretInput).toHaveAttribute('type', 'password');
+    fireEvent.change(secretInput, { target: { value: secret } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save runtime credentials' }));
+
+    expect(saveCredentials).toHaveBeenCalledWith('synthetic-client-id', secret);
+    expect(screen.queryByText(secret)).not.toBeInTheDocument();
+  });
+});
 
 describe('customer-authorised subject identity', () => {
   it('shows approved source values without masking', () => {
@@ -427,6 +627,66 @@ describe('ZERO2 integrated login entry point', () => {
     expect(await screen.findByRole('heading', { name: 'Field provenance' })).toBeInTheDocument();
     expect(screen.getByText('Approved Stage 1 contract')).toBeInTheDocument();
     expect(screen.getByText('Approved field catalogue')).toBeInTheDocument();
+  });
+
+  it('opens administrator subject details on Stage 1 monitoring by default', async () => {
+    window.sessionStorage.setItem('zero2.accessToken', 'administrator-token');
+    const subject = {
+      id: 'subject-1',
+      subjectNumber: 'SYNTHETIC-0001',
+      c1SubjectId: 'synthetic-clinical-one-id',
+      siteCode: 'TEST',
+      registrationDate: '2026-08-01',
+      centralReviewDueDate: '2026-08-15',
+      overallStatus: 'PENDING',
+      completeCount: 0,
+      pendingCount: 1,
+      missingCount: 0,
+      overdueCount: 0,
+      lastSyncedAt: '2026-08-11T00:00:00.000Z',
+      updatedAt: '2026-08-11T00:00:00.000Z',
+    };
+    const json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    }));
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((url: string) => {
+      const path = new URL(url, 'http://zero2.test').pathname;
+      if (path.endsWith('/auth/me')) return json({
+        user: {
+          id: 'admin-1',
+          email: 'admin@example.test',
+          role: 'ADMIN',
+          permissions: ['subject:read', 'subject:sensitive:read'],
+        },
+      });
+      if (path.endsWith('/dashboard/summary')) return json({ totalSubjects: 1, complete: 0, pending: 1, missing: 0, overdue: 0, notApplicable: 0, lastSyncAt: subject.lastSyncedAt });
+      if (path.endsWith('/subjects/subject-1/sensitive-source-fields')) return json({
+        subjectId: subject.id,
+        subjectNumber: subject.subjectNumber,
+        classification: 'SENSITIVE_HEALTH_INFORMATION',
+        access: 'ADMIN_ONLY',
+        readOnly: true,
+        sourceMode: 'CLINICAL_ONE_API',
+        mappingVersion: 'synthetic-mapping-v1',
+        sourceUpdatedAt: subject.updatedAt,
+        fields: [],
+      });
+      if (path.endsWith('/subjects/subject-1')) return json({ subject, fields: [] });
+      if (path.endsWith('/subjects')) return json({ data: [subject], pagination: { page: 1, pageSize: 100, total: 1, totalPages: 1 } });
+      if (path.endsWith('/health/system')) return json({ status: 'healthy', database: 'reachable', storage: 'writable', worker: 'reachable', activeWorkers: 1 });
+      if (path.endsWith('/subjects/stage-definitions/stage1')) return json({ stageKey: 'stage1', ruleVersion: 'stage1-v2', approvalStatus: 'APPROVED', fields: [] });
+      throw new Error(`Unexpected request: ${url}`);
+    }));
+
+    render(<Zero2Dashboard />);
+    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Subjects$/ }));
+    fireEvent.click(await screen.findByRole('button', { name: subject.subjectNumber }));
+
+    expect(await screen.findByRole('button', { name: 'Back to subjects' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Stage 1 monitoring' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Identity & contact' })).toHaveAttribute('aria-selected', 'false');
   });
 });
 

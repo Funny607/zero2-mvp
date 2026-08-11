@@ -245,6 +245,20 @@ export type ApiJob = Record<string, unknown> & {
   lastError?: string | null;
   attempts?: ApiJobAttempt[];
   importBatch?: ApiImportBatch | null;
+  logFolder?: ApiLogFolder;
+};
+
+export type ApiLogFile = {
+  name: string;
+  mimeType: 'text/plain';
+  sizeBytes: number;
+  updatedAt: string;
+};
+
+export type ApiLogFolder = {
+  kind: 'VIRTUAL_READ_ONLY';
+  path: string;
+  files: ApiLogFile[];
 };
 
 export type ApiAuditEntry = Record<string, unknown> & {
@@ -254,10 +268,57 @@ export type ApiAuditEntry = Record<string, unknown> & {
   entityId?: string | null;
   actorUserId?: string | null;
   actorEmail?: string | null;
+  actorName?: string | null;
+  subjectNumber?: string | null;
   createdAt?: string;
   reason?: string | null;
   metadata?: Record<string, unknown> | null;
   sensitiveDetails?: { available: boolean; redacted: boolean };
+};
+
+export type ApiAuditDetail = ApiAuditEntry & {
+  actor?: { id: string; email: string; name: string } | null;
+  subject?: { id: string; subjectNumber: string } | null;
+  details: {
+    action: string;
+    entityType: string;
+    entityId?: string | null;
+    reason?: string | null;
+    hasBeforeSnapshot: boolean;
+    hasAfterSnapshot: boolean;
+  };
+  logFolder: ApiLogFolder;
+};
+
+export type ApiAuditSensitiveDetails = {
+  id: string;
+  beforeJson: unknown;
+  afterJson: unknown;
+};
+
+export type ApiClinicalOneCredentialStatus = {
+  featureEnabled: boolean;
+  configured: boolean;
+  source: 'ENVIRONMENT' | 'ADMIN_RUNTIME_FILE' | null;
+  maskedClientId: string | null;
+  credentialFingerprint: string | null;
+  storedFileState: 'AVAILABLE' | 'MISSING' | 'INVALID';
+  runtimeFileSelected: boolean;
+  discovery: {
+    enabled: boolean;
+    candidateCount: number;
+    scopes: string[];
+  };
+  safeguards: {
+    secretReturned: false;
+    secretAudited: false;
+    enablesApiSync: false;
+    enablesAutomaticSchedule: false;
+    productionSyncEnabled: false;
+  };
+  discovered?: boolean;
+  discoveredFrom?: string;
+  sourceFileName?: string;
 };
 
 export type ApiHealth = { status: string; database?: string; storage?: string; worker?: string; activeWorkers?: number };
@@ -424,6 +485,7 @@ export type ApiConfigurationProfile = Record<string, unknown> & {
   activeVersion?: ApiConfigurationVersion | null;
   versions?: ApiConfigurationVersion[];
   versionCount?: number;
+  createdById?: string | null;
 };
 
 export type ApiReport = Record<string, unknown> & {

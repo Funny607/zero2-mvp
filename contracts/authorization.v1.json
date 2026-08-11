@@ -144,6 +144,54 @@
       ],
       "authenticatedOnly": false,
       "controller": "AuditController",
+      "handler": "detail",
+      "method": "GET",
+      "path": "/api/v1/audit/{id}",
+      "permissions": [
+        "audit:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "AUDITOR"
+      ],
+      "authenticatedOnly": false,
+      "controller": "AuditController",
+      "handler": "logFolder",
+      "method": "GET",
+      "path": "/api/v1/audit/{id}/logs",
+      "permissions": [
+        "audit:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "AUDITOR"
+      ],
+      "authenticatedOnly": false,
+      "controller": "AuditController",
+      "handler": "logFile",
+      "method": "GET",
+      "path": "/api/v1/audit/{id}/logs/{fileName}",
+      "permissions": [
+        "audit:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "AUDITOR"
+      ],
+      "authenticatedOnly": false,
+      "controller": "AuditController",
       "handler": "sensitiveDetails",
       "method": "GET",
       "path": "/api/v1/audit/{id}/sensitive-details",
@@ -450,6 +498,21 @@
     },
     {
       "allowedRoles": [
+        "ADMIN"
+      ],
+      "authenticatedOnly": false,
+      "controller": "ConfigurationController",
+      "handler": "deleteProfile",
+      "method": "DELETE",
+      "path": "/api/v1/configurations/profiles/{profileKey}",
+      "permissions": [
+        "config:manage"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
         "ADMIN",
         "DATA_MANAGER",
         "NCC_MONITOR",
@@ -655,6 +718,38 @@
       "handler": "get",
       "method": "GET",
       "path": "/api/v1/jobs/{id}",
+      "permissions": [
+        "import:manage"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "DATA_MANAGER"
+      ],
+      "authenticatedOnly": false,
+      "controller": "JobsController",
+      "handler": "logFolder",
+      "method": "GET",
+      "path": "/api/v1/jobs/{id}/logs",
+      "permissions": [
+        "import:manage"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN",
+        "DATA_MANAGER"
+      ],
+      "authenticatedOnly": false,
+      "controller": "JobsController",
+      "handler": "logFile",
+      "method": "GET",
+      "path": "/api/v1/jobs/{id}/logs/{fileName}",
       "permissions": [
         "import:manage"
       ],
@@ -1088,6 +1183,66 @@
       "path": "/api/v1/subjects/stage-definitions/stage1",
       "permissions": [
         "subject:read"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN"
+      ],
+      "authenticatedOnly": false,
+      "controller": "ClinicalOneCredentialController",
+      "handler": "clear",
+      "method": "DELETE",
+      "path": "/api/v1/sync/clinical-one/credentials",
+      "permissions": [
+        "config:manage"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN"
+      ],
+      "authenticatedOnly": false,
+      "controller": "ClinicalOneCredentialController",
+      "handler": "status",
+      "method": "GET",
+      "path": "/api/v1/sync/clinical-one/credentials",
+      "permissions": [
+        "config:manage"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN"
+      ],
+      "authenticatedOnly": false,
+      "controller": "ClinicalOneCredentialController",
+      "handler": "configure",
+      "method": "POST",
+      "path": "/api/v1/sync/clinical-one/credentials",
+      "permissions": [
+        "config:manage"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN"
+      ],
+      "authenticatedOnly": false,
+      "controller": "ClinicalOneCredentialController",
+      "handler": "discover",
+      "method": "POST",
+      "path": "/api/v1/sync/clinical-one/credentials/discover",
+      "permissions": [
+        "config:manage"
       ],
       "public": false,
       "roles": []

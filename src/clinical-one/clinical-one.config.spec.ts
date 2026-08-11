@@ -73,6 +73,42 @@ describe('Clinical One configuration', () => {
     expect(config.clientSecret).toBe('file-secret');
   });
 
+  it('uses the administrator runtime store only when the feature is explicitly enabled', () => {
+    writeFileSync(
+      credentialPath,
+      JSON.stringify({ clientId: 'admin-client', clientSecret: 'admin-secret' }),
+      'utf8',
+    );
+    const config = loadClinicalOneConfig({
+      ...VALID_ENVIRONMENT,
+      CLINICAL_ONE_CLIENT_ID: '',
+      CLINICAL_ONE_CLIENT_SECRET: '',
+      C1_ADMIN_CREDENTIALS_ENABLED: 'true',
+      C1_ADMIN_CREDENTIAL_STORE: credentialPath,
+    });
+
+    expect(config.clientId).toBe('admin-client');
+    expect(config.clientSecret).toBe('admin-secret');
+  });
+
+  it('does not select the administrator runtime store while the feature is disabled', () => {
+    writeFileSync(
+      credentialPath,
+      JSON.stringify({ clientId: 'disabled-client', clientSecret: 'disabled-secret' }),
+      'utf8',
+    );
+
+    expect(() =>
+      loadClinicalOneConfig({
+        ...VALID_ENVIRONMENT,
+        CLINICAL_ONE_CLIENT_ID: '',
+        CLINICAL_ONE_CLIENT_SECRET: '',
+        C1_ADMIN_CREDENTIALS_ENABLED: 'false',
+        C1_ADMIN_CREDENTIAL_STORE: credentialPath,
+      }),
+    ).toThrow('CLINICAL_ONE_CLIENT_ID must be configured');
+  });
+
   it('rejects ambiguous runtime credential sources without exposing either value', () => {
     const secret = 'environment-secret-must-not-leak';
     let failure: unknown;

@@ -70,7 +70,7 @@ test('checked-in authorization contract covers every role and known permission',
     'READ_ONLY',
   ]);
   const knownPermissions = new Set(Object.values(contract.rolePermissions).flat());
-  assert.equal(contract.routes.length, 77);
+  assert.equal(contract.routes.length, 87);
   const routeKeys = new Set(
     contract.routes.map((route) => `${route.method} ${route.path}`),
   );

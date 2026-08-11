@@ -4,6 +4,7 @@ import {
   FilterSourceKind,
   ValueType,
 } from '@prisma/client';
+import { ConflictException } from '@nestjs/common';
 import { ConfigurationService } from './configuration.service';
 
 const user = { id: 'user-1', email: 'admin@zero2.local', role: 'ADMIN' } as any;
@@ -41,6 +42,70 @@ function draftVersion(filters = [validFilter()]) {
 }
 
 describe('ConfigurationService', () => {
+  it('deletes an administrator-created profile and its cascading saved views', async () => {
+    const profile = {
+      id: 'profile-user-created',
+      key: 'review-workload',
+      name: 'Review workload',
+      createdById: 'user-1',
+      activeVersionId: 'version-1',
+    };
+    const transaction = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      configurationProfile: {
+        findUnique: jest.fn().mockResolvedValue(profile),
+        update: jest.fn().mockResolvedValue({ ...profile, activeVersionId: null }),
+        delete: jest.fn().mockResolvedValue(profile),
+      },
+      configurationVersion: { count: jest.fn().mockResolvedValue(2) },
+      savedSubjectFilter: { count: jest.fn().mockResolvedValue(3) },
+      auditLog: { create: jest.fn().mockResolvedValue({}) },
+    };
+    const service = new ConfigurationService(
+      { $transaction: (callback: any) => callback(transaction) } as any,
+      {} as any,
+    );
+
+    await expect(service.deleteProfile(profile.key, user)).resolves.toEqual({
+      deleted: true,
+      profileKey: profile.key,
+      deletedVersions: 2,
+      deletedSavedFilters: 3,
+    });
+    expect(transaction.configurationProfile.update).toHaveBeenCalledWith({
+      where: { id: profile.id },
+      data: { activeVersionId: null },
+    });
+    expect(transaction.configurationProfile.delete).toHaveBeenCalledWith({
+      where: { id: profile.id },
+    });
+    expect(transaction.auditLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ action: 'CONFIGURATION_PROFILE_DELETE' }),
+    });
+  });
+
+  it('protects seeded system profiles from deletion', async () => {
+    const transaction = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      configurationProfile: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'profile-system',
+          key: 'subject-dashboard',
+          name: 'Subject dashboard',
+          createdById: null,
+        }),
+      },
+    };
+    const service = new ConfigurationService(
+      { $transaction: (callback: any) => callback(transaction) } as any,
+      {} as any,
+    );
+
+    await expect(
+      service.deleteProfile('subject-dashboard', user),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
   it('publishes an active, UI-neutral filter contract for the sidebar', async () => {
     const prisma = {
       configurationProfile: {

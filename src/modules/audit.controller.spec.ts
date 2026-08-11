@@ -19,7 +19,7 @@ describe('AuditController sensitive access contract', () => {
     const prisma = {
       auditLog: { findMany: jest.fn().mockResolvedValue([entry]) },
     };
-    const controller = new AuditController(prisma as any);
+    const controller = new AuditController(prisma as any, {} as any);
 
     const result = await controller.list({ take: 100 });
 
@@ -35,7 +35,7 @@ describe('AuditController sensitive access contract', () => {
         create: jest.fn().mockResolvedValue({ id: 'access-log' }),
       },
     };
-    const controller = new AuditController(prisma as any);
+    const controller = new AuditController(prisma as any, {} as any);
 
     await expect(
       controller.sensitiveDetails(entry.id, { user: { id: 'auditor-1' } }),
@@ -60,11 +60,31 @@ describe('AuditController sensitive access contract', () => {
         create: jest.fn(),
       },
     };
-    const controller = new AuditController(prisma as any);
+    const controller = new AuditController(prisma as any, {} as any);
 
     await expect(
       controller.sensitiveDetails(entry.id, { user: { id: 'auditor-1' } }),
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(prisma.auditLog.create).not.toHaveBeenCalled();
+  });
+
+  it('opens a redacted audit detail and its virtual log folder through the log service', async () => {
+    const entityLogs = {
+      auditDetail: jest.fn().mockResolvedValue({ id: entry.id, logFolder: { files: [] } }),
+      auditFolder: jest.fn().mockResolvedValue({ path: `zero2://logs/audit/${entry.id}` }),
+      auditLog: jest.fn().mockResolvedValue('# safe log'),
+    };
+    const controller = new AuditController({} as any, entityLogs as any);
+
+    await expect(controller.detail(entry.id)).resolves.toEqual({
+      id: entry.id,
+      logFolder: { files: [] },
+    });
+    await expect(controller.logFolder(entry.id)).resolves.toEqual({
+      path: `zero2://logs/audit/${entry.id}`,
+    });
+    await expect(controller.logFile(entry.id, `audit-${entry.id}.log`)).resolves.toBe(
+      '# safe log',
+    );
   });
 });
