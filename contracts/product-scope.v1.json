@@ -85,6 +85,18 @@
       "status": "DELIVERED"
     },
     {
+      "id": "AUDIT-ENTITY-LOGS",
+      "title": "Clickable audit details with protected snapshot reveal and safe structured logs",
+      "deliveryClass": "CURRENT",
+      "status": "DELIVERED"
+    },
+    {
+      "id": "JOB-ENTITY-LOGS",
+      "title": "Background job details with attempt history and safe structured logs",
+      "deliveryClass": "CURRENT",
+      "status": "DELIVERED"
+    },
+    {
       "id": "DASHBOARD-STAGE1",
       "title": "Stage 1 overview, workload and freshness dashboard",
       "deliveryClass": "CURRENT",
@@ -121,6 +133,12 @@
       "status": "DELIVERED"
     },
     {
+      "id": "FILTER-PROFILE-ADMIN-DELETE",
+      "title": "Administrator deletion of UI or API-created filter profiles with seeded profile protection",
+      "deliveryClass": "CURRENT",
+      "status": "DELIVERED"
+    },
+    {
       "id": "EXPORT-CURRENT-SELECTION",
       "title": "Safe CSV export for current and selected subject results",
       "deliveryClass": "CURRENT",
@@ -141,6 +159,18 @@
     {
       "id": "C1-SCHEDULE-CONTROL",
       "title": "Guarded 10, 30 and 60 minute Clinical One schedule controls",
+      "deliveryClass": "CURRENT",
+      "status": "DELIVERED_GUARDED"
+    },
+    {
+      "id": "C1-ADMIN-CREDENTIALS",
+      "title": "Administrator-managed Clinical One runtime credentials and bounded file discovery",
+      "deliveryClass": "CURRENT",
+      "status": "DELIVERED_GUARDED"
+    },
+    {
+      "id": "C1-MANUAL-SYNC-CONTROL",
+      "title": "Explicit all-subject TEST synchronization enable and disable control",
       "deliveryClass": "CURRENT",
       "status": "DELIVERED_GUARDED"
     },

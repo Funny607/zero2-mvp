@@ -1,5 +1,8 @@
 # Clinical One BAT control
 
+Status: delivered in `2.8.0-rc.1`
+Effective date: 11 August 2026
+
 Run `CLINICAL_ONE_SYNC_CONTROL.bat` from the ZERO2 project root on Windows.
 
 ## Enable

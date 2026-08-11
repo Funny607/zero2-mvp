@@ -8,6 +8,10 @@
   "deliveryState": {
     "stage1BusinessUat": "PASS_REQUIRED",
     "localUserAdministration": "DELIVERED",
+    "adminEntityLogs": "DELIVERED",
+    "filterProfileLifecycle": "DELIVERED",
+    "clinicalOneCredentialManagement": "DELIVERED_GUARDED",
+    "clinicalOneManualSyncControl": "DELIVERED_GUARDED",
     "realBrowserAcceptance": "PASS_REQUIRED",
     "applicationSecurityObservability": "PASS_REQUIRED",
     "clinicalOneApprovedSubjectComponent": "PASS",
@@ -24,6 +28,10 @@
       "REACT_WEB",
       "NESTJS_API",
       "LOCAL_USER_ADMINISTRATION",
+      "ADMIN_ENTITY_LOGS",
+      "FILTER_PROFILE_LIFECYCLE",
+      "CLINICAL_ONE_RUNTIME_CREDENTIAL_MANAGEMENT",
+      "CLINICAL_ONE_TEST_SYNC_CONTROL",
       "REAL_BROWSER_ACCEPTANCE",
       "APPLICATION_SECURITY_AND_OBSERVABILITY",
       "BACKGROUND_WORKER",
@@ -163,7 +171,7 @@
     "packageCommand": "npm run release:package",
     "localOperationsCommand": "npm run verify:batch8d",
     "windowsLocalOperationsCommand": "scripts/verify_product_deployment.ps1",
-    "clinicalOneLiveActivationCommand": "scripts/enable-clinical-one-live-demo.ps1",
-    "clinicalOneLiveDeactivationCommand": "scripts/disable-clinical-one-live-demo.ps1"
+    "clinicalOneLiveActivationCommand": "scripts/enable-clinical-one-all-subject-test-sync.ps1",
+    "clinicalOneLiveDeactivationCommand": "scripts/disable-clinical-one-sync.ps1"
   }
 }

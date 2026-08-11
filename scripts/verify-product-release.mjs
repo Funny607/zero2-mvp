@@ -30,6 +30,10 @@ const EXPECTED_COMPONENTS = Object.freeze([
   'REACT_WEB',
   'NESTJS_API',
   'LOCAL_USER_ADMINISTRATION',
+  'ADMIN_ENTITY_LOGS',
+  'FILTER_PROFILE_LIFECYCLE',
+  'CLINICAL_ONE_RUNTIME_CREDENTIAL_MANAGEMENT',
+  'CLINICAL_ONE_TEST_SYNC_CONTROL',
   'REAL_BROWSER_ACCEPTANCE',
   'APPLICATION_SECURITY_AND_OBSERVABILITY',
   'BACKGROUND_WORKER',
@@ -207,6 +211,18 @@ function validateReleaseBoundary(documents, errors) {
   if (delivery?.localUserAdministration !== 'DELIVERED') {
     add(errors, 'Local user administration must remain delivered in the source candidate.');
   }
+  if (delivery?.adminEntityLogs !== 'DELIVERED') {
+    add(errors, 'Audit and background-job entity logs must remain delivered.');
+  }
+  if (delivery?.filterProfileLifecycle !== 'DELIVERED') {
+    add(errors, 'Administrator filter-profile lifecycle must remain delivered.');
+  }
+  if (delivery?.clinicalOneCredentialManagement !== 'DELIVERED_GUARDED') {
+    add(errors, 'Clinical One administrator credential management must remain delivered and guarded.');
+  }
+  if (delivery?.clinicalOneManualSyncControl !== 'DELIVERED_GUARDED') {
+    add(errors, 'Clinical One manual synchronization control must remain delivered and guarded.');
+  }
   if (delivery?.realBrowserAcceptance !== 'PASS_REQUIRED') {
     add(errors, 'Real-browser acceptance must remain required for a source candidate.');
   }
@@ -342,8 +358,8 @@ function validateReleaseBoundary(documents, errors) {
       || qualification?.evidenceCommand !== 'npm run release:check -- --latest-report --latest-browser-report --latest-operations-report'
       || qualification?.windowsCommand !== 'scripts/verify_product_rc.ps1'
       || qualification?.packageCommand !== 'npm run release:package'
-      || qualification?.clinicalOneLiveActivationCommand !== 'scripts/enable-clinical-one-live-demo.ps1'
-      || qualification?.clinicalOneLiveDeactivationCommand !== 'scripts/disable-clinical-one-live-demo.ps1') {
+      || qualification?.clinicalOneLiveActivationCommand !== 'scripts/enable-clinical-one-all-subject-test-sync.ps1'
+      || qualification?.clinicalOneLiveDeactivationCommand !== 'scripts/disable-clinical-one-sync.ps1') {
     add(errors, 'Product release qualification commands have drifted.');
   }
   if (documents.traceability?.scopeId !== release?.scopeId) {

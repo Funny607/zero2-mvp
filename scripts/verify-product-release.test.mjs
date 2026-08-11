@@ -106,7 +106,7 @@ function passingOperationsReport() {
 test('accepts the complete product release contract including Batch 8G', async () => {
   const result = await validateProductRelease();
   assert.equal(result.ok, true, result.errors.join('\n'));
-  assert.equal(result.componentCount, 11);
+  assert.equal(result.componentCount, 15);
 });
 
 test('accepts Stage 1, real-browser, and application operations release evidence', async () => {

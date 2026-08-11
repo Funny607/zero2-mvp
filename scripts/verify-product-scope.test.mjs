@@ -28,7 +28,7 @@ function clone(value) {
 test('accepts the approved current Stage 1 scope and complete evidence map', async () => {
   const report = await validateProductScope();
   assert.equal(report.ok, true, report.errors.join('\n'));
-  assert.equal(report.requirementCount, 22);
+  assert.equal(report.requirementCount, 27);
   assert.ok(report.tracedApiOperationCount > 20);
 });
 

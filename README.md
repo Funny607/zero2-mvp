@@ -1,112 +1,25 @@
-# ZERO2 Monitoring Dashboard — Clinical One Control Plane
-
-> Integrated package note (7 August 2026): the Docker `web` service now serves
-> the approved clinical monitoring UI. It uses the same-origin `/api/v1` proxy,
-> includes the ZERO2 favicon, and presents a login-only unauthenticated screen.
-> See `docs/FRONTEND_REPLACEMENT_2026-08-07.md` for the replacement contract.
+# ZERO2 Monitoring Dashboard
 
 Current backend baseline: `2.8.0-rc.1`
 Runtime scope: React web application + NestJS API + background worker + PostgreSQL
 
 Current delivery authority: [ZERO2 current product scope](docs/CURRENT_PRODUCT_SCOPE.md).
-Batch 8A records the implemented Stage 1 MVP as the approved delivery boundary
-and treats older proposals, trackers, and planning documents as reference-only
-unless a later decision explicitly reconfirms them. Stage 2 is foundation-only;
-Stage 3, SSO, organisation-owned production platform work, and another visual
-redesign are not current delivery requirements.
+The customer-facing inventory of implemented functions is maintained in
+[ZERO2 completed feature status](docs/FEATURE_STATUS.md). That inventory lists
+only functionality delivered by the current source and deliberately omits
+unfinished or planning-only work.
 
-ZERO2 is a clinical monitoring application that imports a Clinical One Subject
-Data export, reconstructs the current subject state, projects the approved
-Stage 1 Tracker fields, calculates monitoring status, and exposes controlled
-read/write workflows with audit history.
-
-Sprint 2 batches 1–6 retain the accepted Stage 1 behaviour while adding a
-versioned API contract, database-verified JWT permissions, persisted uploads,
-a restart-safe worker, explicit typed stage projections, and scheduled status
-recalculation, versioned filter configuration, and safe query compilation. A
-report-instance Stage 2 draft projection now keeps repeated ZERO Reports
-separate and exposes read-only tracking middleware. A client may consume the
-API on port `3000`. Batch 6 closes the backend integration loop with persisted
-worker-runtime heartbeats, database/storage/worker health checks, non-root
-containers, upgrade-safe upload-volume permissions, and one-command Docker
-verification. UI batch 1 adds an English React workspace for desktop and tablet,
-same-origin API proxying, role-aware navigation and actions, configuration
-editing, import/job operations, subject and report monitoring, and protected
-on-demand views for sensitive import rows and audit snapshots.
-The Clinical One control-plane release adds permission-controlled manual and
-scheduled synchronization, persistent cursor/schedule visibility, explicit
-reprocess windows, durable run history, a dedicated administrator UI, and an
-isolated fixture-to-dashboard Docker/PostgreSQL acceptance path. Batch 7H
-publishes the approved mapping. Batch 7I adds a one-time, bounded test-tenant
-UAT runner with unconditional fail-closed cleanup. Batch 7J adds strict PASS
-evidence validation, immutable acceptance records, and independent
-control-plane/worker checks; the checked-in API source and schedule remain
-disabled pending acceptance and explicit activation. Batch 7K adds a separate
-one-approved-TEST-subject component UAT so the subject-to-Dashboard chain can
-be verified when a narrow incremental window contains no new events. The final
-customer-authorised v6 acceptance accepts either that strict real-subject PASS
-or a normal incremental PASS as activation evidence. Batch 7 release closure
-originally added per-operation UI authorization, approved 10/30/60-minute
-schedule validation, and external credential-file support. The current
-customer-demonstration workflow adds real FULL verification, automatic TEST
-incremental sync, and administrator-only direct source fields while leaving
-final readiness/operation enforcement to the API.
-Phase 3 adds the backend contract for the final Filter sidebar: an active,
-UI-neutral filter catalogue plus owner-scoped saved views, immutable-version
-pinning, explicit rebase, optimistic revisions, pinned query execution, CSV
-export, database constraints, and value-redacted audit metadata. It does not
-describe the current UI scope; that later decision is recorded by Batch 8A.
-The historical Phase 4 baseline completed a credential-free Clinical One
-fixture backend: immutable
-mapping registry/selection, full and incremental synchronization, finite-window
-reprocess, scheduled/manual execution, durable deduplication/retry/history,
-safe per-attempt errors, and a deterministic multi-subject fixture path. Live
-Sandbox compatibility remains an explicit later acceptance gate.
-Phase 6 freezes the supported `/api/v1` integration boundary as a backend
-Release Candidate. It adds deterministic OpenAPI and route-authorization
-contracts, complete five-role permission testing, combined Docker E2E,
-response-signature checks, security/dependency gates, a bounded performance
-baseline, and clean-main RC archive generation. Batch 8A supersedes older
-references to a separate final-UI or Stage 5 delivery phase.
-Batch 8A adds a machine-checked product-scope contract and requirement evidence
-map. CI now rejects missing implementation/test evidence, role drift, expanded
-subject writes, fabricated Clinical One acceptance, or excluded SSO/Stage 3
-routes entering the frozen API.
-Batch 8B adds a synthetic Stage 1 end-to-end business UAT, completes the React
-personal saved-view workflow, closes direct-navigation synchronization gaps for
-`READ_ONLY`, and runs the Stage 1 acceptance in Docker CI. It neither reads
-Clinical One credentials nor changes the Batch 7 real-tenant acceptance state.
-Batch 8C replaces the historical backend-only packaging assumption with a
-complete-product source release gate. It binds a sanitized Stage 1 UAT
-PASS report to the release manifest by SHA-256, packages the React web app, API,
-worker, migrations, contracts, tools, and documentation together, and preserves
-the honest fail-closed Clinical One and excluded-SSO boundaries.
-Batch 8D adds an optional, machine-checked local operations layer for the actual
-Windows/PowerShell/Docker Desktop environment. It provides fail-closed
-preflight, quiesced external database/upload backup, SHA-256 manifests,
-isolated restore verification, sanitized diagnostics, bounded Docker logs, and
-safe deployment/update wrappers. It never deletes an existing application
-volume or performs an in-place restore, and it does not claim organisation
-production-platform approval.
-Batch 8E completes local account administration without SSO. Administrators can
-list, search, create, edit, activate/deactivate, and reset local users; temporary
-passwords require immediate replacement, security changes revoke sessions, the
-last active administrator is protected, and account audit snapshots exclude
-identity and password material.
-Batch 8F adds a real Chromium acceptance gate over the loopback complete
-product. Nine serial journeys cover the accepted Stage 1 UI, downloads,
-saved views, CSV import, local account lifecycle, fail-closed Clinical One
-presentation, role boundaries, mobile navigation, and keyboard-safe dialogs.
-Every journey also fails on browser runtime, console, network, HTTP 5xx, or
-workspace-alert errors. Only a fixed-ID sanitized JSON result is retained.
-Batch 8G adds dual login throttling, authenticated-write throttling,
-privacy-minimized structured access records, bounded five-minute request
-metrics, fixed-code alerts, an administrator-only operational API/UI, and
-sanitized runtime evidence. The controls remain single-process and local; no
-central platform or production approval is claimed.
+ZERO2 imports Clinical One Subject Data, reconstructs current subject state,
+projects the approved Stage 1 tracker fields, calculates monitoring status, and
+provides permission-controlled monitoring and operational workflows. The
+current application includes the React UI, NestJS API, background worker,
+PostgreSQL persistence, durable Clinical One synchronization, filter and saved
+view management, audit/job log inspection, local user administration, and
+administrator-managed runtime credentials.
 
 ## Documentation
 
+- [Completed feature status](docs/FEATURE_STATUS.md)
 - [Current authoritative product scope](docs/CURRENT_PRODUCT_SCOPE.md)
 - [Batch 8A scope and traceability gate](docs/BATCH8A_SCOPE_TRACEABILITY.md)
 - [Batch 8B Stage 1 business acceptance](docs/BATCH8B_STAGE1_BUSINESS_UAT.md)
@@ -118,6 +31,7 @@ central platform or production approval is claimed.
 - [Sprint 1 implementation, corrected problems, and improvement roadmap](docs/SPRINT1_IMPLEMENTATION_FIXES_AND_ROADMAP.md)
 - [Backend API reference](docs/API_REFERENCE.md)
 - [Administrator audit logs, job logs, filter deletion, and Clinical One credentials](docs/ADMIN_RUNTIME_MANAGEMENT.md)
+- [Clinical One Windows BAT synchronization control](docs/CLINICAL_ONE_BAT_CONTROL.md)
 - [Code-audit handoff, preserved behaviour, and remaining approvals](docs/CODE_AUDIT_HANDOFF.md)
 - [Phase 1 backend foundation, database bootstrap, and CI](docs/PHASE1_BACKEND_FOUNDATION.md)
 - [Phase 2 Stage 1 backend completion](docs/PHASE2_STAGE1_BACKEND.md)
@@ -150,68 +64,20 @@ central platform or production approval is claimed.
 
 ## Release status
 
-The inherited Sprint 1 backend completed clean-machine Windows/Docker UAT with
-the supplied Clinical One long-form data:
+The current source baseline has passed:
 
-- Docker deployment and three Prisma migrations verified;
-- authentication and `ADMIN` / `NCC_MONITOR` / `READ_ONLY` authorization
-  verified;
-- 25 extended API, security, data, and reliability tests passed;
-- 32,784 real event rows imported into 138 subjects with zero row failures;
-- all 25 exact Study Design mapping rules found;
-- full repeat import produced no duplicate subjects, raw events, or monitoring
-  values;
-- PostgreSQL backup restored into an isolated database with all compared table
-  counts matching.
+- 500 backend Jest tests;
+- 100 foundation and contract tests;
+- 51 frontend Vitest tests across 5 files;
+- backend and frontend production builds;
+- ESLint, security, frozen-contract and Prisma validation;
+- 87 frozen `/api/v1` operations with 87 route authorization policies;
+- all 17 committed Prisma migrations and database invariants.
 
-The current Batch 8G source qualification has passed 80 backend Jest suites
-(444 tests), 96 foundation/contract tests, 5 frontend Vitest files (36 tests),
-both production builds, ESLint, Prisma client generation/schema validation,
-the frozen 70-path/77-operation OpenAPI contract, and all 77 route authorization
-policies. Production, complete backend, and complete reference-client npm
-dependency audits report zero known vulnerabilities.
-The current scope contains 21 explicitly classified requirements, 34 traced
-API operations, and scope-drift tests. `npm run verify:batch8a` runs the scope gate together
-with the complete Batch 7 regression, builds, contracts, lint, and dependency
-audits.
-Batch 8B and Batch 8E now provide 11 executable Stage 1 business journeys over
-the frozen API, with contract/safety and frontend verification.
-`npm run verify:batch8b` retains the complete Batch 8A qualification and adds
-the UAT contract gate; the Docker CI job also executes the live synthetic path.
-Batch 8C and its later Batch 8G extension provide seven product-release and
-sanitized-evidence tests, a complete eleven-component source artifact contract,
-and a clean-main package generator.
-`npm run verify:batch8c` retains every earlier gate and adds the release contract
-verification.
-Batch 8D adds seven local-operations contract/safety tests, six PowerShell entry
-points, bounded logging for all six Compose services, and a Docker CI
-backup/isolated-restore acceptance. `npm run verify:batch8d` retains the complete
-Batch 8C qualification and adds the optional operations gate.
-Batch 8E adds administrator-only local account lifecycle APIs and UI, forced
-password change, session revocation, redacted account audit, one migration, an
-executable safety contract, and an eleventh end-to-end business journey.
-`npm run verify:batch8e` retains every earlier gate and adds the account contract.
-Batch 8F adds six browser contract/evidence safety tests, nine real Chromium
-journeys, and five automatic frontend runtime guards. `npm run verify:batch8f`
-retains every earlier source gate and adds the static browser contract; the live
-Windows/Docker path is `scripts/verify_batch8f_runtime.ps1`.
-Batch 8G adds a machine-checked application-security/observability contract,
-bounded rate limits and telemetry, an administrator operational view, five
-sanitized runtime checks, and the third release-evidence input.
-`npm run verify:batch8g` retains every earlier source gate; the complete local
-path is `scripts/verify_batch8g_runtime.ps1`.
-Coverage includes durable sync windows, scheduling claims, cursor/lease safety, API/mapping gates,
-snapshot projection, report projection, permissions, DTOs, worker ownership,
-dependency health, import integration, sensitive-detail contracts, web API
-utilities, role mapping, and OpenAPI. The isolated Docker/PostgreSQL acceptance
-completed successfully on Windows PowerShell 7.6.3 with Docker Desktop/WSL2:
-all 13 then-committed migrations, database invariants, the prior 11-step
-API/worker smoke path, and post-test service health passed. Phase 3 adds the
-14th migration and a 12-step saved-filter smoke path; Phase 4 adds the 15th
-migration plus the full/mapping/history/error fixture E2E path for the next
-Docker run. The new Phase 6 Windows/Docker, five-role HTTP, and bounded
-performance gate must pass without skip switches before `2.8.0-rc.1` is
-promoted or packaged from merged `main`.
+The persistent all-subject Clinical One TEST Full Sync path has also been
+verified locally from API discovery through PostgreSQL projection and UI
+display. Private credentials, acceptance records and Subject evidence are not
+stored in this repository.
 
 ## Included capabilities
 
@@ -234,14 +100,13 @@ promoted or packaged from merged `main`.
 - Typed per-stage effective-field projections with recorded origin/rule version.
 - Persisted per-stage status snapshots and durable manual/daily recalculation.
 - Versioned JSON/UI-manageable filter profiles with validation, activation,
-  rollback, deterministic export, and audit history.
+  rollback, deterministic export, audit history, and administrator deletion of
+  UI/API-created profiles while seeded profiles remain protected.
 - UI-neutral active filter/sort contract for the final sidebar implementation.
 - Owner-only personal saved filters with deterministic ordering, one default,
   immutable configuration pinning, explicit rebase, revision conflicts,
   safe execution, and full matching-row CSV export.
 - Whitelist-only configured subject queries over approved Subject/projection fields.
-- Report-instance Stage 2 draft projection with typed values, raw-event
-  lineage, revisions, pending/empty states, and read-only list/detail APIs.
 - Stable raw-row hash deduplication and repeat-import idempotency.
 - Persistent file metadata, jobs, attempts, progress, heartbeat, exponential
   retry, and stale-worker recovery.
@@ -253,11 +118,13 @@ promoted or packaged from merged `main`.
 - Central Review work-queue filters for assignment, status, registration date,
   due date, and due-date sorting.
 - Manual NSC with safe assignment history as the only supported local subject write.
-- Legacy due-date override and hidden-record storage retained for audit/migration,
-  but no longer exposed as write APIs or used by the Stage 1 read model.
 - Subject-scoped serialized writes and paginated redacted history.
 - Transactional status recalculation and audit creation.
 - Dashboard summary, analytics, full filtered CSV export, and audit APIs.
+- Clickable audit-entry details with protected-snapshot reveal and safe
+  structured-log listing, viewing, and download.
+- Background-job details with attempts, safe Clinical One error records, and
+  structured-log listing, viewing, and download.
 - Public liveness, database/upload readiness, and full-system worker health.
 - Administrator-only dependency, bounded request-metric, and fixed-alert
   operational status without paths, queries, bodies, or identifiers.
@@ -271,15 +138,17 @@ promoted or packaged from merged `main`.
 - Durable Clinical One full/incremental/reprocess actions, immutable mapping
   registry/selection, database-coordinated automatic scheduling,
   deduplication/retry, and safe run/attempt/error history.
-- One-time Clinical One TEST-tenant UAT orchestration with external credentials,
-  bounded incremental discovery, sanitized evidence, and base-runtime restore.
+- Administrator-managed Clinical One client ID/secret storage, bounded exact
+  file discovery, secret-safe responses and audited configuration changes.
+- Explicit Windows BAT and PowerShell controls for enabling all-subject TEST
+  synchronization and restoring the disabled runtime; enabling starts no run
+  and leaves automatic scheduling off.
 
 Clinical One values are read-only. The only approved local subject write is
 NSC Assignment.
 
-The checked-in React application is the accepted current UI. No further visual
-redesign is part of the current delivery scope. The backend Stage 1 contract
-remains the business-rule source of truth.
+The checked-in React application is the accepted interface. The backend Stage 1
+contract remains the business-rule source of truth.
 
 ## Architecture
 
@@ -297,10 +166,9 @@ flowchart TD
   Worker -. disabled-by-default API adapter .-> C1[Clinical One]
 ```
 
-The `/api/sync/clinical-one/*` control plane is implemented. Its fixture source
-is non-production only; the real API adapter still requires the independent
-feature gate, published mapping, complete client contract, and approved tenant
-access before it can make a request.
+The `/api/sync/clinical-one/*` control plane and real TEST API adapter are
+implemented. Runtime configuration, published mapping, credentials and tenant
+authorization are validated before a request can be made.
 
 ## Repository layout
 
@@ -314,7 +182,6 @@ zero2-mvp/
     saved-filters/             personal filter persistence, query, export APIs
     jobs/                     queue, job API, worker loop
     projections/              effective fields and per-stage status jobs
-    reports/                  report-instance Stage 2 draft middleware
     runtime/                  worker registration and heartbeat state
     storage/                  persisted-file access
     modules/                  auth, subjects, import, status, reporting
@@ -608,26 +475,20 @@ MonitoringValue, Stage 1 field, and status models; see
 Manual, scheduled, and reprocess operations are described in
 [`docs/CLINICAL_ONE_SYNC_CONTROL_PLANE.md`](docs/CLINICAL_ONE_SYNC_CONTROL_PLANE.md).
 
-After a real v6 PASS has produced an acceptance record, enable the live TEST
-profile without copying credentials into `.env`:
+After a valid v6 TEST acceptance record exists, run the Windows control from
+the project root:
 
-```powershell
-.\scripts\enable-clinical-one-live-demo.ps1 -AcceptanceId <acceptance-id>
+```text
+CLINICAL_ONE_SYNC_CONTROL.bat
 ```
 
-It mounts the external `..\clinical_one.json` as a read-only Docker secret,
-selects v6, runs dated month-sized discovery windows, waits for a successful
-real FULL sync with at least one processed
-subject, verifies the administrator sensitive-field API is backed by the API
-snapshot, and then enables 60-minute automatic incremental sync. Restore the
-checked-in fail-closed runtime with:
+Choose option `1` to enable the all-subject TEST runtime. This does not queue a
+sync and leaves automatic scheduling disabled. Use the Synchronisation page to
+start a manual Full or Incremental run. Choose option `2` to disable the API and
+worker gates and keep the durable schedule off.
 
-```powershell
-.\scripts\disable-clinical-one-live-demo.ps1
-```
-
-The complete Windows procedure is in
-[`docs/CLINICAL_ONE_LIVE_DEMO.md`](docs/CLINICAL_ONE_LIVE_DEMO.md).
+The complete procedure is in
+[`docs/CLINICAL_ONE_BAT_CONTROL.md`](docs/CLINICAL_ONE_BAT_CONTROL.md).
 
 Submit a real file asynchronously:
 
@@ -986,41 +847,6 @@ Before any shared environment:
 
 The API rejects missing, short, known-placeholder JWT secrets and wildcard
 credentialed CORS.
-
-## Current acceptance boundary
-
-- The Clinical One API source is implemented, and the approved test-tenant
-  Stage A/B read-only probes completed successfully. Batch 7H records the
-  business approvals and publishes evidence-backed mapping `v4`, using source
-  repeat sequence only. A real Batch 7I run completed safely but observed no
-  subjects in its bounded event window, so it remains incomplete rather than
-  being treated as PASS. Batch 7K adds a separately scoped approved-subject
-  component UAT without advancing the incremental cursor. Batch 7J adds strict PASS
-  report validation, immutable acceptance records, and independent
-  control-plane/worker gates; no real acceptance record is fabricated. Batch 7
-  customer decision authorizes FULL, INCREMENTAL, REPROCESS, and automatic
-  incremental TEST operations plus administrator-only direct source identity
-  fields. A validated real v6 PASS acceptance and external Docker secret are
-  still required before activation; the checked-in base remains disabled and
-  production sync remains unapproved.
-- `insertedRows` and `updatedRows` are source-event counters, not distinct
-  subject counters.
-
-## Explicit current-scope exclusions
-
-The following are not missing Batch 8A work and must not be reintroduced from
-historical planning material without a new approved scope decision:
-
-- final Stage 2 clinical rules (the existing read-only `stage2-draft-v1` is an
-  extensibility foundation only);
-- Stage 3 follow-up monitoring;
-- SSO or external identity-provider integration;
-- organisation-owned production hosting/platform operations;
-- another visual redesign of the accepted current UI.
-
-The machine-readable boundary and evidence map live in
-`contracts/product-scope.v1.json` and
-`contracts/requirements-traceability.v1.json`.
 
 ## Troubleshooting
 

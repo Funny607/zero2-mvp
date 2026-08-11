@@ -1,6 +1,9 @@
 # Administrator runtime management
 
-This document covers the administrator features for audit details, structured
+Status: delivered in `2.8.0-rc.1`
+Effective date: 11 August 2026
+
+This document describes the implemented administrator features for audit details, structured
 job logs, filter-profile deletion, and Clinical One runtime credentials.
 
 ## Audit and background-job logs

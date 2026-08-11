@@ -522,6 +522,146 @@
       ]
     },
     {
+      "requirementId": "AUDIT-ENTITY-LOGS",
+      "status": "DELIVERED",
+      "implementation": [
+        {
+          "path": "src/modules/audit.controller.ts",
+          "contains": ["@Get(':id')", "@Get(':id/logs')", "return this.entityLogs.auditLog"]
+        },
+        {
+          "path": "web/src/Zero2Dashboard.tsx",
+          "contains": ["Corresponding log", "Open log folder", "Open log"]
+        }
+      ],
+      "verification": [
+        {
+          "path": "src/observability/entity-log.service.spec.ts",
+          "contains": ["creates audit detail and a log without protected snapshots"]
+        },
+        {
+          "path": "web/src/Zero2Dashboard.test.tsx",
+          "contains": ["opens a clickable audit entry and its corresponding safe log"]
+        }
+      ],
+      "apiOperations": [
+        "GET /api/v1/audit/{id}",
+        "GET /api/v1/audit/{id}/logs",
+        "GET /api/v1/audit/{id}/logs/{fileName}"
+      ]
+    },
+    {
+      "requirementId": "JOB-ENTITY-LOGS",
+      "status": "DELIVERED",
+      "implementation": [
+        {
+          "path": "src/jobs/jobs.controller.ts",
+          "contains": ["this.entityLogs.jobFolder", "this.entityLogs.jobLog"]
+        },
+        {
+          "path": "web/src/Zero2Dashboard.tsx",
+          "contains": ["Background job details", "Structured log", "Open log folder"]
+        }
+      ],
+      "verification": [
+        {
+          "path": "src/observability/entity-log.service.spec.ts",
+          "contains": ["renders job attempts and safe error codes without subject references or secrets"]
+        },
+        {
+          "path": "web/src/Zero2Dashboard.test.tsx",
+          "contains": ["opens a background job structured log from its detail dialog"]
+        }
+      ],
+      "apiOperations": [
+        "GET /api/v1/jobs/{id}",
+        "GET /api/v1/jobs/{id}/logs",
+        "GET /api/v1/jobs/{id}/logs/{fileName}"
+      ]
+    },
+    {
+      "requirementId": "FILTER-PROFILE-ADMIN-DELETE",
+      "status": "DELIVERED",
+      "implementation": [
+        {
+          "path": "src/configuration/configuration.controller.ts",
+          "contains": ["@Delete('profiles/:profileKey')", "deleteProfile(profileKey, request.user)"]
+        },
+        {
+          "path": "web/src/Zero2Dashboard.tsx",
+          "contains": ["Delete profile", "profile.deletable"]
+        }
+      ],
+      "verification": [
+        {
+          "path": "src/configuration/configuration.service.spec.ts",
+          "contains": ["deletes an administrator-created profile and its cascading saved views", "protects seeded system profiles from deletion"]
+        },
+        {
+          "path": "web/src/Zero2Dashboard.test.tsx",
+          "contains": ["allows deletion only for a user-created filter profile"]
+        }
+      ],
+      "apiOperations": [
+        "DELETE /api/v1/configurations/profiles/{profileKey}"
+      ]
+    },
+    {
+      "requirementId": "C1-ADMIN-CREDENTIALS",
+      "status": "DELIVERED_GUARDED",
+      "implementation": [
+        {
+          "path": "src/clinical-one/clinical-one-credential.service.ts",
+          "contains": ["C1_ADMIN_CREDENTIALS_ENABLED", "this.discoveryCandidates()", "secretAudited: false"]
+        },
+        {
+          "path": "web/src/Zero2Dashboard.tsx",
+          "contains": ["Save runtime credentials", "Auto-find file", "Secret-safe control"]
+        }
+      ],
+      "verification": [
+        {
+          "path": "src/clinical-one/clinical-one-credential.service.spec.ts",
+          "contains": ["writes a restrictive runtime file without returning or auditing the secret", "discovers an exact configured candidate and installs it into the runtime store"]
+        },
+        {
+          "path": "web/src/Zero2Dashboard.test.tsx",
+          "contains": ["keeps credential entry config-gated and never displays the submitted secret"]
+        }
+      ],
+      "apiOperations": [
+        "GET /api/v1/sync/clinical-one/credentials",
+        "POST /api/v1/sync/clinical-one/credentials",
+        "DELETE /api/v1/sync/clinical-one/credentials",
+        "POST /api/v1/sync/clinical-one/credentials/discover"
+      ]
+    },
+    {
+      "requirementId": "C1-MANUAL-SYNC-CONTROL",
+      "status": "DELIVERED_GUARDED",
+      "implementation": [
+        {
+          "path": "CLINICAL_ONE_SYNC_CONTROL.bat",
+          "contains": ["enable-clinical-one-all-subject-test-sync.ps1", "disable-clinical-one-sync.ps1"]
+        },
+        {
+          "path": "scripts/enable-clinical-one-all-subject-test-sync.ps1",
+          "contains": ["ENABLE_ZERO2_ALL_SUBJECT_TEST_SYNC", "No sync was started automatically; automatic scheduling is disabled."]
+        },
+        {
+          "path": "scripts/disable-clinical-one-sync.ps1",
+          "contains": ["DISABLE_ZERO2_CLINICAL_ONE_SYNC", "This stops Clinical One API sync and automatic scheduling."]
+        }
+      ],
+      "verification": [
+        {
+          "path": "scripts/dev-stack.test.mjs",
+          "contains": ["Windows BAT control enables all-subject TEST sync and restores fail-closed without embedded secrets"]
+        }
+      ],
+      "apiOperations": []
+    },
+    {
       "requirementId": "STAGE2-FOUNDATION",
       "status": "FOUNDATION_ONLY",
       "implementation": [
