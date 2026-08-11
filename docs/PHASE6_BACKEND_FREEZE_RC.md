@@ -90,7 +90,7 @@ the effective allowed roles for every controller operation.
 
 The Docker runtime gate logs in with all five demo accounts without printing
 tokens. It tests every distinct route-permission intersection for every role,
-currently 95 real HTTP authorization decisions. Allowed roles must get a
+currently 110 real HTTP authorization decisions. Allowed roles must get a
 controlled non-`401`/non-`403` response below `500`; denied roles must get a
 structured `403` problem response.
 

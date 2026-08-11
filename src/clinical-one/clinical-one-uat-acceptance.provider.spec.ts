@@ -24,12 +24,13 @@ const acceptance: ClinicalOneUatAcceptanceDocument = {
   studyId: '6CB2D67E502542918EEE047B62361193',
   mode: 'test',
   mapping: {
-    mappingVersion: 'zero2-test-stage1-1.0.0.37-v4',
+    mappingVersion: 'zero2-test-stage1-1.0.0.37-v6',
     fingerprint:
-      '55817cf2b4e15f4dd60b619bafddad34e6b61f60f26d82d784c02cc83f489bc5',
+      '4b4f015e1ca032fc14b5595877161e54416ec0eaae785556d378a60fc0b2817b',
     status: 'PUBLISHED',
   },
   evidence: {
+    evidenceType: 'NORMAL_INCREMENTAL',
     reportVersion: 1,
     reportGeneratedAt: '2026-08-08T10:10:00.000Z',
     reportFingerprint: '1'.repeat(64),
@@ -40,9 +41,9 @@ const acceptance: ClinicalOneUatAcceptanceDocument = {
   verification: { allChecksPassed: true, cleanupVerified: true },
   authorizations: {
     manualIncrementalTestSync: true,
-    manualFullTestSync: false,
-    manualReprocessTestSync: false,
-    automaticTestSync: false,
+    manualFullTestSync: true,
+    manualReprocessTestSync: true,
+    automaticTestSync: true,
     productionSync: false,
   },
 };
@@ -183,7 +184,7 @@ describe('ClinicalOneUatAcceptanceProvider', () => {
     }
   });
 
-  it('does not authorize scheduled, FULL, or reprocess API work', async () => {
+  it('keeps the evidence-establishment bypass narrower than normal accepted runtime', async () => {
     const provider = new ClinicalOneUatAcceptanceProvider();
     const original = process.env;
     process.env = controlledEnvironment();
@@ -203,5 +204,37 @@ describe('ClinicalOneUatAcceptanceProvider', () => {
     } finally {
       process.env = original;
     }
+  });
+
+  it('authorizes all customer-approved TEST operations from an accepted record', async () => {
+    const provider = new ClinicalOneUatAcceptanceProvider();
+    jest.spyOn(provider, 'state').mockResolvedValue({
+      accepted: true,
+      controlledUat: false,
+      acceptanceId: acceptance.acceptanceId,
+      fingerprint: 'a'.repeat(64),
+      reason: null,
+      authorizations: { ...acceptance.authorizations },
+    });
+
+    for (const execution of [
+      ClinicalOneSyncExecution.INCREMENTAL,
+      ClinicalOneSyncExecution.FULL,
+      ClinicalOneSyncExecution.REPROCESS,
+    ]) {
+      await expect(
+        provider.assertAuthorized({ ...payload, execution }),
+      ).resolves.toBeUndefined();
+    }
+    await expect(
+      provider.assertAuthorized({ ...payload, trigger: 'SCHEDULED' }),
+    ).resolves.toBeUndefined();
+    await expect(
+      provider.assertAuthorized({
+        ...payload,
+        trigger: 'SCHEDULED',
+        execution: ClinicalOneSyncExecution.FULL,
+      }),
+    ).rejects.toMatchObject({ code: 'AUTOMATIC_SCHEDULE_NOT_APPROVED' });
   });
 });

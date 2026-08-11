@@ -183,6 +183,73 @@ describe('ClinicalOneSyncPersistenceService snapshots', () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
+  it('persists only explicitly approved sensitive source fields', async () => {
+    const { service, transaction } = persistenceHarness();
+
+    await service.persistSnapshot(
+      'run-1',
+      payload,
+      snapshot({
+        observations: [
+          {
+            fieldKey: 'sensitive_email_address',
+            valueType: ValueType.TEXT,
+            isPresent: true,
+            privacyTransform: ClinicalOnePrivacyTransform.NONE,
+            valueText: 'synthetic.patient@example.test',
+          },
+          {
+            fieldKey: 'sensitive_date_of_birth',
+            valueType: ValueType.DATE,
+            isPresent: true,
+            privacyTransform: ClinicalOnePrivacyTransform.NONE,
+            valueDate: new Date('2000-01-01T00:00:00.000Z'),
+          },
+        ],
+      }),
+    );
+
+    expect(
+      transaction.clinicalOneSnapshotObservation.createMany.mock.calls[0][0]
+        .data,
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          fieldKey: 'sensitive_email_address',
+          valueText: 'synthetic.patient@example.test',
+        }),
+        expect.objectContaining({
+          fieldKey: 'sensitive_date_of_birth',
+          valueDate: new Date('2000-01-01T00:00:00.000Z'),
+        }),
+      ]),
+    );
+  });
+
+  it('rejects a sensitive-looking field outside the fixed allowlist', async () => {
+    const { service, prisma } = persistenceHarness();
+
+    await expect(
+      service.persistSnapshot(
+        'run-1',
+        payload,
+        snapshot({
+          observations: [
+            {
+              fieldKey: 'sensitive_unapproved_value',
+              valueType: ValueType.TEXT,
+              isPresent: true,
+              privacyTransform: ClinicalOnePrivacyTransform.NONE,
+              valueText: 'synthetic-value',
+            },
+          ],
+        }),
+      ),
+    ).rejects.toBeInstanceOf(ClinicalOneConfigError);
+
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   it('rejects forbidden DOB fields before persistence', async () => {
     const { service, prisma } = persistenceHarness();
 

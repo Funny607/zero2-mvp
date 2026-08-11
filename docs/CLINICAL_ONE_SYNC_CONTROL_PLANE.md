@@ -61,11 +61,15 @@ Full request:
 { "execution": "FULL" }
 ```
 
-Full discovery intentionally sends no date filters to the documented Events
-endpoint. Its persisted epoch-to-server-time window is audit metadata, not an
-Oracle request filter. A successful full run establishes the incremental
-cursor. A full run is repeated with another `FULL` request, not through the
-finite-window reprocess action.
+Full discovery sends separate `Enrolled` (or the configured new-subject event),
+`DataElement_Change`, and `Visit_Complete` requests for adjacent dated windows
+from `C1_SYNC_FULL_START_UTC` to the run's server time, then deduplicates the
+returned subject IDs. `C1_SYNC_FULL_WINDOW_MINUTES` is capped at 31 days to
+match Oracle's documented month-sized query use case. If `Enrolled` receives
+the ZERO2 validation response, composite discovery tries the documented `New`
+and `Screened` request filters. A successful full run establishes the
+incremental cursor. A full run is repeated with another `FULL` request, not
+through the finite-window reprocess action.
 
 Incremental request:
 
@@ -134,10 +138,11 @@ of:
 - matching study and mode in the control profile, mapping, and client;
 - a complete valid client configuration and exact host allowlists.
 
-The current acceptance schema authorizes only a manual incremental ZERO2 TEST
-run on exact v4. FULL, reprocess, scheduled, and production executions remain
-unapproved. The control plane rejects them before queueing, and the API source
-adapter independently repeats the acceptance check before credential loading.
+The customer-authorised acceptance schema permits manual FULL, INCREMENTAL,
+and REPROCESS plus scheduled INCREMENTAL in the ZERO2 TEST tenant on exact v6.
+Production remains unapproved. The control plane checks each operation before
+queueing, and the API source adapter independently repeats the acceptance check
+before credential loading.
 
 The status endpoint may read non-secret mapping metadata, but it does not return
 or test credentials and does not make a network request. The worker repeats all
@@ -152,7 +157,9 @@ them from the base Compose file. Successful UAT, acceptance-record creation,
 and explicit activation remain separate decisions.
 `docker-compose.c1-manual-test.yml` is the explicit activation profile: it
 mounts the external credential JSON as a Docker secret, pins the accepted
-record/fingerprint, and keeps scheduling false.
+record/fingerprint, and boots with scheduling false. The live activation script
+then selects v6, waits for a verified real FULL sync and sensitive API
+projection, and finally enables the persisted 60-minute schedule.
 
 ## Persistent configuration
 
@@ -182,36 +189,42 @@ page with:
 - source, mapping state, feature gate, and explicit readiness reasons;
 - last successful cursor and active lease state;
 - current run progress and safe error code;
-- full, incremental, retry, and finite-window reprocess actions, each disabled
-  independently when its acceptance authorization is false;
+- full, incremental, retry, and finite-window reprocess actions visible to
+  roles with the corresponding RBAC permission; submission remains enforced by
+  the API readiness and acceptance checks;
 - immutable mapping registry/selection metadata;
 - automatic schedule configuration;
 - durable run history, subject/snapshot counters, and links to job attempts.
 
-No credentials, tokens, raw Oracle responses, or disallowed patient values are
-rendered.
+No credentials, tokens, or arbitrary raw Oracle responses are rendered. The
+separate administrator identity tab intentionally renders the fixed
+customer-authorised direct source field allowlist.
 
 The schedule API, environment parser, database constraint, and both UI pages
 accept only the approved 10, 30, or 60 minute intervals.
 
-## Guarded manual TEST activation
+## Customer-authorised live TEST activation
 
-After a real Batch 7I `PASS` report has been accepted by Batch 7J, run:
+After a real v6 normal-incremental or approved-subject `PASS` report has been
+accepted, run:
 
 ```powershell
 Set-Location "C:\Users\Lu\Downloads\zero2-mvp"
-.\scripts\enable-clinical-one-manual-test-sync.ps1
+.\scripts\enable-clinical-one-live-demo.ps1 -AcceptanceId <acceptance-id>
 ```
 
 The script validates the immutable acceptance record, checks that the
 credential file is outside the repository, refreshes the base stack, mounts
-the file as a Docker secret, and verifies that only manual incremental TEST
-sync is enabled. It never reads or prints the credential contents in
-PowerShell. To remove the secret mount and restore the base gates:
+the file as a Docker secret, completes and validates a real FULL sync, verifies
+the administrator sensitive source projection, and enables 60-minute automatic
+incremental sync. It never prints credential or subject values. To disable the
+schedule, remove the secret mount, and restore the base gates:
 
 ```powershell
-.\scripts\disable-clinical-one-manual-test-sync.ps1
+.\scripts\disable-clinical-one-live-demo.ps1
 ```
+
+See `docs/CLINICAL_ONE_LIVE_DEMO.md` for the complete Windows sequence.
 
 ## Docker/PostgreSQL acceptance
 

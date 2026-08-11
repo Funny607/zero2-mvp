@@ -14,6 +14,7 @@ const EXPECTED_ROLE_PERMISSIONS: Record<
 > = {
   [UserRoleName.ADMIN]: [
     Permission.SUBJECT_READ,
+    Permission.SUBJECT_SENSITIVE_READ,
     Permission.SUBJECT_WRITE,
     Permission.SUBJECT_HISTORY_READ,
     Permission.IMPORT_MANAGE,

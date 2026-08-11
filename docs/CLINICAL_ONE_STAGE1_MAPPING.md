@@ -1,10 +1,11 @@
 # Clinical One Stage 1 versioned mapping
 
-Status: immutable mappings `v1`, `v2`, `v3`, and the Batch 7H approval revision
-`v4` are implemented and metadata-validated. `v1` through `v3` remain `DRAFT`;
-`v4` is `PUBLISHED` with no activation blockers. Publication does not activate
-the API: the default runtime still selects `v1`, and both API and schedule gates
-remain false.
+Status: immutable mappings `v1` through `v6` are implemented and
+metadata-validated. `v1` through `v3` remain `DRAFT`; `v4` preserves the
+published Stage 1 baseline, `v5` adds the direct sensitive field allowlist,
+and customer-authorised `v6` is the live TEST mapping. Publication does not
+activate the API: the default runtime still
+selects `v1`, and both API and schedule gates remain false.
 
 ## Delivered in this batch
 
@@ -19,10 +20,15 @@ remain false.
 - A Batch 7H approval revision at
   `config/clinical-one/zero2-test-stage1-1.0.0.37-v4.json`; it is `PUBLISHED`,
   has no activation blockers, and does not rewrite `v1`, `v2`, or `v3`.
-- 25 allowlisted Clinical One source questions identified by stable visit,
+- A strict `v5` extension that preserves `v4` and adds the customer-authorised
+  identity/contact/care-team source allowlist.
+- A strict `v6` extension that preserves `v5`, keeps the approved
+  `EARLIEST_REPEAT` consent selection rule, and stores the Clinical One choice
+  values `Yes`, `No`, and `Pending` without coercing them to booleans.
+- 36 allowlisted Clinical One source questions identified by stable visit,
   form, and item IDs.
-- 30 typed snapshot outputs: Registration Date plus the 29 existing Stage 1
-  C1/derived field definitions. NSC remains dashboard-owned and is not mapped.
+- 44 typed snapshot outputs: the 30 existing Stage 1 observations plus 14
+  fixed sensitive source observations. NSC remains dashboard-owned.
 - A mapping fingerprint, immutable in-process mapping registry, and duplicate
   version rejection.
 - Strict rejection of unknown mapping properties, duplicate IDs, missing source
@@ -32,9 +38,9 @@ remain false.
 - A pure API-response mapping engine for direct values, repeated consent,
   patient-event cohort logic, sample-purpose repeats, V3 verification status,
   removal/clearing, and event visibility.
-- Immediate presence-only conversion for oncologist, oncologist email,
-  state/country, and postcode. Their source values are never returned in a
-  snapshot observation.
+- The general Stage 1 projection continues to use presence-only values for
+  oncologist/email/state/postcode. The 14 direct v5/v6 observations are skipped by
+  that projection and are returned only through the administrator profile API.
 
 No Subject Data file or patient record is required by the validator or tests.
 
@@ -44,18 +50,18 @@ The checked-in mapping was validated against the supplied metadata files:
 
 | Evidence | SHA-256 |
 | --- | --- |
-| `studydesign(2).json` | `f41596033d916c278d215e37448f6176330ffb0c49e7116590990c17f06fbbb7` |
-| `tgt_visit_form_question(2).csv` | `329644ee0de645a9ba5ab96ba5fcdd00242f19af39e756fe329bf8961117e6fc` |
+| `studydesign(4).json` | `f41596033d916c278d215e37448f6176330ffb0c49e7116590990c17f06fbbb7` |
+| `tgt_visit_form_question(5).csv` | `329644ee0de645a9ba5ab96ba5fcdd00242f19af39e756fe329bf8961117e6fc` |
 
-All 25 configured visit/form/item tuples occurred exactly once in the visit
-map. All 25 items also matched form ID, form title, item refname, question
+All 36 v6 visit/form/item tuples occurred exactly once in the visit map. All 36
+items also matched form ID, form title, item refname, question
 label, question type, and study version `1.0.0.37` in the study-design export.
 
 Run the same validation against an approved metadata export:
 
 ```bash
 npm run c1:mapping:validate -- \
-  --mapping config/clinical-one/zero2-test-stage1-1.0.0.37-v4.json \
+  --mapping config/clinical-one/zero2-test-stage1-1.0.0.37-v6.json \
   --study-design /secure/path/studydesign.json \
   --visit-map /secure/path/tgt_visit_form_question.csv
 ```
@@ -109,16 +115,17 @@ Unknown API items are ignored and never copied to observations. A latest
 `REMOVED`, `CLEARED`, or `DELETED` operation produces no current observation,
 so snapshot replacement can remove the previous value.
 
-## Normal runtime deliberately not enabled
+## Checked-in runtime deliberately fail-closed
 
 - no OAuth or Clinical One request during Batch 7H/7I development testing;
-- no completed manual real-tenant UAT yet;
-- no persistent runtime selection of published `v4`;
+- no fabricated or tracked final real-tenant acceptance evidence;
+- no persistent base-runtime selection of published `v6`;
 - no enabled API or scheduler gate;
 - no Stage 2 mapping.
 
 The existing API client is composed with this mapping's required item IDs and
 association visit IDs behind a separate runtime gate. Sanitized snapshots are
 now projected into the Stage 1 effective-field and status models. Batch 7I
-provides a one-time controlled UAT runner, but real API use remains disabled in
-the base runtime pending that local result and a separate activation decision.
+provides controlled real UAT runners. An accepted PASS plus the explicit
+live-demo activation script selects v6, performs a verified FULL run, and
+enables the TEST schedule; the base runtime remains fail-closed.

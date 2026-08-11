@@ -31,13 +31,14 @@ payload, or real clinical value is checked in or returned by the control API.
 
 | Execution | Discovery window | Cursor on success | Intended use |
 | --- | --- | --- | --- |
-| `FULL` | Oracle Events request has no date filters | Establish/advance | Initial load or deliberate complete refresh |
+| `FULL` | Server-owned study start through current time, split into dated API windows of at most 31 days | Establish/advance | Initial load or deliberate complete refresh |
 | `INCREMENTAL` | Last successful cursor minus overlap through current server UTC second | Advance only after complete success | Manual or scheduled routine sync |
 | `REPROCESS` | Explicit finite timezone-aware window | Never change | Replay a historical window under the selected mapping |
 
-The epoch-to-current window persisted for a full run is operational audit and
-deduplication metadata. It is not sent to Oracle. A full run is repeated with a
-new `FULL` request; the run-level reprocess action accepts only prior finite
+The study-start-to-current window persisted for a full run is also its
+operational audit and deduplication range. The adapter sends that range to
+Oracle as adjacent bounded requests. A full run is repeated with a new `FULL`
+request; the run-level reprocess action accepts only prior finite
 incremental/reprocess windows.
 
 ## Idempotency and recovery

@@ -14,7 +14,7 @@ web application and same-origin API proxy:
 3. owner-scoped saved-view create/apply/export/delete;
 4. synthetic CSV import and durable terminal success;
 5. administrator-managed local user update/reset/deactivation;
-6. Clinical One fail-closed presentation and disabled sync controls;
+6. Clinical One standby presentation with customer-approved operator controls;
 7. NCC Monitor navigation and action boundary;
 8. Read Only navigation, export, and NSC-write boundary;
 9. mobile navigation plus dialog focus, Escape, and focus restoration.
@@ -45,7 +45,7 @@ Install dependencies and Chromium once:
 
 ```powershell
 Set-Location "C:\Users\Lu\Downloads\zero2-mvp"
-npm install
+npm ci
 npm run browser:install
 ```
 

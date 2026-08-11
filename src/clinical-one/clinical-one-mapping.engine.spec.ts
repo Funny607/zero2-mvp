@@ -5,8 +5,14 @@ import {
   mapClinicalOneObservations,
   mapClinicalOneSubjectSnapshot,
 } from './clinical-one-mapping.engine';
-import { parseClinicalOneMappingDocument } from './clinical-one-mapping';
-import { ClinicalOneMappingSource } from './clinical-one-mapping.types';
+import {
+  loadClinicalOneMappingFile,
+  parseClinicalOneMappingDocument,
+} from './clinical-one-mapping';
+import {
+  ClinicalOneMappingDocument,
+  ClinicalOneMappingSource,
+} from './clinical-one-mapping.types';
 import {
   ClinicalOneFormAssociation,
   ClinicalOneItem,
@@ -42,6 +48,18 @@ const publishedMapping = parseClinicalOneMappingDocument(
     ),
   ),
 );
+let currentPublishedMapping: ClinicalOneMappingDocument;
+
+beforeAll(async () => {
+  currentPublishedMapping = await loadClinicalOneMappingFile(
+    join(
+      process.cwd(),
+      'config',
+      'clinical-one',
+      'zero2-test-stage1-1.0.0.37-v6.json',
+    ),
+  );
+});
 
 function source(sourceKey: string): ClinicalOneMappingSource {
   return mapping.sources.find((entry) => entry.sourceKey === sourceKey)!;
@@ -93,6 +111,27 @@ function mappedValues(
     studyVersion: STUDY_VERSION,
     items,
     associationDataElements,
+    formAssociations: [],
+  });
+  return {
+    observations,
+    values: Object.fromEntries(
+      observations.map((observation) => [
+        observation.fieldKey,
+        observation.valueText ??
+          observation.valueDate ??
+          observation.valueNumber ??
+          observation.valueBoolean,
+      ]),
+    ),
+  };
+}
+
+function mappedCurrentValues(items: ClinicalOneItem[]) {
+  const observations = mapClinicalOneObservations(currentPublishedMapping, {
+    studyVersion: STUDY_VERSION,
+    items,
+    associationDataElements: [],
     formAssociations: [],
   });
   return {
@@ -191,6 +230,218 @@ describe('Clinical One versioned mapping engine', () => {
       germline_consent_monitoring_status: 'Pending',
       germline_consent_delegated: true,
     });
+  });
+
+  it('preserves Pending from the earliest TEST-SUBJECT-138 main-consent repeat', () => {
+    const choice = (value: string, label: string) =>
+      JSON.stringify([{ value, label }]);
+    const { observations, values } = mappedCurrentValues([
+      v2('consent_type', choice('1', 'ZERO2 Consent Form'), {
+        repeatSequenceNumber: 1,
+      }),
+      v2('consent_delegated', choice('3', 'Pending'), {
+        repeatSequenceNumber: 1,
+      }),
+      v2(
+        'consent_type',
+        choice('2', 'Return of Genetic Cancer Risk Results Consent Form'),
+        { repeatSequenceNumber: 2 },
+      ),
+      v2('consent_delegated', choice('1', 'Yes'), {
+        repeatSequenceNumber: 2,
+      }),
+      v2('consent_type', choice('1', 'ZERO2 Consent Form'), {
+        repeatSequenceNumber: 3,
+      }),
+      v2('consent_delegated', choice('1', 'Yes'), {
+        repeatSequenceNumber: 3,
+      }),
+    ]);
+
+    expect(values).toMatchObject({
+      main_consent_delegated: 'Pending',
+      germline_consent_delegated: 'Yes',
+    });
+    expect(
+      observations.find(
+        (observation) =>
+          observation.fieldKey === 'main_consent_delegated',
+      ),
+    ).toMatchObject({
+      valueType: 'TEXT',
+      valueText: 'Pending',
+    });
+  });
+
+  it('decodes the real Clinical One choice JSON contract for direct and repeated fields', () => {
+    const choice = (value: string, label: string) =>
+      JSON.stringify([{ value, label }]);
+    const { values } = mappedValues([
+      v2('registration_monitoring', choice('2', 'Pending')),
+      v2('consent_type', choice('1', 'ZERO2 Consent Form'), {
+        repeatSequenceNumber: 2,
+      }),
+      v2('consent_monitoring', choice('2', 'Pending'), {
+        repeatSequenceNumber: 2,
+      }),
+      v2('consent_delegated', choice('1', 'Yes'), {
+        repeatSequenceNumber: 2,
+      }),
+      v2('tumour_associated', choice('1', 'Yes'), {
+        repeatSequenceNumber: 3,
+      }),
+      v2('registration_cohort', choice('3', 'Cohort 3'), {
+        repeatSequenceNumber: 3,
+      }),
+      v2('cohort_still_appropriate', choice('2', 'No'), {
+        repeatSequenceNumber: 3,
+      }),
+      v2('updated_cohort', choice('4', 'Cohort 4'), {
+        repeatSequenceNumber: 3,
+      }),
+    ]);
+
+    expect(values).toMatchObject({
+      registration_monitoring_status: 'Pending',
+      main_consent_type: 'ZERO2 Consent Form',
+      main_consent_monitoring_status: 'Pending',
+      main_consent_delegated: true,
+      cohort_at_registration: 'Cohort 3',
+      confirmed_cohort: 'Cohort 4',
+    });
+    expect(JSON.stringify(values)).not.toContain('[{');
+  });
+
+  it('decodes a boolean from the encoded choice value when its label is non-semantic', () => {
+    const { values } = mappedValues([
+      v2(
+        'consent_type',
+        '[{"value":"1","label":"ZERO2 Consent Form"}]',
+        { repeatSequenceNumber: 2 },
+      ),
+      v2(
+        'consent_delegated',
+        '[{"value":"Yes","label":"Selected"}]',
+        { repeatSequenceNumber: 2 },
+      ),
+    ]);
+
+    expect(values.main_consent_delegated).toBe(true);
+  });
+
+  it('fails closed when a boolean choice label and encoded value conflict', () => {
+    let conflict: unknown;
+    try {
+      mappedValues([
+        v2(
+          'consent_type',
+          '[{"value":"1","label":"ZERO2 Consent Form"}]',
+          { repeatSequenceNumber: 2 },
+        ),
+        v2(
+          'consent_delegated',
+          '[{"value":"Yes","label":"No"}]',
+          { repeatSequenceNumber: 2 },
+        ),
+      ]);
+    } catch (error) {
+      conflict = error;
+    }
+
+    expect(conflict).toBeInstanceOf(ClinicalOneContractError);
+    expect(conflict).toMatchObject({
+      contractCode: 'MAPPED_BOOLEAN_AMBIGUOUS_MAIN_CONSENT_DELEGATED',
+    });
+  });
+
+  it('matches choice selectors by either their label or encoded value', () => {
+    const { values } = mappedValues([
+      v2('tumour_associated', '[{"value":"Yes","label":"Selected"}]', {
+        repeatSequenceNumber: 1,
+      }),
+      v2(
+        'registration_cohort',
+        '[{"value":"3","label":"Cohort 3: Primary CNS tumours"}]',
+        { repeatSequenceNumber: 1 },
+      ),
+    ]);
+
+    expect(values.cohort_at_registration).toBe(
+      'Cohort 3: Primary CNS tumours',
+    );
+  });
+
+  it('fails closed for malformed structured choice values', () => {
+    let incomplete: unknown;
+    try {
+      mappedValues([v2('registration_monitoring', '[{"value":"2"}]')]);
+    } catch (error) {
+      incomplete = error;
+    }
+    expect(incomplete).toBeInstanceOf(ClinicalOneContractError);
+    expect(incomplete).toMatchObject({
+      contractCode:
+        'CHOICE_ENTRY_INVALID_REGISTRATION_MONITORING',
+    });
+
+    let invalidJson: unknown;
+    try {
+      mappedValues([v2('registration_monitoring', '[invalid-json')]);
+    } catch (error) {
+      invalidJson = error;
+    }
+    expect(invalidJson).toBeInstanceOf(ClinicalOneContractError);
+    expect(invalidJson).toMatchObject({
+      contractCode:
+        'CHOICE_JSON_INVALID_REGISTRATION_MONITORING',
+    });
+  });
+
+  it('treats empty Clinical One choice envelopes as unanswered values', () => {
+    const emptyArray = mappedValues([
+      v2('registration_monitoring', '[]'),
+      v2('consent_type', '[]', { repeatSequenceNumber: 1 }),
+      v2('consent_type', '[{"value":"1","label":"ZERO2 Consent Form"}]', {
+        repeatSequenceNumber: 2,
+      }),
+      v2('consent_monitoring', '[{"value":"2","label":"Pending"}]', {
+        repeatSequenceNumber: 2,
+      }),
+    ]);
+
+    expect(emptyArray.values).not.toHaveProperty(
+      'registration_monitoring_status',
+    );
+    expect(emptyArray.values).toMatchObject({
+      main_consent_type: 'ZERO2 Consent Form',
+      main_consent_monitoring_status: 'Pending',
+    });
+
+    const clearedPlaceholder = mappedValues([
+      v2('registration_monitoring', '[{"value":null,"label":null}]'),
+    ]);
+    expect(clearedPlaceholder.values).not.toHaveProperty(
+      'registration_monitoring_status',
+    );
+  });
+
+  it('does not match a repeat selector whose latest operation removed the value', () => {
+    const { values } = mappedValues([
+      v2('consent_type', 'ZERO2 Consent Form', {
+        repeatSequenceNumber: 1,
+        operationType: 'CREATED',
+        transactionStart: '2026-07-01T00:00:00.000Z',
+      }),
+      v2('consent_type', 'ZERO2 Consent Form', {
+        repeatSequenceNumber: 1,
+        operationType: 'REMOVED',
+        transactionStart: '2026-07-02T00:00:00.000Z',
+      }),
+      v2('consent_monitoring', 'Pending', { repeatSequenceNumber: 1 }),
+    ]);
+
+    expect(values).not.toHaveProperty('main_consent_type');
+    expect(values).not.toHaveProperty('main_consent_monitoring_status');
   });
 
   it('selects the tumour-linked patient event and captures V3 verification', () => {
@@ -340,6 +591,32 @@ describe('Clinical One versioned mapping engine', () => {
       new Date('2026-07-01T00:00:00.000Z'),
     );
     expect(JSON.stringify(values)).not.toContain('Synthetic Last Name');
+  });
+
+  it('uses versionStart for registration date when transactionStart is absent', () => {
+    const { values } = mappedValues([
+      v2('registration_last_name', 'Synthetic Last Name', {
+        operationType: 'CREATED',
+        transactionStart: undefined,
+        versionStart: '2026-07-03T04:05:06.000Z',
+      }),
+    ]);
+
+    expect(values.registration_date).toEqual(
+      new Date('2026-07-03T04:05:06.000Z'),
+    );
+  });
+
+  it('ignores an undocumented timezone-free versionStart fallback', () => {
+    const { values } = mappedValues([
+      v2('registration_last_name', 'Synthetic Last Name', {
+        operationType: 'CREATED',
+        transactionStart: undefined,
+        versionStart: '2026-07-03T04:05:06.000',
+      }),
+    ]);
+
+    expect(values).not.toHaveProperty('registration_date');
   });
 
   it('does not retain an older value when the latest source operation removes it', () => {

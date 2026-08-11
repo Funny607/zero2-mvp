@@ -43,7 +43,7 @@ function input(discoveredSubjects = 1) {
       source: 'API',
       execution: 'INCREMENTAL',
       trigger: 'MANUAL',
-      mappingVersion: 'zero2-test-stage1-1.0.0.37-v4',
+      mappingVersion: 'zero2-test-stage1-1.0.0.37-v6',
       windowStart: '2026-08-08T09:50:00.000Z',
       windowEnd: '2026-08-08T10:00:00.000Z',
       finishedAt: '2026-08-08T10:00:05.000Z',

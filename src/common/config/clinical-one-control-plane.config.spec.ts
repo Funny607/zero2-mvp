@@ -15,6 +15,8 @@ describe('Clinical One control-plane configuration', () => {
       mappingVersion: 'fixture-v1',
       scheduleEnabled: false,
       intervalMinutes: 60,
+      fullSyncStartUtc: new Date('2023-01-01T00:00:00.000Z'),
+      fullSyncWindowMinutes: 44_640,
     });
   });
 
@@ -53,5 +55,28 @@ describe('Clinical One control-plane configuration', () => {
         C1_SYNC_INTERVAL_MINUTES: '15',
       }),
     ).toThrow('must be 10, 30, or 60');
+  });
+
+  it('accepts an explicit full-sync start and validates full event windows', () => {
+    expect(
+      getClinicalOneControlPlaneDefaults({
+        NODE_ENV: 'test',
+        C1_SYNC_FULL_START_UTC: '2026-03-20T00:00:00.000Z',
+        C1_SYNC_FULL_WINDOW_MINUTES: '1440',
+      }),
+    ).toMatchObject({
+      fullSyncStartUtc: new Date('2026-03-20T00:00:00.000Z'),
+      fullSyncWindowMinutes: 1440,
+    });
+    expect(() =>
+      getClinicalOneControlPlaneDefaults({
+        C1_SYNC_FULL_START_UTC: '2026-03-20',
+      }),
+    ).toThrow('C1_SYNC_FULL_START_UTC');
+    expect(() =>
+      getClinicalOneControlPlaneDefaults({
+        C1_SYNC_FULL_WINDOW_MINUTES: '44641',
+      }),
+    ).toThrow('C1_SYNC_FULL_WINDOW_MINUTES');
   });
 });

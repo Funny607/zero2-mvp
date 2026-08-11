@@ -83,7 +83,7 @@ const EXPECTED_BROWSER_JOURNEYS = Object.freeze([
   'ADMIN_SAVED_VIEW_LIFECYCLE',
   'ADMIN_CSV_IMPORT_DURABLE_JOB',
   'ADMIN_LOCAL_USER_LIFECYCLE',
-  'CLINICAL_ONE_FAIL_CLOSED_PRESENTATION',
+  'CLINICAL_ONE_OPERATOR_CONTROLS',
   'NCC_MONITOR_ROLE_BOUNDARY',
   'READ_ONLY_ROLE_BOUNDARY',
   'RESPONSIVE_KEYBOARD_MODAL',
@@ -95,6 +95,13 @@ const EXPECTED_APPLICATION_OPERATIONS_CHECKS = Object.freeze([
   'LOGIN_RATE_LIMIT_ENFORCED',
   'SAFE_METRICS_AND_ALERTS',
   'REQUEST_CORRELATION_PRESENT',
+]);
+
+const EXPECTED_APPROVED_CLINICAL_ONE_TEST_OPERATIONS = Object.freeze([
+  'MANUAL_FULL_TEST',
+  'MANUAL_INCREMENTAL_TEST',
+  'MANUAL_REPROCESS_TEST',
+  'AUTOMATIC_INCREMENTAL_TEST',
 ]);
 
 const DENIED_REPORT_KEYS = new Set([
@@ -212,6 +219,10 @@ function validateReleaseBoundary(documents, errors) {
   if (delivery?.clinicalOneNormalIncremental !== scope?.clinicalOneActivation?.normalIncrementalAcceptance) {
     add(errors, 'Release Clinical One incremental state must match the product scope.');
   }
+  if (delivery?.clinicalOneCustomerAuthorisation !== 'APPROVED_TEST_LIVE_SYNC'
+      || scope?.clinicalOneActivation?.customerAuthorization !== 'APPROVED_TEST_LIVE_SYNC') {
+    add(errors, 'Customer-authorised Clinical One TEST live sync must remain explicit.');
+  }
   if (delivery?.clinicalOneCheckedInRuntime !== 'FAIL_CLOSED'
       || scope?.clinicalOneActivation?.checkedInRuntime !== 'FAIL_CLOSED') {
     add(errors, 'The checked-in Clinical One runtime must remain fail-closed.');
@@ -222,8 +233,11 @@ function validateReleaseBoundary(documents, errors) {
   if (delivery?.productionPlatform !== 'EXCLUDED') {
     add(errors, 'Organisation production-platform ownership must remain excluded.');
   }
-  if ((scope?.clinicalOneActivation?.currentlyApprovedRealApiOperations ?? []).length !== 0) {
-    add(errors, 'No real Clinical One operation may be claimed by this source candidate.');
+  if (!arraysEqual(
+    scope?.clinicalOneActivation?.currentlyApprovedRealApiOperations,
+    EXPECTED_APPROVED_CLINICAL_ONE_TEST_OPERATIONS,
+  )) {
+    add(errors, 'Release scope must retain the exact customer-approved Clinical One TEST operation set.');
   }
 
   if (release?.artifact?.kind !== 'COMPLETE_COMMITTED_SOURCE') {
@@ -296,7 +310,12 @@ function validateReleaseBoundary(documents, errors) {
   }
   const incremental = release?.evidence?.clinicalOneNormalIncremental;
   if (incremental?.requiredForThisSourceCandidate !== false
-      || incremental?.currentState !== 'PENDING_EVENT_EVIDENCE') {
+      || incremental?.currentState !== 'PENDING_EVENT_EVIDENCE'
+      || incremental?.customerAuthorisation !== 'APPROVED_TEST_LIVE_SYNC'
+      || !arraysEqual(
+        incremental?.approvedOperations,
+        EXPECTED_APPROVED_CLINICAL_ONE_TEST_OPERATIONS,
+      )) {
     add(errors, 'External incremental evidence must remain pending and non-blocking only while fail-closed.');
   }
 
@@ -322,7 +341,9 @@ function validateReleaseBoundary(documents, errors) {
       || qualification?.applicationOperationsEvidenceCommand !== 'npm run observability:uat:check'
       || qualification?.evidenceCommand !== 'npm run release:check -- --latest-report --latest-browser-report --latest-operations-report'
       || qualification?.windowsCommand !== 'scripts/verify_product_rc.ps1'
-      || qualification?.packageCommand !== 'npm run release:package') {
+      || qualification?.packageCommand !== 'npm run release:package'
+      || qualification?.clinicalOneLiveActivationCommand !== 'scripts/enable-clinical-one-live-demo.ps1'
+      || qualification?.clinicalOneLiveDeactivationCommand !== 'scripts/disable-clinical-one-live-demo.ps1') {
     add(errors, 'Product release qualification commands have drifted.');
   }
   if (documents.traceability?.scopeId !== release?.scopeId) {

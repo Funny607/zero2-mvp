@@ -1,6 +1,7 @@
 param(
   [string]$BaseUrl = "http://localhost:3000",
-  [string]$PythonPath = ""
+  [string]$PythonPath = "",
+  [switch]$AllowPersistentDatabase
 )
 
 $ErrorActionPreference = "Stop"
@@ -13,6 +14,24 @@ if (-not (Test-Path -LiteralPath $RequirementsPath -PathType Leaf)) {
 }
 if (-not (Test-Path -LiteralPath $TestsPath -PathType Container)) {
   throw "Extended-test suite directory not found: $TestsPath"
+}
+
+$IsolatedStack = $env:ZERO2_ISOLATED_TEST_STACK -eq "1"
+if (-not $IsolatedStack -and -not $AllowPersistentDatabase) {
+  throw @"
+The extended API pack creates synthetic subjects, imports, jobs, audit entries,
+and configuration records. It will not run against an unconfirmed persistent
+database.
+
+Use the isolated runner instead:
+  .\zero2_extended_test_pack\run_isolated_tests.ps1
+
+Only when the selected database is explicitly disposable may you add:
+  -AllowPersistentDatabase
+"@
+}
+if (-not $IsolatedStack) {
+  Write-Warning "Persistent-database test mode explicitly enabled; synthetic records will be retained."
 }
 
 if (-not $PythonPath) {

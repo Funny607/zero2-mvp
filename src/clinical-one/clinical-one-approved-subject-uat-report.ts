@@ -36,6 +36,28 @@ interface ClinicalOneApprovedSubjectUatCheck {
   outcome: ClinicalOneApprovedSubjectUatCheckOutcome;
 }
 
+export const CLINICAL_ONE_APPROVED_SUBJECT_UAT_CHECKS = Object.freeze([
+  'PUBLISHED_V6_MAPPING_VERIFIED',
+  'API_RUNTIME_READY',
+  'AUTOMATIC_SCHEDULE_DISABLED',
+  'EXACT_APPROVED_TEST_SUBJECT_SELECTED',
+  'MANUAL_APPROVED_SUBJECT_REPROCESS_SUCCEEDED',
+  'WINDOW_BOUNDED',
+  'EXACTLY_ONE_SUBJECT_PROCESSED',
+  'RUN_COUNTERS_CONSISTENT',
+  'SINGLE_JOB_ATTEMPT_WITHOUT_RECORDED_ERRORS',
+  'SUBJECT_SNAPSHOT_AND_STAGE1_PROJECTION_SUCCEEDED',
+  'NORMAL_INCREMENTAL_CURSOR_UNCHANGED',
+  'DASHBOARD_LAST_SYNC_UPDATED',
+  'MANUAL_ENQUEUE_AUDITED',
+  'CONTROL_CHANGES_AUDITED',
+  'API_GATE_DISABLED_AFTER_UAT',
+  'SCHEDULE_DISABLED_AFTER_UAT',
+  'MAPPING_SELECTION_RESTORED',
+  'CONTAINER_CREDENTIALS_AND_SELECTOR_REMOVED',
+  'PROCESS_CREDENTIALS_AND_SELECTOR_RESTORED',
+] as const);
+
 function check(
   name: string,
   passed: boolean,
@@ -93,7 +115,7 @@ export function buildClinicalOneApprovedSubjectUatReport(
     dashboardLastSync !== null &&
     dashboardLastSync >= finishedAt;
   const checks: ClinicalOneApprovedSubjectUatCheck[] = [
-    check('PUBLISHED_V4_MAPPING_VERIFIED', input.mappingVerified),
+    check('PUBLISHED_V6_MAPPING_VERIFIED', input.mappingVerified),
     check('API_RUNTIME_READY', input.runtimeReady),
     check('AUTOMATIC_SCHEDULE_DISABLED', input.scheduleDisabledDuringRun),
     check('EXACT_APPROVED_TEST_SUBJECT_SELECTED', input.approvedSubjectSelected),

@@ -57,7 +57,13 @@ try {
     WaitTimeoutSeconds = $WaitTimeoutSeconds
   }
   if ($SkipBuild) { $stackArguments["SkipBuild"] = $true }
-  if (-not $SkipExtendedTests) { $stackArguments["RunExtendedTests"] = $true }
+  if (-not $SkipExtendedTests) {
+    $stackArguments["RunExtendedTests"] = $true
+    # The release-candidate runtime is itself an acceptance environment. Make
+    # its intentional synthetic writes explicit instead of bypassing the
+    # persistent-database safeguard silently.
+    $stackArguments["AllowPersistentTestData"] = $true
+  }
   & "$PSScriptRoot\verify_docker_stack.ps1" @stackArguments
   Assert-LastExitCode "Main Docker/PostgreSQL acceptance"
 

@@ -168,13 +168,16 @@ test('ADMIN_LOCAL_USER_LIFECYCLE', async ({ page }) => {
   await assertNoWorkspaceAlert(page);
 });
 
-test('CLINICAL_ONE_FAIL_CLOSED_PRESENTATION', async ({ page }) => {
+test('CLINICAL_ONE_OPERATOR_CONTROLS', async ({ page }) => {
   await login(page, accounts.admin);
   await navigate(page, 'Synchronisation');
-  await expect(page.getByText('Clinical One API is safely disabled')).toBeVisible();
+  await expect(page.getByText('Clinical One API is currently disabled')).toBeVisible();
   await expect(page.getByText('Safely Disabled', { exact: true }).first()).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Incremental sync' })).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Full sync' })).toBeDisabled();
+  await expect(page.getByText('Full synchronisation controls')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Incremental sync' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Full sync' })).toBeEnabled();
+  await expect(page.getByLabel('Interval')).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save and enable' })).toBeEnabled();
   await assertNoWorkspaceAlert(page);
 
   await navigate(page, 'System health');
@@ -193,8 +196,11 @@ test('NCC_MONITOR_ROLE_BOUNDARY', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'User administration', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Audit', exact: true })).toHaveCount(0);
   await navigate(page, 'Synchronisation');
-  await expect(page.getByText('Clinical One API is safely disabled')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Incremental sync' })).toBeDisabled();
+  await expect(page.getByText('Clinical One API is currently disabled')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Incremental sync' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Full sync' })).toBeEnabled();
+  await expect(page.getByLabel('Interval')).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Save and enable' })).toHaveCount(0);
   await assertNoWorkspaceAlert(page);
 });
 

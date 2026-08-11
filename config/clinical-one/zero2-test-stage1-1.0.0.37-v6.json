@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "mappingVersion": "zero2-test-stage1-1.0.0.37-v6",
+  "extends": "zero2-test-stage1-1.0.0.37-v5",
+  "status": "PUBLISHED",
+  "activationBlockers": [],
+  "sourceAdditions": [],
+  "fieldAdditions": [],
+  "fieldOverrides": [
+    {
+      "fieldKey": "main_consent_delegated",
+      "label": "Main Consent Discussion Delegated",
+      "valueType": "TEXT",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "REPEAT_MATCH",
+        "sourceKey": "consent_delegated",
+        "valueSource": "V2_VALUE",
+        "selectorSourceKey": "consent_type",
+        "acceptedValues": [
+          "ZERO2 Consent Form",
+          "ZERO2 Consent Form - Histiocytic Disorders",
+          "ZERO2 Consent Form - Vascular Anomalies"
+        ],
+        "take": "EARLIEST_REPEAT"
+      }
+    },
+    {
+      "fieldKey": "germline_consent_delegated",
+      "label": "Germline Consent Discussion Delegated",
+      "valueType": "TEXT",
+      "enabled": true,
+      "privacyTransform": "NONE",
+      "verificationRule": "NONE",
+      "strategy": {
+        "kind": "REPEAT_MATCH",
+        "sourceKey": "consent_delegated",
+        "valueSource": "V2_VALUE",
+        "selectorSourceKey": "consent_type",
+        "acceptedValues": [
+          "Return of Genetic Cancer Risk Results Consent Form"
+        ],
+        "take": "EARLIEST_REPEAT"
+      }
+    }
+  ]
+}

@@ -40,13 +40,13 @@ used for authorization.
 
 ## 2. Roles
 
-| Role | Subjects | Approved subject writes | Subject history | Stage 2 reports | Import/jobs | Configuration | Personal saved filters | Export | Global audit | Clinical One sync | Local users | Operations |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `ADMIN` | Read | Yes | Yes | Read/rebuild | Manage | Manage | Own only | Yes | Yes | Manage | Manage | Read |
-| `DATA_MANAGER` | Read | No | No | Read/rebuild | Manage | Read/query | Own only | Yes | No | No | No | No |
-| `NCC_MONITOR` | Read | Yes | Yes | Read | No | Read/query | Own only | Yes | No | Read/trigger | No | No |
-| `AUDITOR` | Read | No | Yes | Read | No | Read/query | Own only | No | Yes | No | No | No |
-| `READ_ONLY` | Read | No | No | Read | No | Read/query | Own only | No | No | No | No | No |
+| Role | Subjects | Direct source fields | Approved subject writes | Subject history | Stage 2 reports | Import/jobs | Configuration | Personal saved filters | Export | Global audit | Clinical One sync | Local users | Operations |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `ADMIN` | Read | Direct/read-only | Yes | Yes | Read/rebuild | Manage | Manage | Own only | Yes | Yes | Manage | Manage | Read |
+| `DATA_MANAGER` | Read | No | No | No | Read/rebuild | Manage | Read/query | Own only | Yes | No | No | No | No |
+| `NCC_MONITOR` | Read | No | Yes | Yes | Read | No | Read/query | Own only | Yes | No | Read/trigger | No | No |
+| `AUDITOR` | Read | No | No | Yes | Read | No | Read/query | Own only | No | Yes | No | No | No |
+| `READ_ONLY` | Read | No | No | No | Read | No | Read/query | Own only | No | No | No | No | No |
 
 Authorization is permission-based. The role names are demonstration defaults;
 the permission map is centralized in `src/common/auth/permission.ts` so future
@@ -176,6 +176,7 @@ Common status codes:
 | `GET` | `/subjects` | Authenticated | Search/filter subject list |
 | `GET` | `/subjects/stage-definitions/stage1` | Authenticated | Read provisional Stage 1 field/rule metadata |
 | `GET` | `/subjects/:id` | Authenticated | Subject detail |
+| `GET` | `/subjects/:id/sensitive-source-fields` | Admin | Direct read-only Clinical One identity/contact/care-team values |
 | `GET` | `/subjects/:id/stages/:stageKey` | Authenticated | Typed stage projection and status |
 | `PATCH` | `/subjects/:id/manual-fields` | Admin/Monitor | Set or clear NSC |
 | `GET` | `/subjects/:id/assignment-history` | Admin/Monitor/Auditor | Paginated safe NSC history |
@@ -653,6 +654,24 @@ Returns:
 
 `fields` is the canonical de-duplicated effective-field collection.
 `monitoringValues` is currently a compatibility alias of the same collection.
+
+### `GET /subjects/:id/sensitive-source-fields`
+
+Permission: `subject:sensitive:read` (`ADMIN` only). The route returns the
+customer-authorised direct source values for a fixed allowlist: first/last
+name, date of birth, MRN, phone, email, town/city, state/country, postcode,
+current hospital, oncologist name, and oncologist email. Values are not masked.
+The preferred source is the latest v6 Clinical One API snapshot; before a v6
+snapshot exists, the endpoint can read exact matching rows from the imported C1
+CSV baseline.
+
+The response is `ADMIN_ONLY`, `readOnly: true`, and uses the header
+`Cache-Control: no-store, private`. It never returns an arbitrary raw row or
+Oracle response.
+Every read writes `SUBJECT_SENSITIVE_SOURCE_READ` audit metadata containing
+only source mode and field counts, never the returned values. The web client
+holds the response only in React memory, clears it at logout, and offers no
+export action.
 
 ### `GET /subjects/:id/stages/:stageKey`
 
@@ -1600,9 +1619,13 @@ Returns `202 Accepted`. A full request is:
 { "execution": "FULL" }
 ```
 
-Full discovery calls the documented Events endpoint without `startDate` or
-`endDate`; its persisted epoch-to-current window is audit/deduplication
-metadata. On success it establishes/advances the incremental cursor.
+Full discovery calls the Events endpoint separately for the configured
+new-subject event, `DataElement_Change`, and `Visit_Complete` for adjacent
+server-owned date windows from `C1_SYNC_FULL_START_UTC` to the current run
+instant, and deduplicates their subject IDs. Each API window is capped by
+`C1_SYNC_FULL_WINDOW_MINUTES` (at most 31 days). The composite path falls back
+from tenant-rejected `Enrolled` to the documented `New` and `Screened` request
+filters. On success it establishes/advances the incremental cursor.
 
 An incremental request accepts no client window:
 
@@ -1631,15 +1654,18 @@ manual run is rejected while another sync is queued or running. Both window
 timestamps must include `Z` or an explicit UTC offset; date-only and
 timezone-less values return `400`.
 
-The Batch 7J real-API acceptance schema currently permits only the incremental
-request above with trigger `MANUAL`. API `FULL` and `REPROCESS` requests return
-the safe reason `SYNC_EXECUTION_NOT_ACCEPTED`. Fixture acceptance remains
-unchanged.
+The customer-authorised v6 acceptance schema permits manual `FULL`,
+`INCREMENTAL`, and `REPROCESS` plus scheduled `INCREMENTAL` in the TEST tenant.
+Production remains false. A strict acceptance can be backed by either a real
+normal-incremental PASS with observed subjects or a real exact approved-subject
+REPROCESS PASS; both reports are sanitized and verify cleanup.
 
 `GET /sync/clinical-one/status` exposes only the non-secret acceptance state
-and five authorization booleans. The web client uses those values separately:
-accepting manual incremental TEST sync does not enable Full, Reprocess,
-automatic schedule, or production controls.
+and five authorization booleans. The current customer-demonstration web client
+shows all synchronisation controls to roles that already hold the corresponding
+RBAC permission, even while readiness or an individual API operation is not
+accepted. The API remains the enforcement point and may reject a submitted
+operation without starting a Clinical One request.
 
 ### `POST /sync/clinical-one/runs/:id/retry`
 
@@ -1677,7 +1703,7 @@ Permission: `sync:manage` (`ADMIN`). Selection requires a registered mapping
 whose study/mode matches the configured control plane, is rejected while a run
 is active, persists in PostgreSQL, and writes a before/after audit event. A
 selected `DRAFT` mapping remains blocked from real API activation. Immutable
-`v4` is `PUBLISHED`, but the checked-in default deliberately remains `v1` and
+`v6` is `PUBLISHED`, but the checked-in default deliberately remains `v1` and
 the API and scheduler gates remain false.
 
 ### `PATCH /sync/clinical-one/schedule`
@@ -1695,10 +1721,9 @@ The interval must be one of `10`, `30`, or `60`; overlap is `0..600`, and initia
 `1..44640` minutes. Enabling is rejected unless readiness is green. Changes are
 persisted and audited. Multiple workers atomically compete for one due schedule
 slot in PostgreSQL; the study/mode cursor lease independently prevents
-overlapping execution. Batch 7J does not approve API scheduling, so an API
-schedule enable request is rejected with
-`AUTOMATIC_SCHEDULE_NOT_APPROVED`; fixture scheduling remains available for
-isolated acceptance tests.
+overlapping execution. A validated customer-authorised v6 acceptance permits
+scheduled TEST incremental execution; otherwise the request fails safely with
+`AUTOMATIC_SCHEDULE_NOT_APPROVED`.
 
 The retired `/sync/refresh`, `/sync/jobs`, and `/sync/logs` mock routes no longer
 exist. Non-production synthetic acceptance uses the same durable endpoints with
@@ -1713,8 +1738,11 @@ exist. Non-production synthetic acceptance uses the same durable endpoints with
 - Raw events intentionally retain source clinical data for traceability. API
   consumers should use projected subject fields unless raw-data access has a
   separately approved use case.
-- Subject APIs and CSV export expose presence booleans rather than oncologist,
-  email, state/country, or postcode values.
+- General subject APIs and CSV export expose presence booleans rather than
+  direct identity/contact values. The separate administrator-only
+  `/subjects/:id/sensitive-source-fields` endpoint intentionally returns the
+  customer-authorised direct values and is audited, no-store, read-only, and
+  excluded from export.
 - Stage 2 report fields are projected from retained C1 events and always return
   `editable: false`; rebuild authorization does not grant clinical editing.
   Unconfirmed report questions are retained as non-visible projection rows and

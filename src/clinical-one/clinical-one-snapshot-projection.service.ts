@@ -16,6 +16,10 @@ import { buildEffectiveFieldProjection } from '../projections/effective-field.pr
 import { persistStage1Projection } from '../projections/stage1-projection.persistence';
 import { PrismaService } from '../prisma.service';
 import { ClinicalOneSyncError } from './clinical-one.errors';
+import {
+  clinicalOneSensitiveObservationValueType,
+  isClinicalOneSensitiveObservationKey,
+} from './clinical-one-sensitive-source-fields';
 
 const PROJECTION_RELATIONS = {
   monitoringValues: {
@@ -189,10 +193,26 @@ export class ClinicalOneSnapshotProjectionService {
     observations: ClinicalOneSnapshotObservation[],
   ): Map<string, ClinicalOneSnapshotObservation> {
     const result = new Map<string, ClinicalOneSnapshotObservation>();
+    const seen = new Set<string>();
     for (const observation of observations) {
+      const sensitiveValueType = clinicalOneSensitiveObservationValueType(
+        observation.fieldKey,
+      );
+      if (isClinicalOneSensitiveObservationKey(observation.fieldKey)) {
+        if (
+          seen.has(observation.fieldKey) ||
+          observation.valueType !== sensitiveValueType ||
+          observation.privacyTransform !== ClinicalOnePrivacyTransform.NONE
+        ) {
+          projectionError('SNAPSHOT_PROJECTION_CONTRACT_MISMATCH');
+        }
+        this.assertTypedValue(observation);
+        seen.add(observation.fieldKey);
+        continue;
+      }
       if (
         !ALLOWED_FIELD_KEYS.has(observation.fieldKey) ||
-        result.has(observation.fieldKey)
+        seen.has(observation.fieldKey)
       ) {
         projectionError('SNAPSHOT_PROJECTION_CONTRACT_MISMATCH');
       }
@@ -212,6 +232,7 @@ export class ClinicalOneSnapshotProjectionService {
         projectionError('SNAPSHOT_PROJECTION_CONTRACT_MISMATCH');
       }
       this.assertTypedValue(observation);
+      seen.add(observation.fieldKey);
       result.set(observation.fieldKey, observation);
     }
     return result;

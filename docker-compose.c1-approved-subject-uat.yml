@@ -7,7 +7,7 @@ services:
       C1_API_SYNC_ENABLED: "true"
       C1_SYNC_SOURCE: API
       C1_SYNC_MODE: test
-      C1_SYNC_MAPPING_VERSION: zero2-test-stage1-1.0.0.37-v4
+      C1_SYNC_MAPPING_VERSION: zero2-test-stage1-1.0.0.37-v6
       C1_SYNC_SCHEDULE_ENABLED: "false"
       C1_SYNC_MAX_WINDOW_MINUTES: "60"
       C1_SYNC_UAT_ACCEPTANCE_ID: ""
@@ -27,7 +27,7 @@ services:
       C1_API_SYNC_ENABLED: "true"
       C1_SYNC_SOURCE: API
       C1_SYNC_MODE: test
-      C1_SYNC_MAPPING_VERSION: zero2-test-stage1-1.0.0.37-v4
+      C1_SYNC_MAPPING_VERSION: zero2-test-stage1-1.0.0.37-v6
       C1_SYNC_SCHEDULE_ENABLED: "false"
       C1_SYNC_MAX_WINDOW_MINUTES: "60"
       C1_SYNC_UAT_ACCEPTANCE_ID: ""

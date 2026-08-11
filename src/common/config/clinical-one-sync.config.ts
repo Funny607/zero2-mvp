@@ -8,8 +8,11 @@ import { isClinicalOneScheduleInterval } from './clinical-one-schedule.constants
 
 const ZERO2_STUDY_ID = '6CB2D67E502542918EEE047B62361193';
 const ZERO2_DRAFT_MAPPING_VERSION = 'zero2-test-stage1-1.0.0.37-v1';
+const ZERO2_FULL_SYNC_START_UTC = '2023-01-01T00:00:00.000Z';
 const ORACLE_ID_PATTERN = /^[A-F0-9]{32}$/;
 const MAPPING_VERSION_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/;
+const CANONICAL_UTC_TIMESTAMP_PATTERN =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 export interface ClinicalOneControlPlaneDefaults {
   studyId: string;
@@ -21,6 +24,8 @@ export interface ClinicalOneControlPlaneDefaults {
   overlapSeconds: number;
   initialLookbackMinutes: number;
   maximumWindowMinutes: number;
+  fullSyncStartUtc: Date;
+  fullSyncWindowMinutes: number;
 }
 
 function integer(
@@ -48,6 +53,23 @@ function boolean(
   if (raw === 'true') return true;
   if (raw === 'false') return false;
   throw new Error(`${name} must be true or false`);
+}
+
+function canonicalUtcTimestamp(
+  environment: NodeJS.ProcessEnv,
+  name: string,
+  fallback: string,
+): Date {
+  const raw = environment[name]?.trim() || fallback;
+  const value = new Date(raw);
+  if (
+    !CANONICAL_UTC_TIMESTAMP_PATTERN.test(raw) ||
+    Number.isNaN(value.getTime()) ||
+    value.toISOString() !== raw
+  ) {
+    throw new Error(`${name} must be a canonical UTC timestamp`);
+  }
+  return value;
 }
 
 export function getClinicalOneControlPlaneDefaults(
@@ -128,6 +150,18 @@ export function getClinicalOneControlPlaneDefaults(
       44_640,
       1,
       525_600,
+    ),
+    fullSyncStartUtc: canonicalUtcTimestamp(
+      environment,
+      'C1_SYNC_FULL_START_UTC',
+      ZERO2_FULL_SYNC_START_UTC,
+    ),
+    fullSyncWindowMinutes: integer(
+      environment,
+      'C1_SYNC_FULL_WINDOW_MINUTES',
+      44_640,
+      1,
+      44_640,
     ),
   };
 }

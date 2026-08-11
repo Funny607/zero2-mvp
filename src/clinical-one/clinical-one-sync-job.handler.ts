@@ -310,17 +310,35 @@ export class ClinicalOneSyncJobHandler {
   private errorCode(error: unknown, fallback = 'SYNC_FAILED'): string {
     if (error instanceof ClinicalOneSyncError) return error.code;
     if (error instanceof ClinicalOneConfigError) return 'INVALID_SYNC_CONTRACT';
-    if (error instanceof ClinicalOneContractError) return 'C1_CONTRACT_INVALID';
+    if (error instanceof ClinicalOneContractError) {
+      const endpoint = error.endpoint
+        .toUpperCase()
+        .replace(/[^A-Z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 40);
+      const contractCode =
+        error.contractCode && /^[A-Z0-9_]{1,80}$/.test(error.contractCode)
+          ? error.contractCode
+          : endpoint;
+      const diagnostic = contractCode ? `_${contractCode}` : '';
+      return `C1_CONTRACT_INVALID${diagnostic}`.slice(0, 100);
+    }
     if (error instanceof ClinicalOneRequestError) {
+      const diagnostic =
+        error.diagnosticCode && /^[A-Z0-9_]{1,80}$/.test(error.diagnosticCode)
+          ? `_${error.diagnosticCode}`
+          : '';
       if (error.oracleCode) {
         const normalized = error.oracleCode
           .toUpperCase()
           .replace(/[^A-Z0-9]+/g, '_')
           .replace(/^_+|_+$/g, '')
           .slice(0, 80);
-        if (normalized) return `C1_${normalized}`.slice(0, 100);
+        if (normalized) return `C1_${normalized}${diagnostic}`.slice(0, 100);
       }
-      return error.status ? `C1_HTTP_${error.status}` : 'C1_REQUEST_FAILED';
+      return error.status
+        ? `C1_HTTP_${error.status}${diagnostic}`.slice(0, 100)
+        : `C1_REQUEST_FAILED${diagnostic}`.slice(0, 100);
     }
     return fallback;
   }
@@ -334,6 +352,7 @@ export class ClinicalOneSyncJobHandler {
       return false;
     }
     if (error instanceof ClinicalOneSyncError) {
+      if (error.code.startsWith('C1_CONTRACT_INVALID')) return false;
       return ![
         'API_SOURCE_NOT_ENABLED',
         'AUTOMATIC_SCHEDULE_NOT_APPROVED',

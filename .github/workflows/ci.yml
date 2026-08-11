@@ -108,7 +108,7 @@ jobs:
 
       - name: Run API, worker, Filter, and extended regression acceptance
         shell: pwsh
-        run: ./scripts/verify_docker_stack.ps1 -SkipBuild -RunExtendedTests -WaitTimeoutSeconds 300
+        run: ./zero2_extended_test_pack/run_isolated_tests.ps1 -WaitTimeoutSeconds 300
 
       - name: Reset bounded in-memory application windows before business acceptance
         run: |

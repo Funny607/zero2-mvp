@@ -5,6 +5,7 @@
   "rolePermissions": {
     "ADMIN": [
       "subject:read",
+      "subject:sensitive:read",
       "subject:write",
       "subject:history:read",
       "import:manage",
@@ -999,6 +1000,21 @@
       "path": "/api/v1/subjects/{id}/manual-fields",
       "permissions": [
         "subject:write"
+      ],
+      "public": false,
+      "roles": []
+    },
+    {
+      "allowedRoles": [
+        "ADMIN"
+      ],
+      "authenticatedOnly": false,
+      "controller": "SubjectsController",
+      "handler": "sensitiveSourceFields",
+      "method": "GET",
+      "path": "/api/v1/subjects/{id}/sensitive-source-fields",
+      "permissions": [
+        "subject:sensitive:read"
       ],
       "public": false,
       "roles": []

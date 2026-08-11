@@ -3,9 +3,42 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Zero2Dashboard, {
   canAccessView,
   ClinicalSyncPage,
+  criteriaToApiFilters,
+  SensitiveIdentityPanel,
   SystemPage,
 } from './Zero2Dashboard';
 import type { ApiC1Status, ApiOperationalStatus } from './api/new-ui-types';
+
+describe('customer-authorised subject identity', () => {
+  it('shows approved source values without masking', () => {
+    render(<SensitiveIdentityPanel profile={{
+      subjectId: 'subject-1',
+      subjectNumber: 'SYNTHETIC-0001',
+      classification: 'SENSITIVE_HEALTH_INFORMATION',
+      access: 'ADMIN_ONLY',
+      readOnly: true,
+      sourceMode: 'CLINICAL_ONE_API',
+      mappingVersion: 'zero2-test-stage1-1.0.0.37-v6',
+      sourceUpdatedAt: '2026-08-10T00:00:00.000Z',
+      fields: [{
+        key: 'firstName',
+        label: 'First name',
+        section: 'IDENTITY',
+        valueType: 'TEXT',
+        value: 'Synthetic Patient',
+        source: {
+          channel: 'CLINICAL_ONE_API',
+          sourceUpdatedAt: '2026-08-10T00:00:00.000Z',
+        },
+      }],
+    }} />);
+
+    expect(screen.getByText('Synthetic Patient')).toBeInTheDocument();
+    expect(screen.getByText('Customer-authorised full source data'))
+      .toBeInTheDocument();
+    expect(screen.queryByText(/masked/i)).not.toBeInTheDocument();
+  });
+});
 
 const safelyDisabledC1Status: ApiC1Status = {
   configuration: {
@@ -80,11 +113,30 @@ const operationalStatus: ApiOperationalStatus = {
   },
 };
 
-describe('Clinical One fail-closed presentation', () => {
-  it('shows intentional local shutdown as protected standby without an error alert', () => {
+describe('Clinical One operator controls and runtime status', () => {
+  it('labels the operational one-subject real-data demonstration scope', () => {
     render(<ClinicalSyncPage
       jobs={[]}
-      status={safelyDisabledC1Status}
+      status={{
+        configuration: {
+          source: 'API',
+          mode: 'test',
+          mappingVersion: 'zero2-test-stage1-1.0.0.37-v6',
+          demonstrationScope: {
+            active: true,
+            type: 'APPROVED_TEST_SUBJECT',
+            subjectLimit: 1,
+          },
+          schedule: { enabled: true, intervalMinutes: 60 },
+        },
+        readiness: {
+          runnable: true,
+          apiGateEnabled: true,
+          clientConfigurationReady: true,
+          mappingStatus: 'PUBLISHED',
+          reasons: [],
+        },
+      }}
       runs={[]}
       canTrigger
       canViewJobs={false}
@@ -97,11 +149,89 @@ describe('Clinical One fail-closed presentation', () => {
       onSchedule={vi.fn()}
     />);
 
-    expect(screen.getByText('Clinical One API is safely disabled')).toBeInTheDocument();
+    expect(screen.getByText('Operational')).toBeInTheDocument();
+    expect(
+      screen.getByText('Approved real-data demonstration scope'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/real Clinical One TEST API.*one approved subject/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Incremental sync' }))
+      .toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Full sync' })).toBeEnabled();
+  });
+
+  it('keeps every authorised demonstration control enabled during local standby', () => {
+    const onSync = vi.fn();
+    const onSchedule = vi.fn();
+    const onRetry = vi.fn();
+    const onReprocess = vi.fn();
+    render(<ClinicalSyncPage
+      jobs={[]}
+      status={safelyDisabledC1Status}
+      runs={[{
+        id: 'failed-run',
+        status: 'FAILED',
+        execution: 'INCREMENTAL',
+      }]}
+      canTrigger
+      canViewJobs={false}
+      canManageSchedule
+      onSync={onSync}
+      onRetry={onRetry}
+      onReprocess={onReprocess}
+      onOpenJobs={vi.fn()}
+      onRefresh={vi.fn()}
+      onSchedule={onSchedule}
+    />);
+
+    expect(screen.getByText('Clinical One API is currently disabled')).toBeInTheDocument();
     expect(screen.getByText('Safely Disabled')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Incremental sync' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Full sync' })).toBeDisabled();
+    expect(screen.getByText('Full synchronisation controls')).toBeInTheDocument();
+    const incremental = screen.getByRole('button', { name: 'Incremental sync' });
+    const full = screen.getByRole('button', { name: 'Full sync' });
+    expect(incremental).toBeEnabled();
+    expect(full).toBeEnabled();
+    expect(screen.getByLabelText('Interval')).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Save and enable' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Reprocess' })).toBeEnabled();
+
+    fireEvent.click(incremental);
+    fireEvent.click(full);
+    fireEvent.click(screen.getByRole('button', { name: 'Save and enable' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reprocess' }));
+    expect(onSync).toHaveBeenNthCalledWith(1, 'INCREMENTAL');
+    expect(onSync).toHaveBeenNthCalledWith(2, 'FULL');
+    expect(onSchedule).toHaveBeenCalledWith(true, 60);
+    expect(onRetry).toHaveBeenCalledWith('failed-run');
+    expect(onReprocess).toHaveBeenCalledWith('failed-run');
+  });
+
+  it('builds due and registration ranges from the Sydney business date', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-08-09T14:30:00.000Z'));
+    try {
+      expect(criteriaToApiFilters({ newThisWeek: true, due: 'OVERDUE' })).toEqual([
+        {
+          key: 'registration_date_range',
+          value: ['2026-08-03', '2026-08-10'],
+        },
+        {
+          key: 'central_review_due_range',
+          value: ['2000-01-01', '2026-08-09'],
+        },
+      ]);
+      expect(criteriaToApiFilters({ due: 'NEXT_7_DAYS' })).toEqual([{
+        key: 'central_review_due_range',
+        value: ['2026-08-10', '2026-08-17'],
+      }]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('keeps a genuinely invalid active configuration in the error state', () => {
@@ -130,6 +260,30 @@ describe('Clinical One fail-closed presentation', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Synchronisation configuration needs attention',
     );
+    expect(screen.getByRole('button', { name: 'Incremental sync' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Full sync' })).toBeEnabled();
+  });
+
+  it('keeps RBAC boundaries while removing approval and readiness gating', () => {
+    render(<ClinicalSyncPage
+      jobs={[]}
+      status={safelyDisabledC1Status}
+      runs={[]}
+      canTrigger={false}
+      canViewJobs={false}
+      canManageSchedule={false}
+      onSync={vi.fn()}
+      onRetry={vi.fn()}
+      onReprocess={vi.fn()}
+      onOpenJobs={vi.fn()}
+      onRefresh={vi.fn()}
+      onSchedule={vi.fn()}
+    />);
+
+    expect(screen.queryByRole('button', { name: 'Incremental sync' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Full sync' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Interval')).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Save and enable' })).not.toBeInTheDocument();
   });
 
   it('does not degrade overall system health when Clinical One is safely disabled', () => {

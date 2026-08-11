@@ -1,5 +1,6 @@
 import {
   controlledClinicalOneApprovedSubjectUatState,
+  controlledClinicalOneLiveDemoSubjectState,
   controlledClinicalOneUatState,
 } from './clinical-one-uat.config';
 
@@ -11,7 +12,7 @@ const validEnvironment = (): NodeJS.ProcessEnv => ({
   C1_SYNC_STUDY_ID: '6CB2D67E502542918EEE047B62361193',
   C1_SYNC_MODE: 'test',
   CLINICAL_ONE_MODE: 'test',
-  C1_SYNC_MAPPING_VERSION: 'zero2-test-stage1-1.0.0.37-v4',
+  C1_SYNC_MAPPING_VERSION: 'zero2-test-stage1-1.0.0.37-v6',
   C1_SYNC_SCHEDULE_ENABLED: 'false',
   C1_SYNC_MAX_WINDOW_MINUTES: '60',
   C1_SYNC_UAT_ACCEPTANCE_ID: '',
@@ -86,5 +87,51 @@ describe('controlled Clinical One UAT configuration', () => {
         C1_UAT_ACTIVE: 'true',
       }),
     ).toMatchObject({ requested: true, valid: false });
+  });
+
+  it('accepts a customer-authorised one-subject live TEST demonstration scope', () => {
+    const environment: NodeJS.ProcessEnv = {
+      ...validEnvironment(),
+      C1_UAT_ACTIVE: 'false',
+      C1_SYNC_UAT_ACCEPTANCE_ID: 'zero2-live-demo-20260810',
+      C1_SYNC_UAT_ACCEPTANCE_FINGERPRINT: 'a'.repeat(64),
+      C1_LIVE_DEMO_SUBJECT_SCOPE_ACTIVE: 'true',
+      C1_LIVE_DEMO_SUBJECT_NUMBER: 'TEST-SUBJECT-140',
+      C1_LIVE_DEMO_SUBJECT_SCOPE_ACKNOWLEDGE:
+        'LIMIT_ZERO2_LIVE_DEMO_TO_APPROVED_SUBJECT',
+    };
+    expect(controlledClinicalOneLiveDemoSubjectState(environment)).toEqual({
+      requested: true,
+      valid: true,
+      reason: null,
+      subjectNumber: 'TEST-SUBJECT-140',
+    });
+  });
+
+  it.each([
+    ['NODE_ENV', 'production'],
+    ['C1_SYNC_MODE', 'active'],
+    ['C1_LIVE_DEMO_SUBJECT_NUMBER', ''],
+    ['C1_SYNC_UAT_ACCEPTANCE_ID', ''],
+    ['C1_LIVE_DEMO_SUBJECT_SCOPE_ACKNOWLEDGE', ''],
+  ])('rejects an unsafe live-demo %s=%s override', (name, value) => {
+    expect(
+      controlledClinicalOneLiveDemoSubjectState({
+        ...validEnvironment(),
+        C1_UAT_ACTIVE: 'false',
+        C1_SYNC_UAT_ACCEPTANCE_ID: 'zero2-live-demo-20260810',
+        C1_SYNC_UAT_ACCEPTANCE_FINGERPRINT: 'a'.repeat(64),
+        C1_LIVE_DEMO_SUBJECT_SCOPE_ACTIVE: 'true',
+        C1_LIVE_DEMO_SUBJECT_NUMBER: 'TEST-SUBJECT-140',
+        C1_LIVE_DEMO_SUBJECT_SCOPE_ACKNOWLEDGE:
+          'LIMIT_ZERO2_LIVE_DEMO_TO_APPROVED_SUBJECT',
+        [name]: value,
+      }),
+    ).toMatchObject({
+      requested: true,
+      valid: false,
+      reason: 'LIVE_DEMO_SUBJECT_SCOPE_CONFIGURATION_INVALID',
+      subjectNumber: null,
+    });
   });
 });

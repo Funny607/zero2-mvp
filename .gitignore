@@ -73,3 +73,6 @@ sensitive-data/
 Thumbs.db
 .vscode/
 .idea/
+/config/clinical-one/uat-acceptance/*.json
+!scripts/clinical-one-all-subject-test-cleanup.sql
+!scripts/clear-local-test-subject-data.sql

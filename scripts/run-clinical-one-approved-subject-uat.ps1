@@ -53,7 +53,7 @@ if (
 $reportName = "approved-subject-uat-{0}.json" -f ([DateTimeOffset]::UtcNow.ToString("yyyyMMddTHHmmssfffZ"))
 $reportPath = Join-Path $resolvedReportDirectory $reportName
 
-Write-Host "This runs one approved TEST subject through the real API, v4 mapping, local database, and dashboard." -ForegroundColor Yellow
+Write-Host "This runs one approved TEST subject through the real API, v6 mapping, local database, sensitive source projection, and dashboard." -ForegroundColor Yellow
 Write-Host "It uses REPROCESS, does not advance the normal incremental cursor, and restores the fail-closed runtime afterward." -ForegroundColor Yellow
 Write-Host "This component UAT does not replace Batch 7I/7J incremental acceptance." -ForegroundColor Yellow
 $acknowledgement = Read-Host "Type RUN_ZERO2_APPROVED_SUBJECT_UAT to continue"

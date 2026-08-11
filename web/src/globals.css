@@ -1411,6 +1411,128 @@ td small {
   font-weight: 750;
 }
 
+.sensitive-profile {
+  display: grid;
+  gap: 16px;
+}
+
+.sensitive-profile__notice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 18px;
+  border: 1px solid var(--blue-100);
+  border-radius: 10px;
+  background: var(--blue-50);
+  color: var(--navy-800);
+}
+
+.sensitive-profile__notice p,
+.sensitive-profile__section header p {
+  margin: 3px 0 0;
+  color: var(--navy-600);
+  font-size: 0.78rem;
+}
+
+.sensitive-profile__notice > span {
+  padding: 6px 9px;
+  border-radius: 999px;
+  background: var(--white);
+  color: var(--blue-700);
+  font-size: 0.72rem;
+  font-weight: 750;
+}
+
+.sensitive-profile__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  color: var(--navy-600);
+  font-size: 0.74rem;
+}
+
+.sensitive-profile__meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.sensitive-profile__sections {
+  display: grid;
+  gap: 16px;
+}
+
+.sensitive-profile__section {
+  padding: 18px;
+  border: 1px solid var(--grey-200);
+  border-radius: 10px;
+  background: var(--white);
+  box-shadow: var(--shadow-sm);
+}
+
+.sensitive-profile__section header h2 {
+  margin: 0;
+  color: var(--navy-900);
+  font-size: 1rem;
+}
+
+.sensitive-field-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 16px 0 0;
+}
+
+.sensitive-field {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--grey-200);
+  border-radius: 8px;
+  background: var(--grey-50);
+}
+
+.sensitive-field dt {
+  color: var(--navy-600);
+  font-size: 0.7rem;
+  font-weight: 750;
+}
+
+.sensitive-field dd {
+  overflow-wrap: anywhere;
+  margin: 5px 0 7px;
+  color: var(--navy-900);
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.sensitive-field small,
+.sensitive-field__empty {
+  color: var(--grey-500);
+  font-size: 0.68rem;
+}
+
+@media (max-width: 900px) {
+  .sensitive-profile__notice {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .sensitive-profile__notice > span {
+    grid-column: 2;
+    justify-self: start;
+  }
+
+  .sensitive-field-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .sensitive-field-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 pre {
   max-width: 100%;
   max-height: 420px;

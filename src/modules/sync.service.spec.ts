@@ -33,9 +33,9 @@ const acceptedUatState = {
   reason: null,
   authorizations: {
     manualIncrementalTestSync: true,
-    manualFullTestSync: false,
-    manualReprocessTestSync: false,
-    automaticTestSync: false,
+    manualFullTestSync: true,
+    manualReprocessTestSync: true,
+    automaticTestSync: true,
     productionSync: false,
   },
 };
@@ -43,7 +43,7 @@ const acceptedUatState = {
 const publishedApiConfiguration = {
   ...configuration,
   source: ClinicalOneSyncSource.API,
-  mappingVersion: 'zero2-test-stage1-1.0.0.37-v4',
+  mappingVersion: 'zero2-test-stage1-1.0.0.37-v6',
 };
 
 function serviceWith(overrides: Record<string, any> = {}) {
@@ -181,7 +181,7 @@ describe('SyncService control plane', () => {
     );
   });
 
-  it('queues an unbounded full discovery with a server-owned audit window', async () => {
+  it('queues a bounded full discovery with the server-owned study window', async () => {
     const { service, prisma, jobs } = serviceWith();
     prisma.backgroundJob.findFirst.mockResolvedValue(null);
     jobs.enqueueClinicalOneSync.mockResolvedValue({
@@ -199,7 +199,7 @@ describe('SyncService control plane', () => {
     expect(jobs.enqueueClinicalOneSync).toHaveBeenCalledWith(
       expect.objectContaining({
         execution: ClinicalOneSyncExecution.FULL,
-        windowStart: new Date(0),
+        windowStart: new Date('2023-01-01T00:00:00.000Z'),
         windowEnd: new Date('2026-08-04T01:15:00.000Z'),
       }),
     );
@@ -346,7 +346,7 @@ describe('SyncService control plane', () => {
     );
   });
 
-  it('requires a new FULL execution instead of reprocessing its unbounded audit window', async () => {
+  it('requires a new FULL execution instead of reprocessing a historic full window', async () => {
     const { service, prisma, jobs } = serviceWith();
     prisma.clinicalOneSyncRun.findUnique.mockResolvedValue({
       id: 'run-full',
@@ -533,7 +533,7 @@ describe('SyncService control plane', () => {
         mode: publishedApiConfiguration.mode,
       },
       fingerprint:
-        '55817cf2b4e15f4dd60b619bafddad34e6b61f60f26d82d784c02cc83f489bc5',
+        '0d9b9697c017232b8e45227a44d6a6f49a1f5584dee6897149eb7b73551affff',
     });
 
     await expect(service.status()).resolves.toMatchObject({
@@ -550,7 +550,7 @@ describe('SyncService control plane', () => {
     });
   });
 
-  it('permits accepted manual incremental API sync but rejects FULL, reprocess, and schedule', async () => {
+  it('permits every customer-authorised TEST sync operation', async () => {
     const names = [
       'CLINICAL_ONE_DOMAIN',
       'CLINICAL_ONE_TOKEN_URL',
@@ -606,7 +606,7 @@ describe('SyncService control plane', () => {
           mode: publishedApiConfiguration.mode,
         },
         fingerprint:
-          '55817cf2b4e15f4dd60b619bafddad34e6b61f60f26d82d784c02cc83f489bc5',
+          '4b4f015e1ca032fc14b5595877161e54416ec0eaae785556d378a60fc0b2817b',
       });
       uatAcceptanceProvider.state.mockResolvedValue(acceptedUatState);
 
@@ -621,7 +621,7 @@ describe('SyncService control plane', () => {
           { id: 'user-1' } as any,
           { execution: ClinicalOneSyncExecution.FULL },
         ),
-      ).rejects.toThrow('SYNC_EXECUTION_NOT_ACCEPTED');
+      ).resolves.toMatchObject({ job: { id: 'job-accepted' } });
       prisma.clinicalOneSyncRun.findUnique.mockResolvedValueOnce({
         id: 'run-prior',
         jobId: 'job-prior',
@@ -633,7 +633,15 @@ describe('SyncService control plane', () => {
       });
       await expect(
         service.reprocess({ id: 'user-1' } as any, 'run-prior'),
-      ).rejects.toThrow('SYNC_EXECUTION_NOT_ACCEPTED');
+      ).resolves.toMatchObject({ job: { id: 'job-accepted' } });
+      prisma.clinicalOneSyncConfiguration.update.mockResolvedValue({
+        ...publishedApiConfiguration,
+        scheduleEnabled: true,
+        intervalMinutes: 60,
+        overlapSeconds: 60,
+        initialLookbackMinutes: 60,
+        nextRunAt: new Date('2026-08-08T11:00:00.000Z'),
+      });
       await expect(
         service.updateSchedule(
           { id: 'user-1' } as any,
@@ -644,7 +652,9 @@ describe('SyncService control plane', () => {
             initialLookbackMinutes: 60,
           },
         ),
-      ).rejects.toThrow('AUTOMATIC_SCHEDULE_NOT_APPROVED');
+      ).resolves.toMatchObject({
+        configuration: { schedule: { enabled: true } },
+      });
     } finally {
       for (const name of names) restoreEnvironment(name, prior[name]);
     }

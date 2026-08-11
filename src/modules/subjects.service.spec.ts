@@ -121,6 +121,112 @@ describe('SubjectsService projection', () => {
   });
 });
 
+describe('SubjectsService sensitive source fields', () => {
+  const subject = {
+    id: 'subject-1',
+    subjectNumber: 'SYNTHETIC-0001',
+    site: null,
+    monitoringValues: [],
+    manualValues: [],
+  };
+  const user = { id: 'admin-1' } as any;
+
+  it('returns the authoritative API snapshot and audits access without values', async () => {
+    const prisma = {
+      subject: { findUnique: jest.fn().mockResolvedValue(subject) },
+      clinicalOneSubjectSnapshot: {
+        findFirst: jest.fn().mockResolvedValue({
+          capturedAt: new Date('2026-08-10T00:00:00.000Z'),
+          sourceUpdatedAt: new Date('2026-08-10T00:00:00.000Z'),
+          lastSyncRun: {
+            mappingVersion: 'zero2-test-stage1-1.0.0.37-v5',
+          },
+          observations: [
+            {
+              fieldKey: 'sensitive_first_name',
+              valueType: 'TEXT',
+              isPresent: true,
+              valueText: 'Synthetic',
+              valueDate: null,
+              sourceUpdatedAt: new Date('2026-08-10T00:00:00.000Z'),
+            },
+            {
+              fieldKey: 'sensitive_date_of_birth',
+              valueType: 'DATE',
+              isPresent: true,
+              valueText: null,
+              valueDate: new Date('2000-01-01T00:00:00.000Z'),
+              sourceUpdatedAt: new Date('2026-08-10T00:00:00.000Z'),
+            },
+          ],
+        }),
+      },
+      rawC1Event: { findMany: jest.fn() },
+      auditLog: { create: jest.fn().mockResolvedValue({}) },
+    };
+    const service = new SubjectsService(prisma as any);
+
+    const result = await service.sensitiveSourceFields(subject.id, user);
+
+    expect(result.sourceMode).toBe('CLINICAL_ONE_API');
+    expect(result.fields.find((field) => field.key === 'firstName')?.value)
+      .toBe('Synthetic');
+    expect(result.fields.find((field) => field.key === 'dateOfBirth')?.value)
+      .toBe('2000-01-01T00:00:00.000Z');
+    expect(prisma.rawC1Event.findMany).not.toHaveBeenCalled();
+    expect(prisma.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          action: 'SUBJECT_SENSITIVE_SOURCE_READ',
+          actorUserId: user.id,
+          subjectId: subject.id,
+        }),
+      }),
+    );
+    expect(JSON.stringify(prisma.auditLog.create.mock.calls)).not.toContain(
+      'Synthetic',
+    );
+    expect(JSON.stringify(prisma.auditLog.create.mock.calls)).not.toContain(
+      '2000-01-01',
+    );
+  });
+
+  it('uses the latest matching Clinical One baseline event before v5 is synced', async () => {
+    const prisma = {
+      subject: { findUnique: jest.fn().mockResolvedValue(subject) },
+      clinicalOneSubjectSnapshot: {
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
+      rawC1Event: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            visitTitle: 'Registration',
+            formTitle: 'Patient Demographics',
+            questionLabel: 'First name',
+            typeOfChange: 'UPDATED',
+            valueText: 'Baseline Synthetic',
+            eventDateTime: new Date('2026-06-15T00:00:00.000Z'),
+            createdAt: new Date('2026-06-15T00:00:00.000Z'),
+          },
+        ]),
+      },
+      auditLog: { create: jest.fn().mockResolvedValue({}) },
+    };
+    const service = new SubjectsService(prisma as any);
+
+    const result = await service.sensitiveSourceFields(subject.id, user);
+
+    expect(result.sourceMode).toBe('C1_CSV_BASELINE');
+    expect(result.fields.find((field) => field.key === 'firstName')).toMatchObject({
+      value: 'Baseline Synthetic',
+      source: { channel: 'C1_CSV_BASELINE' },
+    });
+    expect(JSON.stringify(prisma.auditLog.create.mock.calls)).not.toContain(
+      'Baseline Synthetic',
+    );
+  });
+});
+
 describe('SubjectsService import transaction', () => {
   it('imports baseline NSC assignment inside the same row transaction', async () => {
     const storedSubject = {

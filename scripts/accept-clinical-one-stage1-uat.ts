@@ -7,7 +7,7 @@ import {
 } from '../src/clinical-one/clinical-one-uat-acceptance';
 import { CLINICAL_ONE_UAT_ACCEPTANCE_DIRECTORY } from '../src/clinical-one/clinical-one-uat-acceptance.provider';
 
-const ACKNOWLEDGEMENT = 'ACCEPT_BATCH7I_PASS';
+const ACKNOWLEDGEMENT = 'ACCEPT_ZERO2_CUSTOMER_AUTHORISED_LIVE_SYNC';
 const MAX_REPORT_BYTES = 1024 * 1024;
 
 class AcceptanceCliError extends Error {

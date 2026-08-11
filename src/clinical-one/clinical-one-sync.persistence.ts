@@ -18,6 +18,10 @@ import {
   ClinicalOneSubjectSnapshotInput,
   ClinicalOneSyncJobPayload,
 } from './clinical-one-sync.types';
+import {
+  clinicalOneSensitiveObservationValueType,
+  isClinicalOneSensitiveObservationKey,
+} from './clinical-one-sensitive-source-fields';
 
 const FORBIDDEN_FIELD_TOKENS = ['date_of_birth', 'dob', 'gender'];
 const PRESENCE_ONLY_FIELD_TOKENS = ['oncologist', 'email', 'postcode', 'patient_state'];
@@ -422,14 +426,38 @@ export class ClinicalOneSyncPersistenceService {
     }
 
     const normalizedKey = input.fieldKey.toLowerCase();
-    if (FORBIDDEN_FIELD_TOKENS.some((token) => normalizedKey.includes(token))) {
+    const sensitiveValueType = clinicalOneSensitiveObservationValueType(
+      input.fieldKey,
+    );
+    if (
+      normalizedKey.startsWith('sensitive_') &&
+      !isClinicalOneSensitiveObservationKey(input.fieldKey)
+    ) {
+      throw new ClinicalOneConfigError(
+        'Clinical One sensitive field is not approved',
+      );
+    }
+    if (
+      FORBIDDEN_FIELD_TOKENS.some((token) => normalizedKey.includes(token)) &&
+      !isClinicalOneSensitiveObservationKey(input.fieldKey)
+    ) {
       throw new ClinicalOneConfigError('Clinical One field is forbidden by privacy policy');
     }
     if (
       PRESENCE_ONLY_FIELD_TOKENS.some((token) => normalizedKey.includes(token)) &&
-      input.privacyTransform !== ClinicalOnePrivacyTransform.PRESENT_BOOLEAN
+      input.privacyTransform !== ClinicalOnePrivacyTransform.PRESENT_BOOLEAN &&
+      !isClinicalOneSensitiveObservationKey(input.fieldKey)
     ) {
       throw new ClinicalOneConfigError('Clinical One field requires a presence-only transform');
+    }
+    if (
+      sensitiveValueType &&
+      (input.valueType !== sensitiveValueType ||
+        input.privacyTransform !== ClinicalOnePrivacyTransform.NONE)
+    ) {
+      throw new ClinicalOneConfigError(
+        'Clinical One sensitive field does not match the approved allowlist',
+      );
     }
 
     const valueText = input.valueText ?? null;

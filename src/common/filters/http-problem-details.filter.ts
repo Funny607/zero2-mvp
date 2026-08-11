@@ -45,9 +45,12 @@ export class HttpProblemDetailsFilter implements ExceptionFilter {
       );
     }
 
-    const detail = status >= 500
-      ? 'An unexpected server error occurred'
-      : normalized.detail;
+    const detail = status === HttpStatus.SERVICE_UNAVAILABLE &&
+      exception instanceof HttpException
+      ? normalized.detail
+      : status >= 500
+        ? 'An unexpected server error occurred'
+        : normalized.detail;
 
     response
       .status(status)
