@@ -1729,7 +1729,56 @@ The retired `/sync/refresh`, `/sync/jobs`, and `/sync/logs` mock routes no longe
 exist. Non-production synthetic acceptance uses the same durable endpoints with
 `C1_SYNC_SOURCE=FIXTURE`.
 
-## 17. Security and data-handling notes
+## 17. Administrator operational details
+
+### Audit details and logs
+
+- `GET /audit/:id` returns one redacted audit detail plus its safe virtual log
+  folder.
+- `GET /audit/:id/logs` returns the read-only virtual folder metadata.
+- `GET /audit/:id/logs/:fileName` returns the corresponding structured text
+  log. It excludes before/after snapshots and credentials.
+- `GET /audit/:id/sensitive-details` remains the deliberate, separately
+  audited reveal path for protected snapshots.
+
+These routes require `audit:read` (`ADMIN` or `AUDITOR`).
+
+### Background-job logs
+
+- `GET /jobs/:id` includes its virtual `logFolder`.
+- `GET /jobs/:id/logs` lists the structured log file.
+- `GET /jobs/:id/logs/:fileName` opens or downloads that log.
+
+The log is reconstructed from durable job, attempt, import-summary and safe
+Clinical One error records. Clinical One subject references and credentials are
+excluded. These routes retain the existing `import:manage` boundary (`ADMIN`
+or `DATA_MANAGER`).
+
+### Filter profile deletion
+
+`DELETE /configurations/profiles/:profileKey` requires `config:manage`
+(`ADMIN`). Only profiles created through the API/UI, including newly imported
+profiles, may be deleted. Seeded system profiles have no creator and are
+protected. Deleting a user-created profile also deletes its versions, filter
+definitions and saved views in one transaction and writes an audit event.
+
+### Clinical One administrator credentials
+
+- `GET /sync/clinical-one/credentials` returns secret-free status.
+- `POST /sync/clinical-one/credentials` installs a manually entered client ID
+  and secret.
+- `POST /sync/clinical-one/credentials/discover` checks only the documented
+  exact candidate paths.
+- `DELETE /sync/clinical-one/credentials` removes the administrator-managed
+  runtime file.
+
+All four routes require `config:manage` (`ADMIN`). Mutations additionally
+require `C1_ADMIN_CREDENTIALS_ENABLED=true`. The response contains only a
+masked client ID and a short fingerprint; the secret is never returned or
+audited. Credential installation does not enable API sync, automatic
+scheduling, production mode, a test subject scope, or a UAT gate.
+
+## 18. Security and data-handling notes
 
 - Never log or commit JWTs, `.env`, database dumps, or Clinical One exports.
 - Replace demo credentials and the Docker database password before any shared

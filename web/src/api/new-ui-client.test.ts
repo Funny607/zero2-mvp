@@ -170,4 +170,58 @@ describe('integrated ZERO2 API client', () => {
     expect(fetchMock.mock.calls[2][0]).toBe(`/api/v1/saved-filters/${filter.id}?expectedRevision=1`);
     expect((fetchMock.mock.calls[2][1] as RequestInit).method).toBe('DELETE');
   });
+
+  it('uses the administrator profile-delete route', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      deleted: true,
+      profileKey: 'user-profile',
+      deletedVersions: 1,
+      deletedSavedFilters: 2,
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await api.deleteProfile('user-profile');
+
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/configurations/profiles/user-profile');
+    expect((fetchMock.mock.calls[0][1] as RequestInit).method).toBe('DELETE');
+  });
+
+  it('loads structured audit and background-job logs as text', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response('AUDIT_EVENT', {
+        status: 200,
+        headers: { 'Content-Type': 'text/plain' },
+      }))
+      .mockResolvedValueOnce(new Response('BACKGROUND_JOB_CURRENT_STATE', {
+        status: 200,
+        headers: { 'Content-Type': 'text/plain' },
+      }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(api.auditLog('audit id', 'audit file.log')).resolves.toBe('AUDIT_EVENT');
+    await expect(api.jobLog('job id', 'job file.log')).resolves.toBe('BACKGROUND_JOB_CURRENT_STATE');
+
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/audit/audit%20id/logs/audit%20file.log');
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/v1/jobs/job%20id/logs/job%20file.log');
+  });
+
+  it('submits administrator credentials only to the dedicated config-gated route', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      featureEnabled: true,
+      configured: true,
+      maskedClientId: 'synt********ient',
+      credentialFingerprint: '0123456789abcdef',
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await api.configureC1Credentials('synthetic-client', 'synthetic-secret');
+
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/sync/clinical-one/credentials');
+    const request = fetchMock.mock.calls[0][1] as RequestInit;
+    expect(request.method).toBe('POST');
+    expect(JSON.parse(String(request.body))).toEqual({
+      clientId: 'synthetic-client',
+      clientSecret: 'synthetic-secret',
+    });
+  });
 });

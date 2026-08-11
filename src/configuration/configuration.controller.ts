@@ -47,6 +47,15 @@ export class ConfigurationController {
   }
 
   @RequirePermissions(Permission.CONFIG_MANAGE)
+  @Delete('profiles/:profileKey')
+  deleteProfile(
+    @Param('profileKey') profileKey: string,
+    @Req() request: any,
+  ) {
+    return this.configurations.deleteProfile(profileKey, request.user);
+  }
+
+  @RequirePermissions(Permission.CONFIG_MANAGE)
   @Post('import')
   import(@Body() body: ImportConfigurationDocumentDto, @Req() request: any) {
     return this.configurations.importDocument(body, request.user);

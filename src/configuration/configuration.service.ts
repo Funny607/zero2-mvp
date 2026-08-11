@@ -249,6 +249,64 @@ export class ConfigurationService {
     }
   }
 
+  async deleteProfile(profileKey: string, user: RequestUser) {
+    return this.prisma.$transaction(async (transaction) => {
+      const profile = await this.profileOrThrow(transaction, profileKey);
+      await this.lockProfile(transaction, profile.id);
+      if (!profile.createdById) {
+        throw new ConflictException(
+          'System configuration profiles cannot be deleted',
+        );
+      }
+
+      const [versionCount, savedFilterCount] = await Promise.all([
+        transaction.configurationVersion.count({
+          where: { profileId: profile.id },
+        }),
+        transaction.savedSubjectFilter.count({
+          where: { profileId: profile.id },
+        }),
+      ]);
+
+      await transaction.configurationProfile.update({
+        where: { id: profile.id },
+        data: { activeVersionId: null },
+      });
+      await transaction.configurationProfile.delete({
+        where: { id: profile.id },
+      });
+      await transaction.auditLog.create({
+        data: {
+          actorUserId: user.id,
+          action: 'CONFIGURATION_PROFILE_DELETE',
+          entityType: 'ConfigurationProfile',
+          entityId: profile.id,
+          beforeJson: jsonValue({
+            profileKey: profile.key,
+            name: profile.name,
+            createdById: profile.createdById,
+            versionCount,
+            savedFilterCount,
+          }),
+          afterJson: jsonValue({
+            profileKey: profile.key,
+            deleted: true,
+            deletedVersions: versionCount,
+            deletedSavedFilters: savedFilterCount,
+          }),
+          reason: 'Administrator deleted a user-created configuration profile',
+        },
+      });
+
+      return {
+        deleted: true,
+        profileKey: profile.key,
+        deletedVersions: versionCount,
+        deletedSavedFilters: savedFilterCount,
+      };
+    });
+  }
+
   async importDocument(dto: ImportConfigurationDocumentDto, user: RequestUser) {
     const duplicate = dto.filters.find(
       (filter, index) => dto.filters.findIndex((item) => item.key === filter.key) !== index,

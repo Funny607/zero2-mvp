@@ -164,6 +164,10 @@ async function verifyDeploymentDefaults() {
   assert.doesNotMatch(envExample, /^CORS_ORIGIN=\*$/m);
   assert.match(envExample, /^C1_API_SYNC_ENABLED=false$/m);
   assert.match(envExample, /^C1_SYNC_SCHEDULE_ENABLED=false$/m);
+  assert.match(envExample, /^C1_ADMIN_CREDENTIALS_ENABLED=false$/m);
+  assert.match(envExample, /^C1_UAT_ACTIVE=false$/m);
+  assert.match(envExample, /^C1_APPROVED_SUBJECT_UAT_ACTIVE=false$/m);
+  assert.match(envExample, /^C1_LIVE_DEMO_SUBJECT_SCOPE_ACTIVE=false$/m);
   assert.match(
     envExample,
     /^C1_SYNC_MAPPING_VERSION=zero2-test-stage1-1\.0\.0\.37-v1$/m,
@@ -218,7 +222,7 @@ async function verifyFrozenContracts() {
   assert.equal(manifest.applicationVersion, packageJson.version);
   assert.equal(packageLock.version, packageJson.version);
   assert.equal(packageLock.packages[''].version, packageJson.version);
-  assert.equal(authorization.routes.length, 77);
+  assert.equal(authorization.routes.length, 87);
   assert.equal(Object.keys(authorization.rolePermissions).length, 5);
 
   const operationIds = new Set();

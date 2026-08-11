@@ -117,6 +117,7 @@ central platform or production approval is claimed.
 - [Batch 8G application security and local observability](docs/BATCH8G_APPLICATION_SECURITY_OBSERVABILITY.md)
 - [Sprint 1 implementation, corrected problems, and improvement roadmap](docs/SPRINT1_IMPLEMENTATION_FIXES_AND_ROADMAP.md)
 - [Backend API reference](docs/API_REFERENCE.md)
+- [Administrator audit logs, job logs, filter deletion, and Clinical One credentials](docs/ADMIN_RUNTIME_MANAGEMENT.md)
 - [Code-audit handoff, preserved behaviour, and remaining approvals](docs/CODE_AUDIT_HANDOFF.md)
 - [Phase 1 backend foundation, database bootstrap, and CI](docs/PHASE1_BACKEND_FOUNDATION.md)
 - [Phase 2 Stage 1 backend completion](docs/PHASE2_STAGE1_BACKEND.md)
@@ -405,6 +406,9 @@ Principal variables:
 | `ENABLE_API_DOCS` | No | Enables `/api/docs` and `/api/openapi.json` |
 | `CLINICAL_ONE_*` | Disabled API source | Configures the documented client; values are loaded only after all activation guards pass |
 | `C1_CREDENTIAL_FILE` | No | Alternative exact two-key JSON credential file outside the repository; the guarded Docker profile mounts it as a read-only secret |
+| `C1_ADMIN_CREDENTIALS_ENABLED` | No | Enables administrator runtime credential entry/discovery only; defaults false and never enables sync or scheduling |
+| `C1_ADMIN_CREDENTIAL_STORE` | No | Exact credential-store file outside the project; Docker defaults to the shared `/run/zero2-secrets/clinical_one.json` volume |
+| `C1_CREDENTIAL_DISCOVERY_PATHS` | No | `|`-delimited exact candidate files for bounded credential discovery; no recursive disk scan |
 | `C1_API_SYNC_ENABLED` | No | Fail-closed API-source gate; defaults false and is insufficient without a published mapping |
 | `C1_SYNC_SOURCE` | No | Selects the control-plane source (`API` in the production example; `FIXTURE` only for non-production acceptance) |
 | `C1_SYNC_STUDY_ID` / `C1_SYNC_MODE` | No | Non-secret single-study control-plane identity |

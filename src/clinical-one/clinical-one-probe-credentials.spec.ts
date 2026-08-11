@@ -103,6 +103,23 @@ describe('Clinical One probe credential file', () => {
     });
   });
 
+  it('allows an administrator discovery flow to validate an inside-repository candidate without using it in place', async () => {
+    const insidePath = join(repositoryRoot, 'clinical_one.json');
+    await writeFile(
+      insidePath,
+      JSON.stringify({ clientId: 'id', clientSecret: 'secret' }),
+      'utf8',
+    );
+
+    await expect(
+      loadClinicalOneProbeCredentialFile({
+        repositoryRoot,
+        credentialPath: insidePath,
+        allowInsideRepository: true,
+      }),
+    ).resolves.toEqual({ clientId: 'id', clientSecret: 'secret' });
+  });
+
   it('rejects incomplete or ambiguous environment credential sources', async () => {
     await expect(
       installClinicalOneProbeCredentials(

@@ -33,6 +33,7 @@ export interface ClinicalOneProbeCredentialFileOptions {
   repositoryRoot: string;
   credentialPath?: string;
   maxBytes?: number;
+  allowInsideRepository?: boolean;
 }
 
 export type ClinicalOneProbeCredentialSource = 'ENVIRONMENT' | 'EXTERNAL_JSON';
@@ -106,7 +107,10 @@ export async function loadClinicalOneProbeCredentialFile(
   }
 
   const credentialPath = await realpath(requestedPath);
-  if (isInsideDirectory(repositoryRoot, credentialPath)) {
+  if (
+    !options.allowInsideRepository &&
+    isInsideDirectory(repositoryRoot, credentialPath)
+  ) {
     throw new ClinicalOneProbeCredentialError('CREDENTIAL_FILE_INSIDE_REPOSITORY');
   }
 
@@ -155,7 +159,10 @@ export function loadClinicalOneCredentialFileSync(
   } catch {
     throw new ClinicalOneProbeCredentialError('CREDENTIAL_FILE_NOT_FOUND');
   }
-  if (isInsideDirectory(repositoryRoot, credentialPath)) {
+  if (
+    !options.allowInsideRepository &&
+    isInsideDirectory(repositoryRoot, credentialPath)
+  ) {
     throw new ClinicalOneProbeCredentialError('CREDENTIAL_FILE_INSIDE_REPOSITORY');
   }
 

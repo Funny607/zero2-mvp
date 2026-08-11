@@ -27,11 +27,12 @@ services:
     restart: "no"
     volumes:
       - zero2_uploads:/app/data/uploads
+      - zero2_runtime_secrets:/run/zero2-secrets
     logging: *zero2-logging
     command:
       - sh
       - -c
-      - chown -R 1000:1000 /app/data/uploads && chmod 0770 /app/data/uploads
+      - chown -R 1000:1000 /app/data/uploads /run/zero2-secrets && chmod 0770 /app/data/uploads /run/zero2-secrets
 
   migrate:
     build: .
@@ -57,6 +58,9 @@ services:
         condition: service_completed_successfully
     volumes:
       - zero2_uploads:/app/data/uploads
+      - zero2_runtime_secrets:/run/zero2-secrets
+    environment:
+      C1_ADMIN_CREDENTIAL_STORE: "${C1_ADMIN_CREDENTIAL_STORE:-/run/zero2-secrets/clinical_one.json}"
     logging: *zero2-logging
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${API_PORT:-3000}:3000"
@@ -86,6 +90,9 @@ services:
         condition: service_completed_successfully
     volumes:
       - zero2_uploads:/app/data/uploads
+      - zero2_runtime_secrets:/run/zero2-secrets
+    environment:
+      C1_ADMIN_CREDENTIAL_STORE: "${C1_ADMIN_CREDENTIAL_STORE:-/run/zero2-secrets/clinical_one.json}"
     logging: *zero2-logging
     command: npm run start:worker:prod
     healthcheck:
@@ -117,3 +124,4 @@ services:
 volumes:
   zero2_pgdata:
   zero2_uploads:
+  zero2_runtime_secrets:

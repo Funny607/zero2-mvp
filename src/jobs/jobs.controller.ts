@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Param,
@@ -18,13 +19,17 @@ import { JobListQueryDto } from './job-query.dto';
 import { JobQueueService } from './jobs.service';
 import { EnqueueStatusRecalculationDto } from '../common/dto/status-recalculation.dto';
 import { parseDateValue } from '../common/utils/value.util';
+import { EntityLogService } from '../observability/entity-log.service';
 
 @ApiTags('jobs')
 @ApiBearerAuth()
 @RequirePermissions(Permission.IMPORT_MANAGE)
 @Controller({ path: 'jobs', version: API_VERSIONS })
 export class JobsController {
-  constructor(private readonly jobs: JobQueueService) {}
+  constructor(
+    private readonly jobs: JobQueueService,
+    private readonly entityLogs: EntityLogService,
+  ) {}
 
   @Get()
   list(@Query() query: JobListQueryDto) {
@@ -47,8 +52,30 @@ export class JobsController {
   }
 
   @Get(':id')
-  get(@Param('id', new ParseUUIDPipe()) id: string) {
-    return this.jobs.get(id);
+  @Header('Cache-Control', 'no-store')
+  async get(@Param('id', new ParseUUIDPipe()) id: string) {
+    const [job, logFolder] = await Promise.all([
+      this.jobs.get(id),
+      this.entityLogs.jobFolder(id),
+    ]);
+    return { ...job, logFolder };
+  }
+
+  @Get(':id/logs')
+  @Header('Cache-Control', 'no-store')
+  logFolder(@Param('id', new ParseUUIDPipe()) id: string) {
+    return this.entityLogs.jobFolder(id);
+  }
+
+  @Get(':id/logs/:fileName')
+  @Header('Cache-Control', 'no-store')
+  @Header('Content-Type', 'text/plain; charset=utf-8')
+  @Header('Content-Disposition', 'inline')
+  logFile(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Param('fileName') fileName: string,
+  ) {
+    return this.entityLogs.jobLog(id, fileName);
   }
 
   @Post(':id/retry')
