@@ -28,6 +28,9 @@ Enabling starts the API and worker with the all-subject TEST boundary. It does
 not queue a run and does not enable the automatic schedule. Use the
 Synchronisation page to start a manual Full or Incremental run. Automatic sync
 must be enabled separately and deliberately from the authorised UI control.
+Before activation, API and worker are paused and the durable database schedule
+is verified disabled. Activation is refused while another Clinical One run is
+active.
 
 For an explicit credential or acceptance selection, run PowerShell directly:
 
@@ -54,3 +57,8 @@ credential files are retained.
 The committed `.env.example` remains fail-closed. The BAT file cannot enable
 production sync and does not contain a client ID, client secret, acceptance ID
 or Subject identifier.
+
+Historical `enable-clinical-one-manual-test-sync.ps1` and
+`enable-clinical-one-live-demo.ps1` commands are retained only as compatibility
+wrappers. They now delegate to this same all-subject, no-run, schedule-disabled
+activation. See [script migration](CLINICAL_ONE_SCRIPT_MIGRATION.md).

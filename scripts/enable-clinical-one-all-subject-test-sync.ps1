@@ -11,6 +11,32 @@ Set-Location $projectRoot
 
 $mappingVersion = "zero2-test-stage1-1.0.0.37-v6"
 
+function Get-ProjectEnvValue {
+    param([string]$Name)
+
+    if (-not (Test-Path -LiteralPath ".env" -PathType Leaf)) {
+        return ""
+    }
+    $escapedName = [regex]::Escape($Name)
+    $line = Get-Content -LiteralPath ".env" |
+        Where-Object { $_ -match "^\s*${escapedName}=" } |
+        Select-Object -First 1
+    if ($null -eq $line) {
+        return ""
+    }
+    $value = $line.Substring($line.IndexOf("=") + 1).Trim()
+    if (
+        $value.Length -ge 2 -and
+        (
+            ($value.StartsWith('"') -and $value.EndsWith('"')) -or
+            ($value.StartsWith("'") -and $value.EndsWith("'"))
+        )
+    ) {
+        return $value.Substring(1, $value.Length - 2)
+    }
+    return $value
+}
+
 function Test-PathInsideProject {
     param([string]$Path)
 
@@ -88,10 +114,25 @@ function Resolve-CredentialPath {
         $candidates.Add($RequestedPath.Trim().Trim('"'))
     }
     else {
-        if (-not [string]::IsNullOrWhiteSpace($env:C1_HOST_CREDENTIAL_FILE)) {
-            $candidates.Add($env:C1_HOST_CREDENTIAL_FILE)
+        foreach ($name in @(
+            "C1_HOST_CREDENTIAL_FILE",
+            "C1_CREDENTIAL_FILE",
+            "C1_ADMIN_CREDENTIAL_STORE"
+        )) {
+            $processValue = [Environment]::GetEnvironmentVariable($name)
+            $projectValue = Get-ProjectEnvValue -Name $name
+            if (-not [string]::IsNullOrWhiteSpace($processValue)) {
+                $candidates.Add($processValue.Trim())
+            }
+            if (-not [string]::IsNullOrWhiteSpace($projectValue)) {
+                $candidates.Add($projectValue.Trim())
+            }
         }
-        foreach ($configured in @($env:C1_CREDENTIAL_DISCOVERY_PATHS -split '\|')) {
+        $discoveryValues = @(
+            [Environment]::GetEnvironmentVariable("C1_CREDENTIAL_DISCOVERY_PATHS"),
+            (Get-ProjectEnvValue -Name "C1_CREDENTIAL_DISCOVERY_PATHS")
+        )
+        foreach ($configured in @($discoveryValues -split '\|')) {
             if (-not [string]::IsNullOrWhiteSpace($configured)) {
                 $candidates.Add($configured.Trim())
             }
@@ -264,6 +305,54 @@ try {
     $env:C1_HOST_CREDENTIAL_FILE = $resolvedCredentialPath
     $env:C1_SYNC_UAT_ACCEPTANCE_ID = [string]$inspection.acceptanceId
     $env:C1_SYNC_UAT_ACCEPTANCE_FINGERPRINT = [string]$inspection.acceptanceFingerprint
+
+    Write-Host "Stopping API and worker while the durable schedule is made manual-only." -ForegroundColor Cyan
+    & docker compose stop api worker
+    if ($LASTEXITCODE -ne 0) {
+        throw "The base API and worker could not be stopped before activation."
+    }
+
+    $manualOnlySql = @'
+\set ON_ERROR_STOP on
+BEGIN;
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM "ClinicalOneSyncRun"
+    WHERE mode = 'test'
+      AND status IN ('PENDING', 'RUNNING', 'RETRY_WAIT')
+  ) THEN
+    RAISE EXCEPTION 'C1_MANUAL_UI_ENABLE_REFUSED_ACTIVE_SYNC';
+  END IF;
+END
+$$;
+UPDATE "ClinicalOneSyncConfiguration"
+SET
+  "scheduleEnabled" = false,
+  "nextRunAt" = NULL,
+  "updatedAt" = CURRENT_TIMESTAMP
+WHERE mode = 'test';
+COMMIT;
+SELECT CASE
+  WHEN EXISTS (
+    SELECT 1
+    FROM "ClinicalOneSyncConfiguration"
+    WHERE mode = 'test' AND "scheduleEnabled" = true
+  ) THEN 'SCHEDULE_ENABLED'
+  ELSE 'SCHEDULE_DISABLED'
+END;
+'@
+    $scheduleResult = @(
+        $manualOnlySql | & docker compose exec -T db sh -c `
+            'psql -X --quiet --tuples-only --no-align -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+    )
+    if (
+        $LASTEXITCODE -ne 0 -or
+        -not ($scheduleResult -contains "SCHEDULE_DISABLED")
+    ) {
+        throw "The durable Clinical One schedule could not be verified as disabled."
+    }
 
     & docker compose @composeFiles config --quiet
     if ($LASTEXITCODE -ne 0) {

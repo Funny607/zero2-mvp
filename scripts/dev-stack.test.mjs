@@ -151,7 +151,7 @@ test('PowerShell Docker verification diagnoses credential mismatch without delet
   assert.doesNotMatch(source, /&\s*docker\s+volume\s+rm/i);
 });
 
-test('Clinical One Stage B PowerShell runner keeps subject selection process-local', async () => {
+test('Clinical One Stage B PowerShell runner uses the current mapping and restores process state', async () => {
   const source = await readFile(
     join(projectRoot, 'scripts', 'run-clinical-one-stage-b.ps1'),
     'utf8',
@@ -162,11 +162,14 @@ test('Clinical One Stage B PowerShell runner keeps subject selection process-loc
     source,
     /\$env:C1_PROBE_MAPPING_VERSION\s*=\s*\$MappingVersion/,
   );
-  assert.match(source, /zero2-test-stage1-1\.0\.0\.37-v3/);
+  assert.match(source, /zero2-test-stage1-1\.0\.0\.37-v6/);
+  assert.match(source, /Missing project \.env/);
+  assert.match(source, /C1_CREDENTIAL_FILE/);
   assert.match(source, /Remove-Item Env:C1_PROBE_SUBJECT_ID/);
   assert.match(source, /finally\s*\{/);
-  assert.match(source, /Remove-Item Env:C1_PROBE_SUBJECT_NUMBER/);
-  assert.match(source, /Remove-Item Env:C1_PROBE_MAPPING_VERSION/);
+  assert.match(source, /Set-Item -LiteralPath "Env:\$name"/);
+  assert.match(source, /Remove-Item -LiteralPath "Env:\$name"/);
+  assert.doesNotMatch(source, /Copy-Item\s+["']\.env\.example["']\s+["']\.env["']/);
   assert.doesNotMatch(source, /Write-(?:Host|Output)[^\r\n]*\$SubjectNumber/i);
   assert.doesNotMatch(source, /Set-Content|Add-Content|Out-File/);
 });
@@ -349,23 +352,14 @@ test('Batch 7K approved-subject UAT is exact, single-run, cursor-safe, and tempo
   assert.doesNotMatch(wrapper, /Set-Content|Add-Content|Out-File/);
 });
 
-test('customer-authorised live TEST activation uses a mounted external secret and verifies real FULL sync', async () => {
-  const [compose, enable, disable, activate, deactivate, enableWrapper, disableWrapper, liveGuide] = await Promise.all([
-    readFile(join(projectRoot, 'docker-compose.c1-manual-test.yml'), 'utf8'),
+test('legacy live-demo and manual TEST entry points delegate to the current guarded controls', async () => {
+  const [enable, disable, enableWrapper, disableWrapper, manualUiEnable, manualUiDisable, liveGuide] = await Promise.all([
     readFile(
       join(projectRoot, 'scripts', 'enable-clinical-one-manual-test-sync.ps1'),
       'utf8',
     ),
     readFile(
       join(projectRoot, 'scripts', 'disable-clinical-one-manual-test-sync.ps1'),
-      'utf8',
-    ),
-    readFile(
-      join(projectRoot, 'scripts', 'activate-clinical-one-live-demo.mjs'),
-      'utf8',
-    ),
-    readFile(
-      join(projectRoot, 'scripts', 'deactivate-clinical-one-live-demo.mjs'),
       'utf8',
     ),
     readFile(
@@ -377,97 +371,48 @@ test('customer-authorised live TEST activation uses a mounted external secret an
       'utf8',
     ),
     readFile(
+      join(projectRoot, 'scripts', 'enable-clinical-one-manual-ui-sync.ps1'),
+      'utf8',
+    ),
+    readFile(
+      join(projectRoot, 'scripts', 'disable-clinical-one-manual-ui-sync.ps1'),
+      'utf8',
+    ),
+    readFile(
       join(projectRoot, 'docs', 'CLINICAL_ONE_LIVE_DEMO.md'),
       'utf8',
     ),
   ]);
 
-  assert.equal(
-    [...compose.matchAll(/C1_API_SYNC_ENABLED:\s*"true"/g)].length,
-    2,
-  );
-  assert.equal(
-    [...compose.matchAll(/C1_SYNC_SCHEDULE_ENABLED:\s*"false"/g)].length,
-    2,
-  );
-  assert.equal(
-    [...compose.matchAll(/C1_CREDENTIAL_FILE:\s*\/run\/secrets\/clinical_one\.json/g)]
-      .length,
-    2,
-  );
-  assert.equal(
-    [...compose.matchAll(/source:\s*clinical_one_credentials\s*\n\s*target:\s*clinical_one\.json/g)]
-      .length,
-    2,
-  );
-  assert.equal(
-    [...compose.matchAll(/C1_SYNC_UAT_ACCEPTANCE_ID:\s*"\$\{C1_SYNC_UAT_ACCEPTANCE_ID:\?/g)]
-      .length,
-    2,
-  );
-  assert.equal(
-    [...compose.matchAll(/C1_SYNC_UAT_ACCEPTANCE_FINGERPRINT:\s*"\$\{C1_SYNC_UAT_ACCEPTANCE_FINGERPRINT:\?/g)]
-      .length,
-    2,
-  );
-  assert.equal(
-    [...compose.matchAll(/C1_LIVE_DEMO_SUBJECT_SCOPE_ACTIVE:\s*"true"/g)]
-      .length,
-    2,
-  );
-  assert.equal(
-    [...compose.matchAll(/C1_LIVE_DEMO_SUBJECT_NUMBER:\s*"\$\{C1_LIVE_DEMO_SUBJECT_NUMBER:\?/g)]
-      .length,
-    2,
-  );
-  assert.equal(
-    [...compose.matchAll(/C1_LIVE_DEMO_SUBJECT_SCOPE_ACKNOWLEDGE:\s*"\$\{C1_LIVE_DEMO_SUBJECT_SCOPE_ACKNOWLEDGE:\?/g)]
-      .length,
-    2,
-  );
-  assert.match(compose, /clinical_one_credentials:[\s\S]*file:\s*"\$\{C1_HOST_CREDENTIAL_FILE:\?/);
-  assert.doesNotMatch(compose, /CLINICAL_ONE_CLIENT_(?:ID|SECRET):\s*"[^"$]+"/);
+  assert.match(enable, /compatibility entry point/);
+  assert.match(enable, /enable-clinical-one-all-subject-test-sync\.ps1/);
+  assert.match(enable, /does not limit the current all-subject runtime/);
+  assert.doesNotMatch(enable, /activate-clinical-one-live-demo\.mjs/);
+  assert.doesNotMatch(enable, /docker compose|execution:\s*['"]FULL['"]/);
 
-  assert.match(enable, /ENABLE_ZERO2_LIVE_DEMO_SYNC/);
-  assert.match(enable, /inspect-clinical-one-uat-acceptance\.ts/);
-  assert.match(enable, /manualIncrementalTestSync\s*-ne\s*\$true/);
-  assert.match(enable, /manualFullTestSync\s*-ne\s*\$true/);
-  assert.match(enable, /manualReprocessTestSync\s*-ne\s*\$true/);
-  assert.match(enable, /automaticTestSync\s*-ne\s*\$true/);
-  assert.match(enable, /ApprovedSubjectNumber/);
-  assert.match(enable, /LIMIT_ZERO2_LIVE_DEMO_TO_APPROVED_SUBJECT/);
-  assert.match(enable, /activate-clinical-one-live-demo\.mjs/);
-  assert.match(enable, /finally\s*\{/);
-  assert.match(enable, /Remove-Item -LiteralPath "Env:\$name"/);
-  assert.doesNotMatch(enable, /Get-Content|Set-Content|Add-Content|Out-File/);
+  assert.match(disable, /compatibility entry point/);
+  assert.match(disable, /disable-clinical-one-sync\.ps1/);
+  assert.doesNotMatch(disable, /deactivate-clinical-one-live-demo\.mjs/);
 
-  assert.match(disable, /DISABLE_ZERO2_LIVE_DEMO_SYNC/);
-  assert.match(disable, /deactivate-clinical-one-live-demo\.mjs/);
-  assert.match(disable, /docker-compose\.yml/);
-  assert.match(disable, /C1_API_SYNC_ENABLED==='true'/);
-  assert.match(disable, /\/run\/secrets\/clinical_one\.json/);
-
-  assert.match(activate, /zero2-test-stage1-1\.0\.0\.37-v6/);
-  assert.match(activate, /execution:\s*'FULL'/);
-  assert.match(activate, /APPROVED_TEST_SUBJECT/);
-  assert.match(activate, /subjectLimit:\s*1/);
-  assert.match(activate, /waitForSuccessfulFullSync/);
-  assert.match(activate, /discovered\s*<\s*1/);
-  assert.match(activate, /sensitive-source-fields/);
-  assert.match(activate, /sortBy=updatedAt&sortOrder=desc/);
-  assert.match(activate, /pagination\?\.totalPages/);
-  assert.match(activate, /sourceMode\s*===\s*'CLINICAL_ONE_API'/);
-  assert.match(activate, /enabled:\s*true/);
-  assert.match(activate, /sensitiveValuesPrinted:\s*false/);
-  assert.doesNotMatch(activate, /console\.(?:log|error)|accessToken\s*[,}]/);
-
-  assert.match(deactivate, /enabled:\s*false/);
-  assert.match(deactivate, /sensitiveValuesPrinted:\s*false/);
+  assert.match(enableWrapper, /legacy name/);
   assert.match(enableWrapper, /enable-clinical-one-manual-test-sync\.ps1/);
-  assert.match(disableWrapper, /disable-clinical-one-manual-test-sync\.ps1/);
-  assert.match(liveGuide, /^npm ci$/m);
-  assert.match(liveGuide, /^npm --prefix web ci$/m);
-  assert.doesNotMatch(liveGuide, /^npm(?: --prefix web)? install$/m);
+  assert.match(disableWrapper, /legacy name/);
+  assert.match(disableWrapper, /disable-clinical-one-sync\.ps1/);
+
+  assert.match(manualUiEnable, /enable-clinical-one-all-subject-test-sync\.ps1/);
+  assert.match(manualUiEnable, /historical pasted PowerShell block/);
+  assert.match(manualUiDisable, /disable-clinical-one-sync\.ps1/);
+  for (const wrapper of [enable, disable, enableWrapper, disableWrapper, manualUiEnable, manualUiDisable]) {
+    assert.doesNotMatch(wrapper, /zero2-live-demo-v\d|Z\d{2}-\d{4}/);
+    assert.doesNotMatch(wrapper, /clientSecret|CLINICAL_ONE_CLIENT_SECRET\s*=/);
+  }
+
+  assert.match(liveGuide, /old automatic demonstration flow is\s+retired/);
+  assert.match(liveGuide, /ENABLE_ZERO2_ALL_SUBJECT_TEST_SYNC/);
+  assert.match(liveGuide, /DISABLE_ZERO2_CLINICAL_ONE_SYNC/);
+  assert.match(liveGuide, /does not queue FULL, INCREMENTAL, or REPROCESS/);
+  assert.doesNotMatch(liveGuide, /ENABLE_ZERO2_LIVE_DEMO_SYNC/);
+  assert.doesNotMatch(liveGuide, /60-minute automatic incremental schedule/);
 });
 
 test('Windows BAT control enables all-subject TEST sync and restores fail-closed without embedded secrets', async () => {
@@ -495,12 +440,20 @@ test('Windows BAT control enables all-subject TEST sync and restores fail-closed
   assert.match(enable, /ENABLE_ZERO2_ALL_SUBJECT_TEST_SYNC/);
   assert.match(enable, /docker-compose\.c1-all-subject-test\.yml/);
   assert.match(enable, /zero2-test-stage1-1\.0\.0\.37-v6/);
+  assert.match(enable, /Get-ProjectEnvValue/);
+  assert.match(enable, /C1_CREDENTIAL_DISCOVERY_PATHS/);
+  assert.match(enable, /C1_ADMIN_CREDENTIAL_STORE/);
   assert.match(enable, /manualIncrementalTestSync\s*-eq\s*\$true/);
   assert.match(enable, /manualFullTestSync\s*-eq\s*\$true/);
   assert.match(enable, /manualReprocessTestSync\s*-eq\s*\$true/);
   assert.match(enable, /productionSync\s*-eq\s*\$false/);
   assert.match(enable, /C1_SYNC_SCHEDULE_ENABLED!=='false'/);
   assert.match(enable, /C1_LIVE_DEMO_SUBJECT_SCOPE_ACTIVE!=='false'/);
+  assert.match(enable, /docker compose stop api worker/);
+  assert.match(enable, /C1_MANUAL_UI_ENABLE_REFUSED_ACTIVE_SYNC/);
+  assert.match(enable, /"scheduleEnabled" = false/);
+  assert.match(enable, /"nextRunAt" = NULL/);
+  assert.match(enable, /SCHEDULE_DISABLED/);
   assert.doesNotMatch(enable, /run-clinical-one-all-subject-full-test\.mjs/);
   assert.doesNotMatch(enable, /CLINICAL_ONE_CLIENT_(?:ID|SECRET)\s*=/);
 
