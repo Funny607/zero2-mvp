@@ -26,6 +26,7 @@ import {
   parseDotEnv,
   resolveExternalBackupRoot,
   sha256File,
+  validateOperationalClinicalOneProfile,
   validateArchiveEntries,
   validateBackupManifestDocument,
   validateSanitizedRestoreReport,
@@ -159,8 +160,7 @@ async function readEnvironment() {
     code: 'LOCAL_ENVIRONMENT_VALIDATION_FAILED',
   });
   const environment = parseDotEnv(await readFile(ENV_PATH, 'utf8'));
-  assert(environment.C1_API_SYNC_ENABLED === 'false', 'CLINICAL_ONE_API_GATE_MUST_BE_DISABLED');
-  assert(environment.C1_SYNC_SCHEDULE_ENABLED === 'false', 'CLINICAL_ONE_SCHEDULE_MUST_BE_DISABLED');
+  validateOperationalClinicalOneProfile(environment);
   assert(
     ['127.0.0.1', 'localhost', '::1'].includes(environment.BIND_ADDRESS || '127.0.0.1'),
     'LOCAL_OPERATIONS_REQUIRE_LOOPBACK_BINDING',
@@ -174,6 +174,10 @@ async function readEnvironment() {
 }
 
 async function credentialState(environment) {
+  const controls = validateOperationalClinicalOneProfile(environment);
+  if (controls.credentialStorage === 'ADMIN_RUNTIME_VOLUME') {
+    return 'ADMIN_RUNTIME_VOLUME_MANAGED';
+  }
   const requestedPath = environment.C1_CREDENTIAL_FILE?.trim() || '../clinical_one.json';
   const candidate = path.resolve(PROJECT_ROOT, requestedPath);
   let metadata;
@@ -229,6 +233,7 @@ async function preflight(options = {}) {
   const majorNodeVersion = Number(process.versions.node.split('.')[0]);
   assert(majorNodeVersion >= 22, 'NODE_22_OR_NEWER_REQUIRED');
   const environment = await readEnvironment();
+  const controls = validateOperationalClinicalOneProfile(environment);
   ensureDocker();
   const availableBytes = await freeBytes(PROJECT_ROOT);
   assert(availableBytes >= minimumFreeBytes, 'INSUFFICIENT_FREE_DISK_SPACE');
@@ -240,8 +245,9 @@ async function preflight(options = {}) {
     topology: 'SINGLE_HOST_LOOPBACK',
     freeBytesAtLeastMinimum: true,
     clinicalOneCredential,
-    clinicalOneApiGate: 'DISABLED',
-    clinicalOneSchedule: 'DISABLED',
+    deploymentProfile: controls.deploymentProfile,
+    clinicalOneApiCapability: controls.apiCapability,
+    clinicalOneSchedule: controls.schedule,
   };
 }
 
@@ -633,6 +639,7 @@ async function verifyRestore(options) {
 
 async function diagnostics(options = {}) {
   const environment = await readEnvironment();
+  const controls = validateOperationalClinicalOneProfile(environment);
   ensureDocker();
   const services = ['db', 'storage-init', 'migrate', 'api', 'worker', 'web'].map(containerState);
   const longRunningHealthy = services
@@ -640,7 +647,8 @@ async function diagnostics(options = {}) {
     .every((service) => service.status === 'running' && service.health === 'healthy');
   const oneShotsSuccessful = services
     .filter((service) => ['storage-init', 'migrate'].includes(service.service))
-    .every((service) => service.status === 'exited' && service.exitCode === 0);
+    .every((service) => service.status === 'missing'
+      || (service.status === 'exited' && service.exitCode === 0));
   const report = {
     reportVersion: 1,
     generatedAt: new Date().toISOString(),
@@ -654,8 +662,9 @@ async function diagnostics(options = {}) {
       freeBytes: await freeBytes(PROJECT_ROOT),
     },
     controls: {
-      clinicalOneApiGateDisabled: environment.C1_API_SYNC_ENABLED === 'false',
-      clinicalOneScheduleDisabled: environment.C1_SYNC_SCHEDULE_ENABLED === 'false',
+      deploymentProfile: controls.deploymentProfile,
+      clinicalOneApiCapability: controls.apiCapability,
+      clinicalOneSchedule: controls.schedule,
       credentialState: await credentialState(environment),
     },
     overall: longRunningHealthy && oneShotsSuccessful ? 'OPERATIONAL' : 'DEGRADED',

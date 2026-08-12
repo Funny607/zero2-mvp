@@ -30,8 +30,10 @@ npm run verify:batch8d
 - Only those two tool-created temporary resources are removed after the check.
 - No PowerShell entry point runs `docker compose down -v` or deletes an existing
   application volume.
-- Clinical One API and schedule gates must remain disabled during local
-  operational workflows.
+- Preflight is deployment-profile aware. Development and UAT retain the
+  fail-closed Clinical One API and schedule gates. The customer profile enables
+  the released API capability, but requires the initial schedule and every
+  UAT/demo/test gate to remain disabled and forbids credentials in `.env`.
 
 ## Bounded logs
 
@@ -50,8 +52,8 @@ organisation incident-response system.
 ## First deployment
 
 The deployment wrapper generates a private `.env` only if one is absent,
-validates the Batch 8D and release contracts, checks the fail-closed local
-environment, builds the Compose stack, waits for health, and writes a sanitized
+validates the Batch 8D and release contracts, checks the selected deployment
+profile, builds the Compose stack, waits for health, and writes a sanitized
 diagnostic report.
 
 ```powershell
@@ -66,13 +68,16 @@ npm run ops:diagnostics
 ```
 
 Preflight checks Node, Docker Engine, Compose v2, the Compose model, free disk
-space, loopback binding, log limits, disabled Clinical One gates, and—when it
-exists—the schema and external location of `../clinical_one.json`. It reports
-only `VALID_EXTERNAL_JSON` or `NOT_CONFIGURED`, never credential values.
+space, loopback binding, log limits and deployment-profile safety. Development
+and UAT require disabled Clinical One gates. Customer deployment requires the
+API capability enabled, the schedule stopped, all UAT/demo gates disabled, and
+the administrator-managed external secret volume. It reports only a safe
+credential storage state, never credential values.
 
-Diagnostics records service status/health, free bytes and fail-closed control
-states. It does not include service logs, environment values, subjects, tokens,
-or credentials. Reports are written under ignored `reports/local-operations/`.
+Diagnostics records service status/health, free bytes and deployment-profile
+control states. It does not include service logs, environment values, subjects,
+tokens, or credentials. Reports are written under ignored
+`reports/local-operations/`.
 
 ## Backup
 

@@ -34,6 +34,10 @@ function optionValue(name, fallback) {
 // `--env-file` is reserved by recent Node.js releases, so this script uses a
 // distinct option name that is passed through reliably by every supported Node.
 const envPath = resolve(projectRoot, optionValue('--stack-env-file', '.env'));
+const customerProfilePath = resolve(
+  projectRoot,
+  optionValue('--customer-profile-file', 'CUSTOMER_PROFILE.env'),
+);
 const timeoutSeconds = Number(optionValue('--timeout-seconds', '300'));
 const skipBuild = args.includes('--skip-build');
 
@@ -164,7 +168,96 @@ async function validateEnvironment(targetPath = envPath) {
       throw new Error(`${key} must be an integer between 1 and 65535`);
     }
   }
+  if (environment.ZERO2_DEPLOYMENT_PROFILE?.trim().toUpperCase() === 'CUSTOMER') {
+    validateCustomerRuntimeEnvironment(environment);
+  }
   return environment;
+}
+
+function validateHttps(value, name, allowPath) {
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error(`${name} must be a valid HTTPS URL`);
+  }
+  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
+    throw new Error(`${name} must be a credential-free HTTPS URL`);
+  }
+  if (!allowPath && url.pathname !== '/') {
+    throw new Error(`${name} must be an HTTPS origin without a path`);
+  }
+  return url;
+}
+
+function validateCustomerRuntimeEnvironment(environment) {
+  const expected = new Map([
+    ['COMPOSE_PROJECT_NAME', 'zero2-mvp-customer'],
+    ['NODE_ENV', 'production'],
+    ['ENABLE_API_DOCS', 'false'],
+    ['C1_ADMIN_CREDENTIALS_ENABLED', 'true'],
+    ['C1_API_SYNC_ENABLED', 'true'],
+    ['C1_SYNC_SOURCE', 'API'],
+    ['C1_SYNC_MAPPING_VERSION', 'zero2-test-stage1-1.0.0.37-v6'],
+    ['C1_SYNC_SCHEDULE_ENABLED', 'false'],
+    ['C1_UAT_ACTIVE', 'false'],
+    ['C1_APPROVED_SUBJECT_UAT_ACTIVE', 'false'],
+    ['C1_LIVE_DEMO_SUBJECT_SCOPE_ACTIVE', 'false'],
+  ]);
+  for (const [name, wanted] of expected) {
+    if ((environment[name]?.trim() ?? '').toLowerCase() !== wanted.toLowerCase()) {
+      throw new Error(`Customer deployment requires ${name}=${wanted}`);
+    }
+  }
+  for (const name of [
+    'DEMO_USER_PASSWORD',
+    'CLINICAL_ONE_CLIENT_ID',
+    'CLINICAL_ONE_CLIENT_SECRET',
+    'C1_CREDENTIAL_FILE',
+    'C1_UAT_APPROVED_SUBJECT_NUMBER',
+    'C1_LIVE_DEMO_SUBJECT_NUMBER',
+    'C1_LIVE_DEMO_SUBJECT_SCOPE_ACKNOWLEDGE',
+    'C1_SYNC_UAT_ACCEPTANCE_ID',
+    'C1_SYNC_UAT_ACCEPTANCE_FINGERPRINT',
+  ]) {
+    if (environment[name]?.trim()) {
+      throw new Error(`Customer deployment requires ${name} to be empty`);
+    }
+  }
+  const apiUrl = validateHttps(
+    requireValue(environment, 'CLINICAL_ONE_DOMAIN'),
+    'CLINICAL_ONE_DOMAIN',
+    false,
+  );
+  const tokenUrl = validateHttps(
+    requireValue(environment, 'CLINICAL_ONE_TOKEN_URL'),
+    'CLINICAL_ONE_TOKEN_URL',
+    true,
+  );
+  const studyId = requireValue(environment, 'CLINICAL_ONE_STUDY_ID');
+  if (!/^[A-F0-9]{32}$/.test(studyId) || /^A{32}$/.test(studyId)) {
+    throw new Error('Customer Clinical One study ID is invalid or still a placeholder');
+  }
+  if (environment.C1_SYNC_STUDY_ID !== studyId) {
+    throw new Error('C1_SYNC_STUDY_ID must match CLINICAL_ONE_STUDY_ID');
+  }
+  if (environment.C1_SYNC_MODE !== environment.CLINICAL_ONE_MODE) {
+    throw new Error('C1_SYNC_MODE must match CLINICAL_ONE_MODE');
+  }
+  if (!['active', 'test', 'training'].includes(environment.CLINICAL_ONE_MODE)) {
+    throw new Error('CLINICAL_ONE_MODE must be active, test, or training');
+  }
+  requireValue(environment, 'CLINICAL_ONE_SCOPE');
+  const apiHosts = requireValue(environment, 'CLINICAL_ONE_ALLOWED_API_HOSTS')
+    .split(',').map((value) => value.trim().toLowerCase());
+  const tokenHosts = requireValue(environment, 'CLINICAL_ONE_ALLOWED_TOKEN_HOSTS')
+    .split(',').map((value) => value.trim().toLowerCase());
+  if (!apiHosts.includes(apiUrl.hostname.toLowerCase())) {
+    throw new Error('Customer Clinical One API host is not allow-listed');
+  }
+  if (!tokenHosts.includes(tokenUrl.hostname.toLowerCase())) {
+    throw new Error('Customer Clinical One token host is not allow-listed');
+  }
 }
 
 async function createDevelopmentEnvironment(targetPath = envPath) {
@@ -200,6 +293,92 @@ async function createDevelopmentEnvironment(targetPath = envPath) {
   await validateEnvironment(targetPath);
   console.log(`Created ${targetPath} with generated local-only secrets.`);
   console.log('The development demo password is Password123!; do not use it in a shared environment.');
+}
+
+async function createCustomerEnvironment(targetPath = envPath) {
+  if (existsSync(targetPath)) {
+    const existing = await validateEnvironment(targetPath);
+    if (existing.ZERO2_DEPLOYMENT_PROFILE?.trim().toUpperCase() !== 'CUSTOMER') {
+      throw new Error(`Existing ${targetPath} is not a CUSTOMER deployment profile`);
+    }
+    console.log(`Existing ${targetPath} is a valid customer profile; it was not overwritten.`);
+    return;
+  }
+  if (!existsSync(customerProfilePath)) {
+    throw new Error(`Missing customer metadata profile: ${customerProfilePath}`);
+  }
+  const customerMetadata = parseEnv(await readFile(customerProfilePath, 'utf8'));
+  for (const name of [
+    'CLINICAL_ONE_CLIENT_ID',
+    'CLINICAL_ONE_CLIENT_SECRET',
+    'C1_CREDENTIAL_FILE',
+    'ZERO2_BOOTSTRAP_ADMIN_PASSWORD',
+  ]) {
+    if (customerMetadata[name]?.trim()) {
+      throw new Error(`${name} must never be stored in the customer metadata profile`);
+    }
+  }
+
+  let source = await readFile(exampleEnvPath, 'utf8');
+  const jwtSecret = randomBytes(48).toString('base64url');
+  const databasePassword = randomBytes(24).toString('hex');
+  const metadataKeys = [
+    'CLINICAL_ONE_DOMAIN',
+    'CLINICAL_ONE_STUDY_ID',
+    'CLINICAL_ONE_MODE',
+    'CLINICAL_ONE_TOKEN_URL',
+    'CLINICAL_ONE_SCOPE',
+    'CLINICAL_ONE_ALLOWED_API_HOSTS',
+    'CLINICAL_ONE_ALLOWED_TOKEN_HOSTS',
+  ];
+  for (const key of metadataKeys) {
+    source = setEnvValue(source, key, requireValue(customerMetadata, key));
+  }
+  const fixedValues = {
+    COMPOSE_PROJECT_NAME: 'zero2-mvp-customer',
+    ZERO2_DEPLOYMENT_PROFILE: 'CUSTOMER',
+    NODE_ENV: 'production',
+    BIND_ADDRESS: '127.0.0.1',
+    JWT_SECRET: jwtSecret,
+    ENABLE_API_DOCS: 'false',
+    DEMO_USER_PASSWORD: '',
+    POSTGRES_PASSWORD: databasePassword,
+    DATABASE_URL: `postgresql://zero2:${databasePassword}@db:5432/zero2_dashboard?schema=public`,
+    CLINICAL_ONE_CLIENT_ID: '',
+    CLINICAL_ONE_CLIENT_SECRET: '',
+    C1_CREDENTIAL_FILE: '',
+    C1_ADMIN_CREDENTIALS_ENABLED: 'true',
+    C1_API_SYNC_ENABLED: 'true',
+    C1_UAT_ACTIVE: 'false',
+    C1_APPROVED_SUBJECT_UAT_ACTIVE: 'false',
+    C1_UAT_APPROVED_SUBJECT_NUMBER: '',
+    C1_LIVE_DEMO_SUBJECT_SCOPE_ACTIVE: 'false',
+    C1_LIVE_DEMO_SUBJECT_NUMBER: '',
+    C1_LIVE_DEMO_SUBJECT_SCOPE_ACKNOWLEDGE: '',
+    C1_SYNC_SOURCE: 'API',
+    C1_SYNC_STUDY_ID: customerMetadata.CLINICAL_ONE_STUDY_ID,
+    C1_SYNC_MODE: customerMetadata.CLINICAL_ONE_MODE,
+    C1_SYNC_MAPPING_VERSION: 'zero2-test-stage1-1.0.0.37-v6',
+    C1_SYNC_SCHEDULE_ENABLED: 'false',
+    C1_SYNC_UAT_ACCEPTANCE_ID: '',
+    C1_SYNC_UAT_ACCEPTANCE_FINGERPRINT: '',
+  };
+  for (const [key, value] of Object.entries(fixedValues)) {
+    source = setEnvValue(source, key, value);
+  }
+  await writeFile(targetPath, source.endsWith('\n') ? source : `${source}\n`, {
+    encoding: 'utf8',
+    mode: 0o600,
+    flag: 'wx',
+  });
+  try {
+    await chmod(targetPath, 0o600);
+  } catch {
+    // Windows does not apply POSIX modes; the file remains git-ignored.
+  }
+  await validateEnvironment(targetPath);
+  console.log(`Created ${targetPath} with the secret-free customer runtime profile.`);
+  console.log('Clinical One is awaiting administrator-managed credentials; the schedule is stopped.');
 }
 
 function run(executable, commandArgs, { capture = false, allowFailure = false } = {}) {
@@ -298,7 +477,9 @@ async function waitForHealthyStack() {
     }
     const initializersReady = lastStates
       .filter((state) => oneShotServices.includes(state.service))
-      .every((state) => state.status === 'exited' && state.exitCode === 0);
+      .every((state) =>
+        state.status === 'missing' ||
+        (state.status === 'exited' && state.exitCode === 0));
     const servicesReady = lastStates
       .filter((state) => longRunningServices.includes(state.service))
       .every((state) => state.status === 'running' && state.health === 'healthy');
@@ -356,6 +537,7 @@ function printHelp() {
 
 Usage:
   npm run dev:setup                 Create and validate a local .env
+  npm run customer:setup            Create the production customer .env
   npm run dev:up                    Build, start, wait, and verify the stack
   npm run dev:verify                Re-verify the running stack
   npm run dev:status                Show all service states
@@ -366,6 +548,7 @@ Options:
   --skip-build                      Reuse existing images with dev:up
   --timeout-seconds 300             Health wait timeout (30..1800)
   --stack-env-file path             Alternate file for setup/validate only
+  --customer-profile-file path      Secret-free Clinical One metadata profile
 
 This tool never deletes Docker volumes.`);
 }
@@ -377,6 +560,10 @@ async function main() {
   }
   if (command === 'setup') {
     await createDevelopmentEnvironment();
+    return;
+  }
+  if (command === 'customer-setup') {
+    await createCustomerEnvironment();
     return;
   }
   if (command === 'validate') {

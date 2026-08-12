@@ -177,6 +177,82 @@ test('seed verification accepts the checked-in catalogue contract', async () => 
   );
 });
 
+test('seed verification accepts a fresh CUSTOMER catalogue without the PYTEST fixture site', async () => {
+  const configuration = JSON.parse(
+    await readFile(join(projectRoot, 'config', 'default-subject-filters.json'), 'utf8'),
+  );
+  let requestedSiteCodes;
+  const client = {
+    site: {
+      findMany: async ({ where }) => {
+        requestedSiteCodes = where.code.in;
+        return [{ code: 'Z08' }];
+      },
+    },
+    configurationProfile: {
+      findUnique: async () => ({
+        activeVersion: {
+          status: 'ACTIVE',
+          filters: configuration.filters.map((filter) => ({ key: filter.key })),
+        },
+      }),
+    },
+    monitoringField: {
+      findMany: async () => [
+        { key: 'nsc' },
+        { key: 'central_review_due_date' },
+      ],
+    },
+    user: {
+      count: async () => {
+        throw new Error('CUSTOMER verification must not require demo accounts');
+      },
+    },
+  };
+
+  assert.deepEqual(
+    await verifySeed(client, projectRoot, {
+      ZERO2_DEPLOYMENT_PROFILE: 'CUSTOMER',
+      NODE_ENV: 'production',
+      DEMO_USER_PASSWORD: '',
+    }),
+    { siteCount: 1, filterCount: configuration.filters.length, demoUserCount: 0 },
+  );
+  assert.deepEqual(requestedSiteCodes, ['Z08']);
+});
+
+test('seed verification still rejects a CUSTOMER catalogue that is missing Z08', async () => {
+  const configuration = JSON.parse(
+    await readFile(join(projectRoot, 'config', 'default-subject-filters.json'), 'utf8'),
+  );
+  const client = {
+    site: { findMany: async () => [] },
+    configurationProfile: {
+      findUnique: async () => ({
+        activeVersion: {
+          status: 'ACTIVE',
+          filters: configuration.filters.map((filter) => ({ key: filter.key })),
+        },
+      }),
+    },
+    monitoringField: {
+      findMany: async () => [
+        { key: 'nsc' },
+        { key: 'central_review_due_date' },
+      ],
+    },
+    user: { count: async () => 0 },
+  };
+
+  await assert.rejects(
+    verifySeed(client, projectRoot, {
+      ZERO2_DEPLOYMENT_PROFILE: 'CUSTOMER',
+      NODE_ENV: 'production',
+    }),
+    /Required CUSTOMER seed sites are missing/,
+  );
+});
+
 test('Stage 1 integrity accepts a single active override and synchronized due dates', async () => {
   const responses = [[{ count: 0 }], [{ count: 0 }], [{ count: 0 }]];
   const client = {

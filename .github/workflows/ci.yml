@@ -94,6 +94,18 @@ jobs:
       - name: Validate Compose configuration
         run: docker compose config --quiet
 
+      # These disposable projects use the fixed trusted-proxy subnet.
+      # Run and remove them before the long-lived CI Compose project.
+      # This prevents overlapping Docker address-pool requests.
+
+      - name: Run API, worker, Filter, and extended regression acceptance
+        shell: pwsh
+        run: ./zero2_extended_test_pack/run_isolated_tests.ps1 -WaitTimeoutSeconds 300
+
+      - name: Run isolated Clinical One fixture acceptance
+        shell: pwsh
+        run: ./scripts/verify_clinical_one_docker.ps1 -WaitTimeoutSeconds 300
+
       - name: Build and verify a clean stack
         run: node scripts/dev-stack.mjs up --timeout-seconds 600
 
@@ -105,10 +117,6 @@ jobs:
 
       - name: Re-verify database and service health
         run: node scripts/dev-stack.mjs verify --timeout-seconds 180
-
-      - name: Run API, worker, Filter, and extended regression acceptance
-        shell: pwsh
-        run: ./zero2_extended_test_pack/run_isolated_tests.ps1 -WaitTimeoutSeconds 300
 
       - name: Reset bounded in-memory application windows before business acceptance
         run: |
@@ -152,10 +160,6 @@ jobs:
 
       - name: Run frozen role, response, security, and performance gate
         run: node scripts/verify-backend-rc-runtime.mjs
-
-      - name: Run isolated Clinical One fixture acceptance
-        shell: pwsh
-        run: ./scripts/verify_clinical_one_docker.ps1 -WaitTimeoutSeconds 300
 
       - name: Show diagnostics after failure
         if: failure()

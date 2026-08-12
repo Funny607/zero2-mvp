@@ -208,7 +208,7 @@ function reduceToActiveStage2Rows(rows: any[]): any[] {
       .map(normalized)
       .join('|');
     const change = normalized(row?.['Type of Change'] ?? row?.typeOfChange);
-    if (change === 'removed' || change === 'cleared') active.delete(key);
+    if (['removed', 'cleared', 'deleted'].includes(change)) active.delete(key);
     else active.set(key, row);
   }
   return [...active.values()];

@@ -1,5 +1,4 @@
 import {
-  getImportConcurrency,
   getJobMaxAttempts,
   getJobStaleAfterSeconds,
   getWorkerHeartbeatMs,
@@ -18,9 +17,6 @@ describe('background job configuration', () => {
         JOB_STALE_AFTER_SECONDS: '600',
       } as NodeJS.ProcessEnv),
     ).toBe(600);
-    expect(
-      getImportConcurrency({ IMPORT_CONCURRENCY: '12' } as NodeJS.ProcessEnv),
-    ).toBe(12);
     expect(getWorkerHeartbeatMs({} as NodeJS.ProcessEnv)).toBe(5000);
     expect(getWorkerHealthStaleAfterSeconds({} as NodeJS.ProcessEnv)).toBe(20);
     expect(
@@ -28,13 +24,10 @@ describe('background job configuration', () => {
     ).toBe('worker-a');
   });
 
-  it('rejects values that would create unsafe polling or concurrency', () => {
+  it('rejects values that would create unsafe polling or heartbeat timing', () => {
     expect(() =>
       getWorkerPollMs({ WORKER_POLL_MS: '1' } as NodeJS.ProcessEnv),
     ).toThrow('WORKER_POLL_MS');
-    expect(() =>
-      getImportConcurrency({ IMPORT_CONCURRENCY: '1000' } as NodeJS.ProcessEnv),
-    ).toThrow('IMPORT_CONCURRENCY');
     expect(() =>
       validateWorkerHealthTiming({
         WORKER_HEARTBEAT_MS: '10000',

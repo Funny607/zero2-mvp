@@ -49,6 +49,31 @@ function normalizeOperationId(operationId) {
     .replace(/\[\d+\]$/, '');
 }
 
+function stabilizeKnownEnumOrder(routePath, operation) {
+  if (
+    routePath !== '/api/v1/sync/clinical-one/runs' ||
+    !Array.isArray(operation.parameters)
+  ) {
+    return;
+  }
+  const source = operation.parameters.find(
+    (parameter) =>
+      parameter &&
+      typeof parameter === 'object' &&
+      !('$ref' in parameter) &&
+      parameter.name === 'source',
+  );
+  const values = source?.schema?.enum;
+  if (
+    Array.isArray(values) &&
+    values.length === 2 &&
+    values.includes('FIXTURE') &&
+    values.includes('API')
+  ) {
+    source.schema.enum = ['FIXTURE', 'API'];
+  }
+}
+
 export function freezeOpenApiDocument(source, applicationVersion) {
   const document = structuredClone(source);
   document.info.version = applicationVersion;
@@ -66,6 +91,7 @@ export function freezeOpenApiDocument(source, applicationVersion) {
     for (const [method, operation] of Object.entries(frozenPath)) {
       if (!HTTP_METHODS.has(method)) continue;
       operation.operationId = normalizeOperationId(operation.operationId);
+      stabilizeKnownEnumOrder(path, operation);
     }
     versionedPaths[path] = frozenPath;
   }

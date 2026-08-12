@@ -182,6 +182,7 @@ export class ReportsService {
     rows: any[],
     user?: RequestUser,
     asOf = new Date(),
+    database?: Prisma.TransactionClient,
   ) {
     return this.projectLockedRows({
       subjectWhere: { subjectNumber },
@@ -189,7 +190,7 @@ export class ReportsService {
       user,
       asOf,
       loadRows: async () => rows,
-    });
+    }, database);
   }
 
   private projectLockedRows(options: {
@@ -201,9 +202,8 @@ export class ReportsService {
       tx: Prisma.TransactionClient,
       subject: { id: string; subjectNumber: string },
     ) => Promise<any[]>;
-  }) {
-    return this.prisma.$transaction(
-      async (tx) => {
+  }, database?: Prisma.TransactionClient) {
+    const project = async (tx: Prisma.TransactionClient) => {
         const subject = await tx.subject.findUnique({
           where: options.subjectWhere,
           select: { id: true, subjectNumber: true },
@@ -405,7 +405,10 @@ export class ReportsService {
           },
           stage,
         };
-      },
+    };
+    if (database) return project(database);
+    return this.prisma.$transaction(
+      (tx) => project(tx),
       { maxWait: 5000, timeout: 30000 },
     );
   }

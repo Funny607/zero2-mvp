@@ -639,11 +639,11 @@ export class SubjectsService {
     subjectNumber: string,
     rows: any[],
     asOf = new Date(),
+    database?: Prisma.TransactionClient,
   ) {
     const mappedFields = aggregateStage1Rows(rows);
 
-    return this.prisma.$transaction(
-      async (tx) => {
+    const project = async (tx: DatabaseClient) => {
         const subject = await tx.subject.findUnique({
           where: { subjectNumber },
           select: { id: true },
@@ -751,7 +751,10 @@ export class SubjectsService {
           mappedFieldCount: mappedFields.length,
           status,
         };
-      },
+    };
+    if (database) return project(database);
+    return this.prisma.$transaction(
+      (tx) => project(tx),
       { maxWait: 5000, timeout: 30000 },
     );
   }
@@ -900,6 +903,7 @@ export class SubjectsService {
     row: any,
     userId: string,
     importBatchId?: string,
+    database?: Prisma.TransactionClient,
   ) {
     const identity = extractSubjectIdentity(row);
     if (!identity.subjectNumber) {
@@ -925,8 +929,7 @@ export class SubjectsService {
     const rawJson = makeJsonSafeRow(row);
     const syncedAt = new Date();
 
-    return this.prisma.$transaction(
-      async (tx) => {
+    const upsert = async (tx: DatabaseClient) => {
         const site = await tx.site.upsert({
           where: { code: siteIdentity.code },
           // Existing curated names take precedence over C1 spelling variants.
@@ -1046,21 +1049,40 @@ export class SubjectsService {
             true,
             10,
           );
-          await tx.manualValue.upsert({
-            where: { subjectId_fieldId: { subjectId: subject.id, fieldId: field.id } },
-            update: {
-              valueText: nscAssignment,
-              reason: 'Baseline import',
-              updatedById: userId,
+          const existingAssignment = await tx.manualValue.findUnique({
+            where: {
+              subjectId_fieldId: { subjectId: subject.id, fieldId: field.id },
             },
-            create: {
+            select: { id: true },
+          });
+          if (!existingAssignment) {
+            const initialized = await tx.manualValue.create({
+              data: {
               subjectId: subject.id,
               fieldId: field.id,
               valueText: nscAssignment,
               reason: 'Baseline import',
               updatedById: userId,
-            },
-          });
+              },
+            });
+            await tx.auditLog.create({
+              data: {
+                actorUserId: userId,
+                subjectId: subject.id,
+                action: 'CSV_NSC_ASSIGNMENT_INITIALIZED',
+                entityType: 'ManualValue',
+                entityId: initialized.id,
+                beforeJson: { fieldKey: 'nsc', value: null },
+                afterJson: {
+                  fieldKey: 'nsc',
+                  value: nscAssignment,
+                  source: 'CSV_IMPORT',
+                  importBatchId: importBatchId ?? null,
+                },
+                reason: 'Initialized an empty NSC assignment from baseline CSV',
+              },
+            });
+          }
         }
 
         if (!isLongFormC1Row) {
@@ -1068,7 +1090,10 @@ export class SubjectsService {
         }
 
         return { subject, inserted: !existing };
-      },
+    };
+    if (database) return upsert(database);
+    return this.prisma.$transaction(
+      (tx) => upsert(tx),
       { maxWait: 5000, timeout: 30000 },
     );
   }

@@ -96,7 +96,7 @@ observation lineage starts with imports processed after this migration.
 | `JOB_STALE_AFTER_SECONDS` | `300` | `30..86400` seconds |
 | `JOB_MAX_ATTEMPTS` | `3` | `1..10` |
 | `JOB_RETRY_DELAY_SECONDS` | `10` | Base retry delay, `1..3600` seconds |
-| `IMPORT_CONCURRENCY` | `8` | Hard row-processing limit, `1..32` |
+| `IMPORT_TRANSACTION_TIMEOUT_MS` | `600000` | Atomic CSV write/projection timeout, `30000..3600000` ms |
 
 API and worker must use the same database and `UPLOAD_DIR`. Docker Compose
 enforces this with the `zero2_uploads` named volume.

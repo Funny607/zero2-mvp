@@ -9,7 +9,10 @@ import {
   OpenAPIObject,
   SwaggerModule,
 } from '@nestjs/swagger';
-import { getCorsOrigins } from './common/config/security.config';
+import {
+  getCorsOrigins,
+  getTrustedProxyCidrs,
+} from './common/config/security.config';
 import { APPLICATION_VERSION } from './common/constants/application.constants';
 import { HttpProblemDetailsFilter } from './common/filters/http-problem-details.filter';
 import { requestIdMiddleware } from './common/middleware/request-id.middleware';
@@ -42,6 +45,11 @@ export function configureApplication(
   app: INestApplication,
   options: ApplicationOptions = {},
 ) {
+  const express = app.getHttpAdapter().getInstance() as {
+    set(name: string, value: unknown): void;
+  };
+  const trustedProxyCidrs = getTrustedProxyCidrs();
+  express.set('trust proxy', trustedProxyCidrs.length > 0 ? trustedProxyCidrs : false);
   app.use(requestIdMiddleware);
   app.use(securityResponseMiddleware);
   app.setGlobalPrefix('api');

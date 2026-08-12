@@ -105,7 +105,8 @@ export class ClinicalOneSyncJobHandler {
       unchanged: 0,
     };
     let heartbeatLoop: ClinicalOneSyncHeartbeatLoop | null = null;
-    let subjectFailureCode: string | null = null;
+    const subjectFailures: Array<{ code: string; retryable: boolean }> = [];
+    let source: ClinicalOneSyncSourceAdapter | null = null;
     let phase: ClinicalOneSyncErrorPhase = ClinicalOneSyncErrorPhase.RUN;
     const attemptNumber = Math.max(1, job.attemptCount || 1);
     try {
@@ -113,7 +114,7 @@ export class ClinicalOneSyncJobHandler {
         throw new ClinicalOneSyncError('WRONG_JOB_TYPE');
       }
       const payload = parseClinicalOneSyncJobPayload(job.payloadJson);
-      const source = this.sourceFor(payload);
+      source = this.sourceFor(payload);
       const context = await this.persistence.startRun(job, payload);
       if (context.alreadyCovered) {
         await this.persistence.completeRun(
@@ -125,6 +126,8 @@ export class ClinicalOneSyncJobHandler {
         );
         return this.result(counters);
       }
+
+      await source.beginJob?.(payload);
 
       heartbeatLoop = this.createHeartbeatLoop(
         context.cursorId,
@@ -142,15 +145,24 @@ export class ClinicalOneSyncJobHandler {
       if (!Array.isArray(discoveredSubjectIds)) {
         throw new ClinicalOneSyncError('INVALID_DISCOVERY_RESPONSE');
       }
-      const subjectIds: string[] = [];
+      const normalizedSubjectIds: string[] = [];
       const seenSubjectIds = new Set<string>();
       for (const c1SubjectId of discoveredSubjectIds) {
         assertOracleId(c1SubjectId, 'c1SubjectId');
         if (!seenSubjectIds.has(c1SubjectId)) {
           seenSubjectIds.add(c1SubjectId);
-          subjectIds.push(c1SubjectId);
+          normalizedSubjectIds.push(c1SubjectId);
         }
       }
+      const selection = await this.persistence.selectSubjectsForAttempt(
+        job.id,
+        attemptNumber,
+        normalizedSubjectIds,
+      );
+      if (selection.retrySelectionApplied && selection.subjectIds.length === 0) {
+        throw new ClinicalOneSyncError('NO_RETRYABLE_SUBJECTS', false);
+      }
+      const subjectIds = selection.subjectIds;
       counters.discovered = subjectIds.length;
       phase = ClinicalOneSyncErrorPhase.RUN;
       await this.persistence.markDiscovered(context.runId, subjectIds.length);
@@ -192,9 +204,8 @@ export class ClinicalOneSyncJobHandler {
             throw heartbeatError;
           }
           const errorCode = this.errorCode(error, 'SUBJECT_SNAPSHOT_FAILED');
-          if (!subjectFailureCode) {
-            subjectFailureCode = errorCode;
-          }
+          const retryable = this.retryable(error);
+          subjectFailures.push({ code: errorCode, retryable });
           await this.persistence.recordError(
             job.id,
             attemptNumber,
@@ -202,7 +213,7 @@ export class ClinicalOneSyncJobHandler {
             errorCode,
             {
               c1SubjectId,
-              retryable: this.retryable(error),
+              retryable,
             },
           );
           counters.failed += 1;
@@ -219,9 +230,8 @@ export class ClinicalOneSyncJobHandler {
       heartbeatLoop = null;
       if (counters.failed > 0) {
         phase = ClinicalOneSyncErrorPhase.RUN;
-        throw new ClinicalOneSyncError(
-          subjectFailureCode ?? 'SUBJECT_SNAPSHOT_FAILED',
-        );
+        const aggregate = this.aggregateSubjectFailures(subjectFailures);
+        throw new ClinicalOneSyncError(aggregate.code, aggregate.retryable);
       }
       phase = ClinicalOneSyncErrorPhase.RUN;
       await this.persistence.completeRun(
@@ -256,6 +266,12 @@ export class ClinicalOneSyncJobHandler {
         // The worker still receives a sanitized failure and applies its retry policy.
       }
       throw new ClinicalOneSyncError(code, retryable);
+    } finally {
+      try {
+        await source?.endJob?.();
+      } catch {
+        // Dropping credentials is best-effort and must not mask run outcome.
+      }
     }
   }
 
@@ -352,6 +368,7 @@ export class ClinicalOneSyncJobHandler {
       return false;
     }
     if (error instanceof ClinicalOneSyncError) {
+      if (!error.retryable) return false;
       if (error.code.startsWith('C1_CONTRACT_INVALID')) return false;
       return ![
         'API_SOURCE_NOT_ENABLED',
@@ -375,5 +392,21 @@ export class ClinicalOneSyncJobHandler {
       ].includes(error.code);
     }
     return true;
+  }
+
+  private aggregateSubjectFailures(
+    failures: Array<{ code: string; retryable: boolean }>,
+  ): { code: string; retryable: boolean } {
+    if (failures.length === 1) return failures[0];
+    const retryableCount = failures.filter((failure) => failure.retryable).length;
+    if (retryableCount === failures.length) {
+      return { code: 'SUBJECT_FAILURES_RETRYABLE', retryable: true };
+    }
+    if (retryableCount === 0) {
+      return { code: 'SUBJECT_FAILURES_NON_RETRYABLE', retryable: false };
+    }
+    // A whole-job retry would replay non-retryable subjects, so mixed sets are
+    // terminal. Every subject-level record still retains its own retry flag.
+    return { code: 'SUBJECT_FAILURES_MIXED', retryable: false };
   }
 }

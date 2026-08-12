@@ -85,12 +85,71 @@ function approvedSubjectEnvironment(): NodeJS.ProcessEnv {
   };
 }
 
+function customerEnvironment(): NodeJS.ProcessEnv {
+  return {
+    ZERO2_DEPLOYMENT_PROFILE: 'CUSTOMER',
+    NODE_ENV: 'production',
+    ENABLE_API_DOCS: 'false',
+    C1_ADMIN_CREDENTIALS_ENABLED: 'true',
+    C1_API_SYNC_ENABLED: 'true',
+    C1_SYNC_SOURCE: 'API',
+    C1_SYNC_MAPPING_VERSION: acceptance.mapping.mappingVersion,
+    C1_SYNC_SCHEDULE_ENABLED: 'false',
+    C1_UAT_ACTIVE: 'false',
+    C1_APPROVED_SUBJECT_UAT_ACTIVE: 'false',
+    C1_LIVE_DEMO_SUBJECT_SCOPE_ACTIVE: 'false',
+    C1_UAT_APPROVED_SUBJECT_NUMBER: '',
+    C1_LIVE_DEMO_SUBJECT_NUMBER: '',
+    C1_LIVE_DEMO_SUBJECT_SCOPE_ACKNOWLEDGE: '',
+    C1_SYNC_UAT_ACCEPTANCE_ID: '',
+    C1_SYNC_UAT_ACCEPTANCE_FINGERPRINT: '',
+    DEMO_USER_PASSWORD: '',
+    CLINICAL_ONE_CLIENT_ID: '',
+    CLINICAL_ONE_CLIENT_SECRET: '',
+    C1_CREDENTIAL_FILE: '',
+  };
+}
+
 describe('ClinicalOneUatAcceptanceProvider', () => {
   it('fails closed when no immutable acceptance is selected', async () => {
     await expect(new ClinicalOneUatAcceptanceProvider().state({})).resolves.toMatchObject({
       accepted: false,
       reason: 'UAT_ACCEPTANCE_NOT_CONFIGURED',
     });
+  });
+
+  it('uses the customer execution policy without an Acceptance ID or UAT switch', async () => {
+    const provider = new ClinicalOneUatAcceptanceProvider();
+    await expect(provider.state(customerEnvironment())).resolves.toMatchObject({
+      executionPolicy: 'CUSTOMER',
+      accepted: true,
+      controlledUat: false,
+      acceptanceId: null,
+      authorizations: {
+        manualIncrementalTestSync: true,
+        manualFullTestSync: true,
+        manualReprocessTestSync: true,
+        automaticTestSync: true,
+      },
+    });
+    const original = process.env;
+    process.env = customerEnvironment();
+    try {
+      for (const execution of [
+        ClinicalOneSyncExecution.INCREMENTAL,
+        ClinicalOneSyncExecution.FULL,
+        ClinicalOneSyncExecution.REPROCESS,
+      ]) {
+        await expect(
+          provider.assertAuthorized({ ...payload, execution }),
+        ).resolves.toBeUndefined();
+      }
+      await expect(
+        provider.assertAuthorized({ ...payload, trigger: 'SCHEDULED' }),
+      ).resolves.toBeUndefined();
+    } finally {
+      process.env = original;
+    }
   });
 
   it('allows only the narrow controlled Batch 7I evidence-establishment profile', async () => {
@@ -209,6 +268,7 @@ describe('ClinicalOneUatAcceptanceProvider', () => {
   it('authorizes all customer-approved TEST operations from an accepted record', async () => {
     const provider = new ClinicalOneUatAcceptanceProvider();
     jest.spyOn(provider, 'state').mockResolvedValue({
+      executionPolicy: 'UAT',
       accepted: true,
       controlledUat: false,
       acceptanceId: acceptance.acceptanceId,

@@ -1,0 +1,10 @@
+# Copy to CUSTOMER_PROFILE.env only for a private customer deployment package.
+# This file contains tenant metadata but must never contain an ID, secret, token,
+# Subject identifier, acceptance record, or database credential.
+CLINICAL_ONE_DOMAIN=https://clinical-one-host.example.com
+CLINICAL_ONE_STUDY_ID=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+CLINICAL_ONE_MODE=test
+CLINICAL_ONE_TOKEN_URL=https://oauth-tenant.example.com/oauth2/token
+CLINICAL_ONE_SCOPE=example.ec-dc-svc.all example.ec-dataintegration-svc.all
+CLINICAL_ONE_ALLOWED_API_HOSTS=clinical-one-host.example.com
+CLINICAL_ONE_ALLOWED_TOKEN_HOSTS=oauth-tenant.example.com

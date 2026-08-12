@@ -111,6 +111,14 @@ export class ClinicalOneClient {
     this.assertAllowedUrl(config.tokenUrl, config.allowedTokenHosts, 'token');
   }
 
+  dispose(): void {
+    this.cachedToken = undefined;
+    this.tokenRequest = undefined;
+    this.resolvedCompositeNewSubjectEvent = undefined;
+    this.config.clientId = '';
+    this.config.clientSecret = '';
+  }
+
   async getNewSubjectEvents(
     range: Omit<SubjectEventsQuery, 'events'> = {},
   ): Promise<ClinicalOneSubjectEventsResponse> {

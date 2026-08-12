@@ -71,9 +71,23 @@ export async function verifySeed(
   assert(profileKey, 'Default filter profile key is missing');
   assert(expectedFilters.length > 0, 'Default filter configuration is empty');
 
+  const deploymentProfile = (
+    environment.ZERO2_DEPLOYMENT_PROFILE?.trim().toUpperCase() || 'UAT'
+  );
+  assert(
+    ['DEVELOPMENT', 'UAT', 'CUSTOMER'].includes(deploymentProfile),
+    'ZERO2_DEPLOYMENT_PROFILE must be DEVELOPMENT, UAT, or CUSTOMER',
+  );
+  // PYTEST is a development/UAT fixture site and is deliberately not seeded in
+  // the customer profile. Z08 is the only catalogue site required before the
+  // customer's first import or Clinical One synchronization.
+  const requiredSiteCodes = deploymentProfile === 'CUSTOMER'
+    ? ['Z08']
+    : ['PYTEST', 'Z08'];
+
   const [sites, profile, requiredFields] = await Promise.all([
     client.site.findMany({
-      where: { code: { in: ['Z08', 'PYTEST'] } },
+      where: { code: { in: requiredSiteCodes } },
       select: { code: true },
     }),
     client.configurationProfile.findUnique({
@@ -91,7 +105,10 @@ export async function verifySeed(
   ]);
 
   const siteCodes = sites.map((site) => site.code).sort();
-  assert(siteCodes.join(',') === 'PYTEST,Z08', 'Required seed sites are missing');
+  assert(
+    siteCodes.join(',') === [...requiredSiteCodes].sort().join(','),
+    `Required ${deploymentProfile} seed sites are missing`,
+  );
   assert(profile?.activeVersion, 'Default filter profile has no active version');
   assert(profile.activeVersion.status === 'ACTIVE', 'Default filter version is not ACTIVE');
   const actualFilters = profile.activeVersion.filters.map((filter) => filter.key).sort();

@@ -30,6 +30,9 @@ describe('dashboard last synchronization time', () => {
     };
     const result = await new DashboardService(prisma as any).summary();
     expect(result.lastSyncAt).toEqual(new Date('2026-06-15T00:00:00.000Z'));
+    expect(result.latestDataRefreshAt).toEqual(new Date('2026-06-15T00:00:00.000Z'));
+    expect(result.latestCsvImportAt).toEqual(new Date('2026-06-15T00:00:00.000Z'));
+    expect(result.latestClinicalOneSyncAt).toEqual(new Date('2026-06-14T00:00:00.000Z'));
   });
 
   it('reports a newer successful durable Clinical One run to the UI', async () => {
@@ -55,6 +58,8 @@ describe('dashboard last synchronization time', () => {
     const result = await new DashboardService(prisma as any).summary();
 
     expect(result.lastSyncAt).toEqual(new Date('2026-08-08T10:00:05.000Z'));
+    expect(result.latestClinicalOneSyncAt).toEqual(new Date('2026-08-08T10:00:05.000Z'));
+    expect(result.latestCsvImportAt).toEqual(new Date('2026-06-15T00:00:00.000Z'));
     expect(prisma.clinicalOneSyncRun.findFirst).toHaveBeenCalledWith({
       where: { status: 'SUCCESS' },
       orderBy: [{ finishedAt: 'desc' }, { id: 'desc' }],

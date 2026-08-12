@@ -116,7 +116,11 @@ describe('JobQueueService stale lease recovery', () => {
       status: JobStatus.PENDING,
     };
     const transaction = {
-      backgroundJob: { upsert: jest.fn().mockResolvedValue(job) },
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      backgroundJob: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        upsert: jest.fn().mockResolvedValue(job),
+      },
       clinicalOneSyncRun: { upsert: jest.fn() },
       auditLog: { create: jest.fn() },
     };
@@ -185,7 +189,11 @@ describe('JobQueueService stale lease recovery', () => {
       status: JobStatus.PENDING,
     };
     const transaction = {
-      backgroundJob: { upsert: jest.fn().mockResolvedValue(job) },
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      backgroundJob: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        upsert: jest.fn().mockResolvedValue(job),
+      },
       clinicalOneSyncRun: { upsert: jest.fn() },
       auditLog: { create: jest.fn() },
     };
@@ -217,7 +225,11 @@ describe('JobQueueService stale lease recovery', () => {
       status: JobStatus.PENDING,
     };
     const transaction = {
-      backgroundJob: { upsert: jest.fn().mockResolvedValue(job) },
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      backgroundJob: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        upsert: jest.fn().mockResolvedValue(job),
+      },
       clinicalOneSyncRun: { upsert: jest.fn() },
       auditLog: { create: jest.fn() },
     };
@@ -242,6 +254,93 @@ describe('JobQueueService stale lease recovery', () => {
         },
       }),
     );
+  });
+
+  it('takes a database advisory lock before rejecting a different active sync window', async () => {
+    const activeJob = {
+      id: 'active-job',
+      type: BackgroundJobType.C1_INCREMENTAL_SYNC,
+      status: JobStatus.RUNNING,
+    };
+    const transaction = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      backgroundJob: {
+        findFirst: jest.fn().mockResolvedValue(activeJob),
+        upsert: jest.fn(),
+      },
+    };
+    const service = new JobQueueService({
+      $transaction: jest.fn((callback: any) => callback(transaction)),
+    } as any);
+
+    await expect(service.enqueueClinicalOneSync({
+      studyId: 'ABCDEF1234567890ABCDEF1234567890',
+      mode: 'test',
+      windowStart: new Date('2026-08-03T01:00:00.000Z'),
+      windowEnd: new Date('2026-08-03T01:10:00.000Z'),
+      rejectWhenActive: true,
+    })).rejects.toThrow('already queued or running');
+
+    expect(transaction.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(transaction.$queryRaw.mock.calls[0][0].join(' ')).toContain(
+      'pg_advisory_xact_lock(hashtextextended(',
+    );
+    expect(transaction.$queryRaw.mock.calls[0][0].join(' ')).toContain(
+      ')::text',
+    );
+    expect(transaction.backgroundJob.findFirst).toHaveBeenCalledTimes(1);
+    expect(transaction.backgroundJob.upsert).not.toHaveBeenCalled();
+  });
+
+  it('renews a running job lease independently of row progress', async () => {
+    const prisma = {
+      backgroundJob: {
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      jobAttempt: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    };
+    const service = new JobQueueService(prisma as any);
+
+    await expect(service.heartbeatLease('job-1', 'worker-1')).resolves.toBe(true);
+    expect(prisma.backgroundJob.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'job-1', status: JobStatus.RUNNING, lockedBy: 'worker-1' },
+        data: { heartbeatAt: expect.any(Date) },
+      }),
+    );
+    expect(prisma.jobAttempt.updateMany).toHaveBeenCalled();
+  });
+
+  it('does not recover a stale job while its lease owner still has a fresh worker heartbeat', async () => {
+    const staleJob = {
+      id: 'job-live-worker',
+      type: BackgroundJobType.IMPORT_CSV,
+      status: JobStatus.RUNNING,
+      attemptCount: 1,
+      maxAttempts: 3,
+      lockedBy: 'worker-live',
+    };
+    const transaction = {
+      workerHeartbeat: {
+        findFirst: jest.fn().mockResolvedValue({ instanceId: 'instance-live' }),
+      },
+      backgroundJob: { updateMany: jest.fn() },
+    };
+    const service = new JobQueueService({
+      backgroundJob: { findMany: jest.fn().mockResolvedValue([staleJob]) },
+      $transaction: jest.fn((callback: any) => callback(transaction)),
+    } as any);
+
+    await expect(service.recoverStaleJobs()).resolves.toBe(0);
+    expect(transaction.workerHeartbeat.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          workerId: 'worker-live',
+          currentJobId: 'job-live-worker',
+        }),
+      }),
+    );
+    expect(transaction.backgroundJob.updateMany).not.toHaveBeenCalled();
   });
 
   it('preserves a sanitized sync failure code when the worker schedules retry', async () => {
@@ -387,8 +486,10 @@ describe('JobQueueService stale lease recovery', () => {
       },
     };
     const transaction = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
       backgroundJob: {
         findUnique: jest.fn().mockResolvedValue(current),
+        findFirst: jest.fn().mockResolvedValue(null),
         update: jest.fn().mockResolvedValue({
           ...current,
           status: JobStatus.PENDING,
@@ -435,8 +536,10 @@ describe('JobQueueService stale lease recovery', () => {
       },
     };
     const transaction = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
       backgroundJob: {
         findUnique: jest.fn().mockResolvedValue(current),
+        findFirst: jest.fn().mockResolvedValue(null),
         update: jest.fn(),
       },
     };
@@ -460,6 +563,52 @@ describe('JobQueueService stale lease recovery', () => {
         role: UserRoleName.NCC_MONITOR,
       } as any),
     ).rejects.toThrow('UAT_ACCEPTANCE_NOT_CONFIGURED');
+    expect(transaction.backgroundJob.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects a Clinical One retry while another profile job is active', async () => {
+    const current = {
+      id: 'job-c1-retry-conflict',
+      type: BackgroundJobType.C1_INCREMENTAL_SYNC,
+      status: JobStatus.FAILED,
+      maxAttempts: 3,
+      attemptCount: 3,
+      payloadJson: {
+        studyId: 'ABCDEF1234567890ABCDEF1234567890',
+        mode: 'test',
+        source: ClinicalOneSyncSource.FIXTURE,
+        execution: ClinicalOneSyncExecution.INCREMENTAL,
+        trigger: 'MANUAL',
+        mappingVersion: 'fixture-v1',
+        windowStart: '2026-08-03T00:00:00.000Z',
+        windowEnd: '2026-08-03T00:10:00.000Z',
+      },
+    };
+    const transaction = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      backgroundJob: {
+        findUnique: jest.fn().mockResolvedValue(current),
+        findFirst: jest.fn().mockResolvedValue({ id: 'job-active' }),
+        update: jest.fn(),
+      },
+    };
+    const service = new JobQueueService({
+      $transaction: jest.fn((callback: any) => callback(transaction)),
+    } as any);
+
+    await expect(
+      service.retry(current.id, {
+        id: 'user-1',
+        role: UserRoleName.NCC_MONITOR,
+      } as any),
+    ).rejects.toThrow('already queued or running');
+    expect(transaction.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(transaction.$queryRaw.mock.calls[0][0].join(' ')).toContain(
+      'pg_advisory_xact_lock(hashtextextended(',
+    );
+    expect(transaction.$queryRaw.mock.calls[0][0].join(' ')).toContain(
+      ')::text',
+    );
     expect(transaction.backgroundJob.update).not.toHaveBeenCalled();
   });
 

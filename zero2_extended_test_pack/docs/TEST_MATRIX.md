@@ -12,7 +12,7 @@
 | Filter configuration | `tests/api/test_api_contract.py` | Import, validate, activate, export, query, role denial | Active safe query succeeds; viewer mutation rejected |
 | Client feedback | `tests/api/test_client_feedback_rules.py` | Only NSC manual field editable | `nsc` accepted; C1/EDC fields rejected |
 | Retired writes | `tests/api/test_client_feedback_rules.py` | No override or hide/restore API | Both retired routes return `404`; Stage 1 contract marks due date non-overrideable |
-| Backup import | `tests/import_tests/test_backup_import.py` | asynchronous import and polling | Import batch success/partial success |
+| Backup import | `tests/import_tests/test_backup_import.py` | asynchronous import and polling | Valid files succeed; mixed invalid files are rejected atomically without server errors |
 | Durable import acceptance | `tests/import_tests/test_backup_import.py` | upload returns `202` | Batch and job accepted and pollable |
 | Malformed import | `tests/import_tests/test_backup_import.py` | broken CSV / non-CSV | Terminal failed batch or upload 4xx; no 5xx |
 | Invalid query fuzz | `tests/security/test_authz_and_invalid_inputs.py` | bad query/search/sort | 2xx/4xx, no 5xx |

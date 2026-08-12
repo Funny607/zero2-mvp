@@ -173,6 +173,9 @@ function harness(options: {
         };
       }),
     },
+    site: {
+      upsert: jest.fn().mockResolvedValue({ id: 'site-unknown' }),
+    },
     monitoringField: {
       findMany: jest.fn().mockResolvedValue(currentCatalog),
       upsert: jest.fn(),
@@ -231,12 +234,16 @@ describe('ClinicalOneSnapshotProjectionService', () => {
           screeningNumber: 'SCR-1',
           registrationDate: REGISTRATION_DATE,
           lastSyncedAt: CAPTURED_AT,
+          siteId: 'site-unknown',
         }),
       }),
     );
-    expect(
-      transaction.subject.create.mock.calls[0][0].data,
-    ).not.toHaveProperty('siteId');
+    expect(transaction.site.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { code: 'UNKNOWN' },
+        create: expect.objectContaining({ code: 'UNKNOWN' }),
+      }),
+    );
     expect(transaction.clinicalOneSubjectSnapshot.update).toHaveBeenCalledWith({
       where: { id: 'snapshot-1' },
       data: { subjectId: 'subject-created' },

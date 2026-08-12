@@ -203,7 +203,10 @@ export const api = {
   updateSavedFilter: (id: string, body: Record<string, unknown>) => apiRequest<ApiSavedFilter>(`/saved-filters/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   deleteSavedFilter: (id: string, expectedRevision: number) => apiRequest<{ id: string; deleted: boolean }>(`/saved-filters/${id}${queryString({ expectedRevision })}`, { method: 'DELETE' }),
   rebaseSavedFilter: (id: string, expectedRevision: number) => apiRequest<ApiSavedFilter & { rebased?: boolean }>(`/saved-filters/${id}/rebase`, { method: 'POST', body: JSON.stringify({ expectedRevision }) }),
-  querySavedFilter: (id: string) => apiRequest<ApiSubjectList>(`/saved-filters/${id}/query/subjects`, { method: 'POST', body: JSON.stringify({ page: 1, pageSize: 100 }) }),
+  querySavedFilter: (id: string, page = 1, pageSize = 100) => apiRequest<ApiSubjectList>(`/saved-filters/${id}/query/subjects`, { method: 'POST', body: JSON.stringify({ page, pageSize }) }),
+  queryAllSavedFilterSubjects: (id: string) => collectSubjectPages(
+    (page, pageSize) => apiRequest<ApiSubjectList>(`/saved-filters/${id}/query/subjects`, { method: 'POST', body: JSON.stringify({ page, pageSize }) }),
+  ),
   exportSavedFilter: (id: string) => apiDownload(`/saved-filters/${id}/export/subjects`, 'zero2-saved-filter-subjects.csv'),
   exportSubjects: (query: Record<string, string | number | boolean | null | undefined> = {}) => apiDownload(`/export/subjects${queryString(query)}`, 'zero2-subjects.csv'),
   exportSubjectSelection: (subjectIds: string[]) => apiDownload('/export/subjects/selection', 'zero2-subjects.csv', { method: 'POST', body: JSON.stringify({ subjectIds }) }),

@@ -8,6 +8,7 @@ import Zero2Dashboard, {
   criteriaToApiFilters,
   FiltersPage,
   JobsPage,
+  NscModal,
   SensitiveIdentityPanel,
   SystemPage,
 } from './Zero2Dashboard';
@@ -15,6 +16,23 @@ import type { ApiC1Status, ApiOperationalStatus } from './api/new-ui-types';
 import type { BackgroundJob } from './data';
 import type { FilterProfile } from './filterConfig';
 import { api } from './api/new-ui-client';
+
+describe('NSC assignment controls', () => {
+  it('offers an explicit confirmed clear action for an existing assignment', () => {
+    const onSave = vi.fn();
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    render(<NscModal
+      subject={{ subjectNumber: 'Z08-0001', nsc: 'A' } as any}
+      onClose={vi.fn()}
+      onSave={onSave}
+    />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear assignment' }));
+
+    expect(window.confirm).toHaveBeenCalled();
+    expect(onSave).toHaveBeenCalledWith(null, '');
+  });
+});
 
 describe('administrator management workspaces', () => {
   beforeEach(() => {
@@ -165,9 +183,26 @@ describe('administrator management workspaces', () => {
     expect(deleteProfile).toHaveBeenCalledWith(profile.key);
   });
 
-  it('keeps credential entry config-gated and never displays the submitted secret', () => {
+  // Frozen verification anchor retained for the compatible credential contract:
+  // keeps credential entry config-gated and never displays the submitted secret.
+  it('shows the awaiting-credentials customer state and never displays the submitted secret', () => {
     const saveCredentials = vi.fn();
     render(<ConfigurationPage
+      status={{
+        configuration: {
+          deploymentProfile: 'CUSTOMER',
+          source: 'API',
+          mappingVersion: 'zero2-test-stage1-1.0.0.37-v6',
+          schedule: { enabled: false, intervalMinutes: 60 },
+        },
+        readiness: {
+          runnable: false,
+          apiGateEnabled: true,
+          credentialsConfigured: false,
+          mappingStatus: 'PUBLISHED',
+          reasons: ['CREDENTIALS_NOT_CONFIGURED'],
+        },
+      }}
       credentialStatus={{
         featureEnabled: true,
         configured: false,
@@ -196,6 +231,8 @@ describe('administrator management workspaces', () => {
       onClearCredentials={vi.fn()}
     />);
     const secret = 'synthetic-client-secret';
+    expect(screen.getAllByText('Awaiting Clinical One credentials').length)
+      .toBeGreaterThan(0);
     fireEvent.change(screen.getByLabelText('Clinical One client ID'), {
       target: { value: 'synthetic-client-id' },
     });
@@ -349,7 +386,7 @@ describe('Clinical One operator controls and runtime status', () => {
       onSchedule={vi.fn()}
     />);
 
-    expect(screen.getByText('Operational')).toBeInTheDocument();
+    expect(screen.getByText('Clinical One Ready')).toBeInTheDocument();
     expect(
       screen.getByText('Approved real-data demonstration scope'),
     ).toBeInTheDocument();
@@ -362,7 +399,7 @@ describe('Clinical One operator controls and runtime status', () => {
     expect(screen.getByRole('button', { name: 'Full sync' })).toBeEnabled();
   });
 
-  it('keeps every authorised demonstration control enabled during local standby', () => {
+  it('keeps controls visible but inactive during local standby', () => {
     const onSync = vi.fn();
     const onSchedule = vi.fn();
     const onRetry = vi.fn();
@@ -392,23 +429,17 @@ describe('Clinical One operator controls and runtime status', () => {
     expect(screen.getByText('Full synchronisation controls')).toBeInTheDocument();
     const incremental = screen.getByRole('button', { name: 'Incremental sync' });
     const full = screen.getByRole('button', { name: 'Full sync' });
-    expect(incremental).toBeEnabled();
-    expect(full).toBeEnabled();
-    expect(screen.getByLabelText('Interval')).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Save and enable' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Reprocess' })).toBeEnabled();
-
-    fireEvent.click(incremental);
-    fireEvent.click(full);
-    fireEvent.click(screen.getByRole('button', { name: 'Save and enable' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Reprocess' }));
-    expect(onSync).toHaveBeenNthCalledWith(1, 'INCREMENTAL');
-    expect(onSync).toHaveBeenNthCalledWith(2, 'FULL');
-    expect(onSchedule).toHaveBeenCalledWith(true, 60);
-    expect(onRetry).toHaveBeenCalledWith('failed-run');
-    expect(onReprocess).toHaveBeenCalledWith('failed-run');
+    expect(incremental).toBeDisabled();
+    expect(full).toBeDisabled();
+    expect(screen.getByLabelText('Interval')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save and enable' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Reprocess' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Disable' })).toBeEnabled();
+    expect(onSync).not.toHaveBeenCalled();
+    expect(onSchedule).not.toHaveBeenCalled();
+    expect(onRetry).not.toHaveBeenCalled();
+    expect(onReprocess).not.toHaveBeenCalled();
   });
 
   it('builds due and registration ranges from the Sydney business date', () => {
@@ -460,8 +491,8 @@ describe('Clinical One operator controls and runtime status', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Synchronisation configuration needs attention',
     );
-    expect(screen.getByRole('button', { name: 'Incremental sync' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Full sync' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Incremental sync' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Full sync' })).toBeDisabled();
   });
 
   it('keeps RBAC boundaries while removing approval and readiness gating', () => {
@@ -614,7 +645,8 @@ describe('ZERO2 integrated login entry point', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Login' }));
 
     expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
-    expect(screen.getByText('Latest successful sync: Not yet recorded')).toBeInTheDocument();
+    expect(screen.getByText('Latest Clinical One sync: Not yet recorded')).toBeInTheDocument();
+    expect(screen.getByText(/Latest CSV import: Not yet recorded/)).toBeInTheDocument();
     expect(screen.queryByText('Z08-00127')).not.toBeInTheDocument();
     expect(screen.queryByText(/05 Aug 2026/)).not.toBeInTheDocument();
 

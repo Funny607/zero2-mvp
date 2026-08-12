@@ -3,6 +3,9 @@ import {
   ClinicalOneSyncSource,
   JobStatus,
 } from '@prisma/client';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { ClinicalOneConfigError } from '../clinical-one/clinical-one.errors';
 import { SyncService } from './sync.service';
 
@@ -26,6 +29,7 @@ const configuration = {
 };
 
 const acceptedUatState = {
+  executionPolicy: 'UAT' as const,
   accepted: true,
   controlledUat: false,
   acceptanceId: 'zero2-stage1-uat-20260808',
@@ -253,6 +257,44 @@ describe('SyncService control plane', () => {
         }),
       }),
     );
+  });
+
+  it('fixes mapping selection to the published customer mapping', async () => {
+    const previousProfile = process.env.ZERO2_DEPLOYMENT_PROFILE;
+    process.env.ZERO2_DEPLOYMENT_PROFILE = 'CUSTOMER';
+    try {
+      const { service, prisma, mappingProvider } = serviceWith();
+      prisma.clinicalOneSyncConfiguration.upsert.mockResolvedValue(
+        publishedApiConfiguration,
+      );
+      mappingProvider.list.mockResolvedValue([
+        {
+          mappingVersion: 'zero2-test-stage1-1.0.0.37-v1',
+          status: 'DRAFT',
+        },
+        {
+          mappingVersion: publishedApiConfiguration.mappingVersion,
+          status: 'PUBLISHED',
+        },
+      ]);
+
+      await expect(service.mappings()).resolves.toMatchObject({
+        activeMappingVersion: publishedApiConfiguration.mappingVersion,
+        data: [{
+          mappingVersion: publishedApiConfiguration.mappingVersion,
+          selected: true,
+        }],
+      });
+      await expect(
+        service.updateMapping(
+          { id: 'user-1' } as any,
+          { mappingVersion: 'zero2-test-stage1-1.0.0.37-v1' },
+        ),
+      ).rejects.toThrow('fixed by the customer deployment profile');
+      expect(mappingProvider.describe).not.toHaveBeenCalled();
+    } finally {
+      restoreEnvironment('ZERO2_DEPLOYMENT_PROFILE', previousProfile);
+    }
   });
 
   it('maps unregistered mapping versions to safe client errors', async () => {
@@ -548,6 +590,102 @@ describe('SyncService control plane', () => {
         reasons: ['UAT_ACCEPTANCE_NOT_CONFIGURED'],
       },
     });
+  });
+
+  it('moves the customer profile from awaiting credentials to ready without UAT acceptance', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'zero2-customer-ready-'));
+    const credentialPath = join(directory, 'clinical_one.json');
+    const original = process.env;
+    const customerPolicy = {
+      executionPolicy: 'CUSTOMER',
+      accepted: true,
+      controlledUat: false,
+      acceptanceId: null,
+      fingerprint: null,
+      reason: null,
+      authorizations: {
+        manualIncrementalTestSync: true,
+        manualFullTestSync: true,
+        manualReprocessTestSync: true,
+        automaticTestSync: true,
+        productionSync: true,
+      },
+    };
+    process.env = {
+      ...original,
+      ZERO2_DEPLOYMENT_PROFILE: 'CUSTOMER',
+      NODE_ENV: 'production',
+      ENABLE_API_DOCS: 'false',
+      C1_ADMIN_CREDENTIALS_ENABLED: 'true',
+      C1_ADMIN_CREDENTIAL_STORE: credentialPath,
+      C1_API_SYNC_ENABLED: 'true',
+      C1_SYNC_SOURCE: 'API',
+      C1_SYNC_STUDY_ID: publishedApiConfiguration.studyId,
+      C1_SYNC_MODE: 'test',
+      C1_SYNC_MAPPING_VERSION: publishedApiConfiguration.mappingVersion,
+      C1_SYNC_SCHEDULE_ENABLED: 'false',
+      C1_UAT_ACTIVE: 'false',
+      C1_APPROVED_SUBJECT_UAT_ACTIVE: 'false',
+      C1_LIVE_DEMO_SUBJECT_SCOPE_ACTIVE: 'false',
+      C1_SYNC_UAT_ACCEPTANCE_ID: '',
+      C1_SYNC_UAT_ACCEPTANCE_FINGERPRINT: '',
+      DEMO_USER_PASSWORD: '',
+      CLINICAL_ONE_DOMAIN: 'https://clinical-one.customer.test',
+      CLINICAL_ONE_TOKEN_URL: 'https://identity.customer.test/oauth/token',
+      CLINICAL_ONE_STUDY_ID: publishedApiConfiguration.studyId,
+      CLINICAL_ONE_MODE: 'test',
+      CLINICAL_ONE_SCOPE: 'customer.read',
+      CLINICAL_ONE_ALLOWED_API_HOSTS: 'clinical-one.customer.test',
+      CLINICAL_ONE_ALLOWED_TOKEN_HOSTS: 'identity.customer.test',
+      CLINICAL_ONE_CLIENT_ID: '',
+      CLINICAL_ONE_CLIENT_SECRET: '',
+      C1_CREDENTIAL_FILE: '',
+    };
+    try {
+      const { service, prisma, mappingProvider, uatAcceptanceProvider } = serviceWith();
+      prisma.clinicalOneSyncConfiguration.upsert.mockResolvedValue(
+        publishedApiConfiguration,
+      );
+      prisma.clinicalOneSyncCursor.findUnique.mockResolvedValue(null);
+      prisma.clinicalOneSyncRun.findFirst.mockResolvedValue(null);
+      mappingProvider.get.mockResolvedValue({
+        mapping: {
+          status: 'PUBLISHED',
+          activationBlockers: [],
+          studyId: publishedApiConfiguration.studyId,
+          mode: publishedApiConfiguration.mode,
+        },
+        fingerprint: 'f'.repeat(64),
+      });
+      uatAcceptanceProvider.state.mockResolvedValue(customerPolicy);
+
+      await expect(service.status()).resolves.toMatchObject({
+        configuration: { deploymentProfile: 'CUSTOMER' },
+        readiness: {
+          runnable: false,
+          credentialsConfigured: false,
+          reasons: ['CREDENTIALS_NOT_CONFIGURED'],
+          uatAcceptance: { executionPolicy: 'CUSTOMER', acceptanceId: null },
+        },
+      });
+
+      await writeFile(
+        credentialPath,
+        JSON.stringify({ clientId: 'customer-client', clientSecret: 'customer-secret' }),
+        { encoding: 'utf8', mode: 0o600 },
+      );
+      await expect(service.status()).resolves.toMatchObject({
+        readiness: {
+          runnable: true,
+          clientConfigurationReady: true,
+          credentialsConfigured: true,
+          reasons: [],
+        },
+      });
+    } finally {
+      process.env = original;
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   it('permits every customer-authorised TEST sync operation', async () => {

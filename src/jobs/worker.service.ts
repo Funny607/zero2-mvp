@@ -229,14 +229,20 @@ export class WorkerService implements OnModuleDestroy {
     if (this.heartbeatInFlight) return;
     this.heartbeatInFlight = true;
     try {
-      const persisted = await this.registry.heartbeat(
-        this.registration,
-        this.runtimeStatus,
-        this.currentJobId,
-      );
-      if (!persisted) {
+      const currentJobId = this.currentJobId;
+      const [persisted, jobLeaseOwned] = await Promise.all([
+        this.registry.heartbeat(
+          this.registration,
+          this.runtimeStatus,
+          currentJobId,
+        ),
+        currentJobId
+          ? this.jobs.heartbeatLease(currentJobId, this.workerId)
+          : Promise.resolve(true),
+      ]);
+      if (!persisted || !jobLeaseOwned) {
         this.logger.warn(
-          `Worker heartbeat ownership was lost for instance ${this.instanceId}; stopping after the current job`,
+          `Worker or job lease ownership was lost for instance ${this.instanceId}; stopping after the current job`,
         );
         this.stop();
       }

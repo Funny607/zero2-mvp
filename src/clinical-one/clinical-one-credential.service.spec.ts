@@ -49,6 +49,26 @@ describe('ClinicalOneCredentialService', () => {
     expect((await service.status()).featureEnabled).toBe(false);
   });
 
+  it('reports an explicitly selected credential file using the runtime resolver', async () => {
+    const explicitFile = join(sandbox, 'operator', 'clinical_one.json');
+    await mkdir(join(sandbox, 'operator'), { recursive: true });
+    await writeFile(explicitFile, JSON.stringify({
+      clientId: 'explicit-file-client',
+      clientSecret: 'explicit-file-secret',
+    }), 'utf8');
+    process.env.C1_CREDENTIAL_FILE = explicitFile;
+    process.env.C1_ADMIN_CREDENTIAL_STORE = join(sandbox, 'runtime', 'clinical_one.json');
+    const service = new ClinicalOneCredentialService(prisma as any);
+
+    const result = await service.status();
+
+    expect(result.configured).toBe(true);
+    expect(result.source).toBe('EXPLICIT_FILE');
+    expect(result.maskedClientId).toContain('expl');
+    expect(result.runtimeFileSelected).toBe(false);
+    expect(JSON.stringify(result)).not.toContain('explicit-file-secret');
+  });
+
   it('writes a restrictive runtime file without returning or auditing the secret', async () => {
     const store = join(sandbox, 'runtime', 'clinical_one.json');
     process.env.C1_ADMIN_CREDENTIALS_ENABLED = 'true';

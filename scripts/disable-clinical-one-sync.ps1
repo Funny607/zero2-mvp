@@ -38,15 +38,11 @@ if ($LASTEXITCODE -ne 0) {
     throw "The restored application stack did not pass verification."
 }
 
-$env:C1_SYNC_DISABLE_ACKNOWLEDGE = "DISABLE_ZERO2_CLINICAL_ONE_SYNC"
-try {
-    & node --env-file-if-exists=.env scripts/disable-clinical-one-sync.mjs
-    if ($LASTEXITCODE -ne 0) {
-        throw "The durable automatic schedule could not be disabled."
-    }
-}
-finally {
-    Remove-Item Env:C1_SYNC_DISABLE_ACKNOWLEDGE -ErrorAction SilentlyContinue
+& docker compose @composeFiles exec -T `
+    -e C1_SYNC_DISABLE_ACKNOWLEDGE=DISABLE_ZERO2_CLINICAL_ONE_SYNC `
+    api node scripts/disable-clinical-one-sync.mjs
+if ($LASTEXITCODE -ne 0) {
+    throw "The durable automatic schedule could not be disabled and verified."
 }
 
 foreach ($service in @("api", "worker")) {

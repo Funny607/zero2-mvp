@@ -1,6 +1,14 @@
 import { FileType } from '@prisma/client';
 import { ImportProcessorService } from './import-processor.service';
 
+function withAtomicTransaction<T extends object>(database: T) {
+  return Object.assign(database, {
+    $transaction: jest.fn((callback: (transaction: T) => unknown) =>
+      callback(database),
+    ),
+  });
+}
+
 describe('ImportProcessorService subject ordering', () => {
   it('keeps rows sequential per subject while processing subjects concurrently', async () => {
     const activeSubjects = new Set<string>();
@@ -22,12 +30,12 @@ describe('ImportProcessorService subject ordering', () => {
       }),
       recalculateStage1FromRows: jest.fn(),
     };
-    const prisma = {
+    const prisma = withAtomicTransaction({
       importError: { create: jest.fn() },
       importBatch: {
         update: jest.fn(async ({ data }: any) => ({ id: 'batch-1', ...data })),
       },
-    };
+    });
     const reportsService = { projectC1Rows: jest.fn() };
     const service = new ImportProcessorService(
       prisma as any,
@@ -59,9 +67,7 @@ describe('ImportProcessorService subject ordering', () => {
     expect(subjectsService.recalculateStage1FromRows).not.toHaveBeenCalled();
   });
 
-  it('uses IMPORT_CONCURRENCY as a hard processing limit', async () => {
-    const previous = process.env.IMPORT_CONCURRENCY;
-    process.env.IMPORT_CONCURRENCY = '2';
+  it('processes rows sequentially inside the atomic transaction', async () => {
     let active = 0;
     let maximumActive = 0;
     const subjectsService = {
@@ -74,12 +80,12 @@ describe('ImportProcessorService subject ordering', () => {
       }),
       recalculateStage1FromRows: jest.fn(),
     };
-    const prisma = {
+    const prisma = withAtomicTransaction({
       importError: { create: jest.fn() },
       importBatch: {
         update: jest.fn(async ({ data }: any) => ({ id: 'batch-1', ...data })),
       },
-    };
+    });
     const reportsService = { projectC1Rows: jest.fn() };
     const service = new ImportProcessorService(
       prisma as any,
@@ -94,21 +100,15 @@ describe('ImportProcessorService subject ordering', () => {
       ),
     ].join('\n'));
 
-    try {
-      await service.processBuffer(
-        'batch-1',
-        csv,
-        'test.csv',
-        FileType.CSV,
-        'user-1',
-      );
-    } finally {
-      if (previous === undefined) delete process.env.IMPORT_CONCURRENCY;
-      else process.env.IMPORT_CONCURRENCY = previous;
-    }
+    await service.processBuffer(
+      'batch-1',
+      csv,
+      'test.csv',
+      FileType.CSV,
+      'user-1',
+    );
 
-    expect(maximumActive).toBeLessThanOrEqual(2);
-    expect(maximumActive).toBeGreaterThan(1);
+    expect(maximumActive).toBe(1);
   });
 
   it('propagates heartbeat failures so the durable job can retry', async () => {
@@ -116,10 +116,10 @@ describe('ImportProcessorService subject ordering', () => {
       upsertSubjectFromImport: jest.fn().mockResolvedValue({ inserted: true }),
       recalculateStage1FromRows: jest.fn(),
     };
-    const prisma = {
+    const prisma = withAtomicTransaction({
       importError: { create: jest.fn() },
       importBatch: { update: jest.fn() },
-    };
+    });
     const reportsService = { projectC1Rows: jest.fn() };
     const service = new ImportProcessorService(
       prisma as any,
@@ -154,7 +154,7 @@ describe('ImportProcessorService subject ordering', () => {
       }),
       recalculateStage1FromRows: jest.fn().mockResolvedValue({ mappedFieldCount: 2 }),
     };
-    const prisma = {
+    const prisma = withAtomicTransaction({
       importError: { create: jest.fn() },
       rawEventObservation: {
         findMany: jest.fn().mockResolvedValue([
@@ -183,7 +183,7 @@ describe('ImportProcessorService subject ordering', () => {
       importBatch: {
         update: jest.fn(async ({ data }: any) => ({ id: 'batch-1', ...data })),
       },
-    };
+    });
     const reportsService = { projectC1Rows: jest.fn().mockResolvedValue({ reportCount: 0 }) };
     const service = new ImportProcessorService(
       prisma as any,
@@ -213,6 +213,8 @@ describe('ImportProcessorService subject ordering', () => {
         expect.objectContaining({ 'Question Label': 'Remote monitoring complete?' }),
         expect.objectContaining({ 'Question Label': 'Last name' }),
       ]),
+      expect.any(Date),
+      prisma,
     );
     expect(reportsService.projectC1Rows).toHaveBeenCalledTimes(1);
     expect(reportsService.projectC1Rows).toHaveBeenCalledWith(
@@ -220,6 +222,9 @@ describe('ImportProcessorService subject ordering', () => {
       expect.arrayContaining([
         expect.objectContaining({ 'Question Label': 'Remote monitoring complete?' }),
       ]),
+      undefined,
+      expect.any(Date),
+      prisma,
     );
     expect(result).toEqual(
       expect.objectContaining({
@@ -237,7 +242,7 @@ describe('ImportProcessorService subject ordering', () => {
       upsertSubjectFromImport: jest.fn().mockResolvedValue({ inserted: false }),
       recalculateStage1FromRows: jest.fn().mockRejectedValue(new Error('projection error')),
     };
-    const prisma = {
+    const prisma = withAtomicTransaction({
       importError: { create: jest.fn() },
       rawEventObservation: {
         findMany: jest.fn().mockResolvedValue([
@@ -266,7 +271,7 @@ describe('ImportProcessorService subject ordering', () => {
       importBatch: {
         update: jest.fn(async ({ data }: any) => ({ id: 'batch-1', ...data })),
       },
-    };
+    });
     const reportsService = { projectC1Rows: jest.fn() };
     const service = new ImportProcessorService(
       prisma as any,
@@ -315,7 +320,7 @@ describe('ImportProcessorService subject ordering', () => {
     const reportsService = {
       projectC1Rows: jest.fn().mockRejectedValue(new Error('report projection error')),
     };
-    const prisma = {
+    const prisma = withAtomicTransaction({
       importError: { create: jest.fn() },
       rawEventObservation: {
         findMany: jest.fn().mockResolvedValue([
@@ -334,7 +339,7 @@ describe('ImportProcessorService subject ordering', () => {
       importBatch: {
         update: jest.fn(async ({ data }: any) => ({ id: 'batch-1', ...data })),
       },
-    };
+    });
     const service = new ImportProcessorService(
       prisma as any,
       subjectsService as any,
@@ -371,12 +376,12 @@ describe('ImportProcessorService subject ordering', () => {
       upsertSubjectFromImport: jest.fn(),
       recalculateStage1FromRows: jest.fn(),
     };
-    const prisma = {
+    const prisma = withAtomicTransaction({
       importError: { create: jest.fn() },
       importBatch: {
         update: jest.fn(async ({ data }: any) => ({ id: 'batch-1', ...data })),
       },
-    };
+    });
     const reportsService = { projectC1Rows: jest.fn() };
     const service = new ImportProcessorService(
       prisma as any,

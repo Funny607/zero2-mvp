@@ -43,6 +43,12 @@ function createHandler(
 ): ClinicalOneSyncJobHandler {
   const persistenceMock = persistence as Record<string, unknown>;
   persistenceMock.recordError ??= jest.fn();
+  persistenceMock.selectSubjectsForAttempt ??= jest.fn(
+    async (_jobId: string, _attemptNumber: number, subjectIds: string[]) => ({
+      subjectIds,
+      retrySelectionApplied: false,
+    }),
+  );
   return new ClinicalOneSyncJobHandler(
     persistenceMock as any,
     fixtureSource as any,
@@ -248,6 +254,112 @@ describe('ClinicalOneSyncJobHandler', () => {
       'job-c1-1',
       expectedCode,
       expect.objectContaining({ processed: 1, failed: 1 }),
+    );
+  });
+
+  it('aggregates mixed subject failures deterministically without retrying non-retryable subjects', async () => {
+    const subjectIds = [
+      'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+      'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',
+    ];
+    for (const failures of [
+      [new ClinicalOneSyncError('TEMPORARY_SUBJECT_FAILURE', true), new ClinicalOneSyncError('INVALID_SUBJECT_CONTRACT', false)],
+      [new ClinicalOneSyncError('INVALID_SUBJECT_CONTRACT', false), new ClinicalOneSyncError('TEMPORARY_SUBJECT_FAILURE', true)],
+    ]) {
+      const persistence = {
+        startRun: jest.fn().mockResolvedValue({
+          runId: 'run-1',
+          cursorId: 'cursor-1',
+          cursorBefore: null,
+          alreadyCovered: false,
+        }),
+        markDiscovered: jest.fn(),
+        updateRunProgress: jest.fn(),
+        renewLease: jest.fn(),
+        completeRun: jest.fn(),
+        failRun: jest.fn(),
+        recordError: jest.fn(),
+      };
+      const source = {
+        source: ClinicalOneSyncSource.FIXTURE,
+        discoverSubjectIds: jest.fn().mockResolvedValue(subjectIds),
+        loadSubjectSnapshot: jest.fn()
+          .mockRejectedValueOnce(failures[0])
+          .mockRejectedValueOnce(failures[1]),
+      };
+      const handler = createHandler(persistence, source);
+
+      await expect(handler.handle(job, jest.fn())).rejects.toMatchObject({
+        code: 'SUBJECT_FAILURES_MIXED',
+        retryable: false,
+      });
+      expect(persistence.recordError).toHaveBeenCalledWith(
+        job.id,
+        1,
+        ClinicalOneSyncErrorPhase.SUBJECT_LOAD,
+        'TEMPORARY_SUBJECT_FAILURE',
+        expect.objectContaining({ retryable: true }),
+      );
+      expect(persistence.recordError).toHaveBeenCalledWith(
+        job.id,
+        1,
+        ClinicalOneSyncErrorPhase.SUBJECT_LOAD,
+        'INVALID_SUBJECT_CONTRACT',
+        expect.objectContaining({ retryable: false }),
+      );
+    }
+  });
+
+  it('processes only subjects marked retryable by the previous attempt', async () => {
+    const retryableSubjectId = 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB';
+    const persistence = {
+      startRun: jest.fn().mockResolvedValue({
+        runId: 'run-1',
+        cursorId: 'cursor-1',
+        cursorBefore: null,
+        alreadyCovered: false,
+      }),
+      selectSubjectsForAttempt: jest.fn().mockResolvedValue({
+        subjectIds: [retryableSubjectId],
+        retrySelectionApplied: true,
+      }),
+      markDiscovered: jest.fn(),
+      persistSnapshot: jest.fn().mockResolvedValue({
+        changed: true,
+        snapshotId: 'snapshot-1',
+      }),
+      updateRunProgress: jest.fn(),
+      renewLease: jest.fn(),
+      completeRun: jest.fn(),
+      failRun: jest.fn(),
+    };
+    const source = {
+      source: ClinicalOneSyncSource.FIXTURE,
+      discoverSubjectIds: jest.fn().mockResolvedValue([
+        'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+        retryableSubjectId,
+      ]),
+      loadSubjectSnapshot: jest
+        .fn()
+        .mockImplementation((_payload, c1SubjectId) => ({ c1SubjectId })),
+    };
+    const handler = createHandler(persistence, source);
+
+    await expect(
+      handler.handle({ ...job, attemptCount: 2 }, jest.fn()),
+    ).resolves.toMatchObject({ total: 1, processed: 1, failed: 0 });
+    expect(persistence.selectSubjectsForAttempt).toHaveBeenCalledWith(
+      job.id,
+      2,
+      [
+        'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+        retryableSubjectId,
+      ],
+    );
+    expect(source.loadSubjectSnapshot).toHaveBeenCalledTimes(1);
+    expect(source.loadSubjectSnapshot).toHaveBeenCalledWith(
+      payload,
+      retryableSubjectId,
     );
   });
 

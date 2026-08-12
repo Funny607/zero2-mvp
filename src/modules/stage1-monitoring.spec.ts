@@ -47,6 +47,14 @@ describe('Stage 1 C1 aggregation', () => {
     expect(reduceToActiveC1Rows([created, removed, current])).toEqual([current]);
   });
 
+  it('treats the Clinical One DELETED event as a current-state removal', () => {
+    const created = row('Patient Events', 'Patient Events', 'Example', 'old', 1);
+    const deleted = row('Patient Events', 'Patient Events', 'Example', 'old', 1, {
+      'Type of Change': 'DELETED',
+    });
+    expect(reduceToActiveC1Rows([created, deleted])).toEqual([]);
+  });
+
   it('links consent monitoring fields within the selected repeating sections', () => {
     const fields = aggregateStage1Rows([
       row('Consent', 'Consent', 'Consent form', 'Withdrawal of Participation', 1),

@@ -1,4 +1,9 @@
-import { getCorsOrigins, getJwtExpiresIn, getJwtSecret } from './security.config';
+import {
+  getCorsOrigins,
+  getJwtExpiresIn,
+  getJwtSecret,
+  getTrustedProxyCidrs,
+} from './security.config';
 
 describe('security configuration', () => {
   it('rejects missing, short, and known default JWT secrets', () => {
@@ -46,5 +51,15 @@ describe('security configuration', () => {
     expect(() =>
       getJwtExpiresIn({ JWT_EXPIRES_IN: '10s' } as NodeJS.ProcessEnv),
     ).toThrow('between 60 seconds');
+  });
+
+  it('accepts only explicit IP/CIDR proxy trust entries', () => {
+    expect(getTrustedProxyCidrs({
+      TRUSTED_PROXY_CIDRS: '172.30.0.10/32, 2001:db8::1/128,172.30.0.10/32',
+    } as NodeJS.ProcessEnv)).toEqual(['172.30.0.10/32', '2001:db8::1/128']);
+    expect(getTrustedProxyCidrs({} as NodeJS.ProcessEnv)).toEqual([]);
+    expect(() => getTrustedProxyCidrs({
+      TRUSTED_PROXY_CIDRS: '*,private,172.30.0.0/99',
+    } as NodeJS.ProcessEnv)).toThrow('TRUSTED_PROXY_CIDRS');
   });
 });

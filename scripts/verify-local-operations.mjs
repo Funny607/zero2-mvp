@@ -6,7 +6,7 @@ const SCRIPT_DIRECTORY = path.dirname(fileURLToPath(import.meta.url));
 export const PROJECT_ROOT = path.resolve(SCRIPT_DIRECTORY, '..');
 
 const EXPECTED_CAPABILITIES = Object.freeze([
-  'FAIL_CLOSED_PREFLIGHT',
+  'DEPLOYMENT_PROFILE_AWARE_PREFLIGHT',
   'CURRENT_SOURCE_DEPLOY_OR_UPDATE',
   'QUIESCED_DATABASE_AND_UPLOAD_BACKUP',
   'SHA256_BACKUP_MANIFEST',
@@ -118,6 +118,11 @@ function validateContract(documents, errors) {
   add(errors, safety?.backupRoot === 'OUTSIDE_REPOSITORY', 'Backups must remain outside the repository.');
   add(errors, safety?.credentialFileIncluded === false, 'Clinical One credentials must be excluded from backups.');
   add(errors, safety?.clinicalOneCheckedInRuntime === 'FAIL_CLOSED', 'Clinical One must remain fail-closed.');
+  add(
+    errors,
+    safety?.clinicalOneCustomerRuntime === 'API_CAPABILITY_ENABLED_SCHEDULE_STOPPED_TEST_GATES_DISABLED',
+    'Customer operations must enable the API capability while keeping the initial schedule and test gates disabled.',
+  );
   add(errors, safety?.existingDockerVolumeDeletion === 'FORBIDDEN', 'Existing Docker volume deletion must remain forbidden.');
   add(errors, safety?.inPlaceDatabaseRestore === 'FORBIDDEN', 'In-place database restore must remain forbidden.');
   add(errors, safety?.automaticBackupRetentionDeletion === 'FORBIDDEN', 'Automatic backup deletion must remain forbidden.');
@@ -217,6 +222,13 @@ function validateWiring(documents, sources, errors) {
       `.dockerignore must exclude ${ignored} from build contexts.`,
     );
   }
+  add(
+    errors,
+    sources.dockerignore
+      .split(/\r?\n/)
+      .includes('!scripts/disable-clinical-one-sync.mjs'),
+    '.dockerignore must include the internal Clinical One disable script in the build context.',
+  );
   add(
     errors,
     sources.workflow.includes('npm run ops:backup-restore:test'),

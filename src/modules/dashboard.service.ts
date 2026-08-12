@@ -25,6 +25,7 @@ export class DashboardService {
       missing,
       overdue,
       notApplicable,
+      subjectsWithUnknownSite,
       lastClinicalOneSync,
       lastLegacySync,
       lastImport,
@@ -35,6 +36,12 @@ export class DashboardService {
       this.prisma.subject.count({ where: { ...where, overallStatus: OverallStatus.MISSING } }),
       this.prisma.subject.count({ where: { ...where, overallStatus: OverallStatus.OVERDUE } }),
       this.prisma.subject.count({ where: { ...where, overallStatus: OverallStatus.NOT_APPLICABLE } }),
+      this.prisma.subject.count({
+        where: {
+          ...where,
+          OR: [{ siteId: null }, { site: { code: 'UNKNOWN' } }],
+        },
+      }),
       this.prisma.clinicalOneSyncRun.findFirst({
         where: { status: JobStatus.SUCCESS },
         orderBy: [{ finishedAt: 'desc' }, { id: 'desc' }],
@@ -43,6 +50,15 @@ export class DashboardService {
       this.prisma.syncJob.findFirst({ where: { status: JobStatus.SUCCESS }, orderBy: { finishedAt: 'desc' } }),
       this.prisma.importBatch.findFirst({ where: { status: { in: [JobStatus.SUCCESS, JobStatus.PARTIAL_SUCCESS] } }, orderBy: { finishedAt: 'desc' } }),
     ]);
+    const latestClinicalOneSyncAt = newestCompletedAt(
+      lastClinicalOneSync?.finishedAt,
+      lastLegacySync?.finishedAt,
+    );
+    const latestCsvImportAt = lastImport?.finishedAt ?? null;
+    const latestDataRefreshAt = newestCompletedAt(
+      latestClinicalOneSyncAt,
+      latestCsvImportAt,
+    );
     return {
       totalSubjects,
       complete,
@@ -50,13 +66,14 @@ export class DashboardService {
       missing,
       overdue,
       notApplicable,
-      // Keep old imports/sync jobs visible while also reporting the durable
-      // Clinical One control-plane run introduced after the legacy SyncJob.
-      lastSyncAt: newestCompletedAt(
-        lastClinicalOneSync?.finishedAt,
-        lastLegacySync?.finishedAt,
-        lastImport?.finishedAt,
-      ),
+      subjectsWithUnknownSite,
+      siteMappingComplete: subjectsWithUnknownSite === 0,
+      latestClinicalOneSyncAt,
+      latestCsvImportAt,
+      latestDataRefreshAt,
+      // Compatibility alias for older UAT/report consumers. Its explicit
+      // meaning is now "latest data refresh", not "Clinical One sync".
+      lastSyncAt: latestDataRefreshAt,
     };
   }
 }

@@ -181,6 +181,25 @@ describe('SavedFilterService', () => {
     );
   });
 
+  it('uses the unpaginated backend path when exporting a saved view', async () => {
+    const row = saved();
+    const allSubjects = Array.from({ length: 101 }, (_, index) => ({
+      id: `subject-${index + 1}`,
+    }));
+    const prisma = {
+      savedSubjectFilter: { findFirst: jest.fn().mockResolvedValue(row) },
+    };
+    const subjects = {
+      listParsed: jest.fn(),
+      listParsedForExport: jest.fn().mockResolvedValue(allSubjects),
+    };
+    const service = new SavedFilterService(prisma as any, subjects as any);
+
+    await expect(service.exportSubjects(row.id, user)).resolves.toHaveLength(101);
+    expect(subjects.listParsedForExport).toHaveBeenCalledTimes(1);
+    expect(subjects.listParsed).not.toHaveBeenCalled();
+  });
+
   it('rejects a stale revision before changing a saved filter', async () => {
     const current = saved({ revision: 3 });
     const transaction = {

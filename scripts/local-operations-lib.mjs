@@ -4,6 +4,73 @@ import path from 'node:path';
 
 export const BACKUP_CLASSIFICATION = 'SENSITIVE_LOCAL_BACKUP';
 export const RESTORE_REPORT_PURPOSE = 'ZERO2_LOCAL_BACKUP_RESTORE_VERIFICATION';
+export const CUSTOMER_MAPPING_VERSION = 'zero2-test-stage1-1.0.0.37-v6';
+
+function exactEnvironmentValue(environment, name) {
+  return String(environment?.[name] ?? '').trim();
+}
+
+export function validateOperationalClinicalOneProfile(environment) {
+  const deploymentProfile = (
+    exactEnvironmentValue(environment, 'ZERO2_DEPLOYMENT_PROFILE') || 'UAT'
+  ).toUpperCase();
+  if (!['DEVELOPMENT', 'UAT', 'CUSTOMER'].includes(deploymentProfile)) {
+    throw new Error('ZERO2_DEPLOYMENT_PROFILE_INVALID');
+  }
+  if (exactEnvironmentValue(environment, 'C1_SYNC_SCHEDULE_ENABLED') !== 'false') {
+    throw new Error('CLINICAL_ONE_SCHEDULE_MUST_BE_DISABLED_AT_PREFLIGHT');
+  }
+
+  if (deploymentProfile !== 'CUSTOMER') {
+    if (exactEnvironmentValue(environment, 'C1_API_SYNC_ENABLED') !== 'false') {
+      throw new Error('CLINICAL_ONE_API_GATE_MUST_BE_DISABLED_FOR_NON_CUSTOMER_PROFILE');
+    }
+    return {
+      deploymentProfile,
+      apiCapability: 'DISABLED',
+      schedule: 'DISABLED',
+      credentialStorage: 'EXTERNAL_FILE_OR_NOT_CONFIGURED',
+    };
+  }
+
+  const required = new Map([
+    ['NODE_ENV', 'production'],
+    ['ENABLE_API_DOCS', 'false'],
+    ['C1_ADMIN_CREDENTIALS_ENABLED', 'true'],
+    ['C1_API_SYNC_ENABLED', 'true'],
+    ['C1_SYNC_SOURCE', 'API'],
+    ['C1_SYNC_MAPPING_VERSION', CUSTOMER_MAPPING_VERSION],
+    ['C1_UAT_ACTIVE', 'false'],
+    ['C1_APPROVED_SUBJECT_UAT_ACTIVE', 'false'],
+    ['C1_LIVE_DEMO_SUBJECT_SCOPE_ACTIVE', 'false'],
+  ]);
+  for (const [name, expected] of required) {
+    if (exactEnvironmentValue(environment, name).toLowerCase() !== expected.toLowerCase()) {
+      throw new Error(`CUSTOMER_PROFILE_REQUIRES_${name}_${expected.toUpperCase()}`);
+    }
+  }
+  for (const name of [
+    'DEMO_USER_PASSWORD',
+    'CLINICAL_ONE_CLIENT_ID',
+    'CLINICAL_ONE_CLIENT_SECRET',
+    'C1_CREDENTIAL_FILE',
+    'C1_UAT_APPROVED_SUBJECT_NUMBER',
+    'C1_LIVE_DEMO_SUBJECT_NUMBER',
+    'C1_LIVE_DEMO_SUBJECT_SCOPE_ACKNOWLEDGE',
+    'C1_SYNC_UAT_ACCEPTANCE_ID',
+    'C1_SYNC_UAT_ACCEPTANCE_FINGERPRINT',
+  ]) {
+    if (exactEnvironmentValue(environment, name)) {
+      throw new Error(`CUSTOMER_PROFILE_REQUIRES_${name}_EMPTY`);
+    }
+  }
+  return {
+    deploymentProfile,
+    apiCapability: 'ENABLED',
+    schedule: 'DISABLED',
+    credentialStorage: 'ADMIN_RUNTIME_VOLUME',
+  };
+}
 
 function isRecord(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);

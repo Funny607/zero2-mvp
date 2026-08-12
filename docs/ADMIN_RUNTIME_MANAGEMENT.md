@@ -62,8 +62,11 @@ npm run dev:verify
 Sign in as `ADMIN`, open **Configuration**, and use one of these actions:
 
 - enter the client ID and secret, then select **Save runtime credentials**;
-- select **Auto-find file**;
 - select **Remove** to delete the administrator-managed credential file.
+
+Bounded file discovery remains available through the administrator-only API for
+engineering recovery, but it is intentionally absent from the normal customer
+UI. Customer administrators add or rotate credentials directly in the form.
 
 The secret field uses a password input. The API response, audit record, and
 application log never contain the secret.

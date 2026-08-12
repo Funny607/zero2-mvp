@@ -16,6 +16,10 @@ import {
 import { isClinicalOneApiSyncEnabled } from '../common/config/clinical-one-api-source.config';
 import { getClinicalOneControlPlaneDefaults } from '../common/config/clinical-one-sync.config';
 import {
+  getZero2DeploymentProfile,
+  isCustomerDeploymentProfile,
+} from '../common/config/deployment-profile.config';
+import {
   ClinicalOneSyncRunQueryDto,
   TriggerClinicalOneSyncDto,
   UpdateClinicalOneMappingDto,
@@ -45,6 +49,7 @@ export interface ClinicalOneSyncReadiness {
   runnable: boolean;
   apiGateEnabled: boolean;
   clientConfigurationReady: boolean;
+  credentialsConfigured: boolean;
   mappingStatus: string | null;
   activationBlockers: string[];
   uatAcceptance: ClinicalOneUatAcceptanceState;
@@ -190,9 +195,14 @@ export class SyncService {
   async mappings() {
     const configuration = await this.ensureConfiguration();
     const mappings = await this.mappingProvider.list();
+    const visibleMappings = isCustomerDeploymentProfile()
+      ? mappings.filter(
+          (mapping) => mapping.mappingVersion === configuration.mappingVersion,
+        )
+      : mappings;
     return {
       activeMappingVersion: configuration.mappingVersion,
-      data: mappings.map((mapping) => ({
+      data: visibleMappings.map((mapping) => ({
         ...mapping,
         selected: mapping.mappingVersion === configuration.mappingVersion,
       })),
@@ -201,6 +211,12 @@ export class SyncService {
 
   async mapping(mappingVersion: string) {
     const configuration = await this.ensureConfiguration();
+    if (
+      isCustomerDeploymentProfile() &&
+      mappingVersion !== configuration.mappingVersion
+    ) {
+      throw new NotFoundException('Clinical One mapping version not found');
+    }
     let mapping;
     try {
       mapping = await this.mappingProvider.describe(mappingVersion);
@@ -226,6 +242,11 @@ export class SyncService {
     user: RequestUser,
     body: UpdateClinicalOneMappingDto,
   ) {
+    if (isCustomerDeploymentProfile()) {
+      throw new BadRequestException(
+        'Clinical One mapping selection is fixed by the customer deployment profile',
+      );
+    }
     const configuration = await this.ensureConfiguration();
     let mapping;
     try {
@@ -566,6 +587,7 @@ export class SyncService {
       trigger,
       windowStart,
       windowEnd,
+      rejectWhenActive,
     });
   }
 
@@ -579,6 +601,9 @@ export class SyncService {
       },
       update: {
         source: defaults.source,
+        ...(isCustomerDeploymentProfile()
+          ? { mappingVersion: defaults.mappingVersion }
+          : {}),
       },
       create: {
         studyId: defaults.studyId,
@@ -600,9 +625,11 @@ export class SyncService {
     const reasons: string[] = [];
     let apiGateEnabled = false;
     let clientConfigurationReady = false;
+    let credentialsConfigured = false;
     let mappingStatus: string | null = null;
     let activationBlockers: string[] = [];
     let uatAcceptance: ClinicalOneUatAcceptanceState = {
+      executionPolicy: getZero2DeploymentProfile(),
       accepted: false,
       controlledUat: false,
       acceptanceId: null,
@@ -661,11 +688,12 @@ export class SyncService {
           uatAcceptance.reason ?? 'UAT_ACCEPTANCE_NOT_CONFIGURED',
         );
       } else if (
-        configuration.studyId !== '6CB2D67E502542918EEE047B62361193' ||
-        configuration.mode !== 'test' ||
-        configuration.mappingVersion !==
-          CLINICAL_ONE_STAGE1_UAT_MAPPING.mappingVersion ||
-        mappingFingerprint !== CLINICAL_ONE_STAGE1_UAT_MAPPING.fingerprint
+        uatAcceptance.executionPolicy !== 'CUSTOMER' &&
+        (configuration.studyId !== '6CB2D67E502542918EEE047B62361193' ||
+          configuration.mode !== 'test' ||
+          configuration.mappingVersion !==
+            CLINICAL_ONE_STAGE1_UAT_MAPPING.mappingVersion ||
+          mappingFingerprint !== CLINICAL_ONE_STAGE1_UAT_MAPPING.fingerprint)
       ) {
         reasons.push('UAT_ACCEPTANCE_INVALID');
       }
@@ -673,6 +701,7 @@ export class SyncService {
       if (apiGateEnabled && reasons.length === 0) {
         try {
           const client = loadClinicalOneConfig();
+          credentialsConfigured = true;
           if (
             client.studyId !== configuration.studyId ||
             client.mode !== configuration.mode
@@ -681,8 +710,15 @@ export class SyncService {
           } else {
             clientConfigurationReady = true;
           }
-        } catch {
-          reasons.push('CLIENT_CONFIGURATION_INVALID');
+        } catch (error) {
+          if (
+            error instanceof ClinicalOneConfigError &&
+            /credential/i.test(error.message)
+          ) {
+            reasons.push('CREDENTIALS_NOT_CONFIGURED');
+          } else {
+            reasons.push('CLIENT_CONFIGURATION_INVALID');
+          }
         }
       }
     }
@@ -691,6 +727,7 @@ export class SyncService {
       runnable: reasons.length === 0,
       apiGateEnabled,
       clientConfigurationReady,
+      credentialsConfigured,
       mappingStatus,
       activationBlockers,
       uatAcceptance,
@@ -806,6 +843,7 @@ export class SyncService {
 
   private configurationResponse(configuration: ClinicalOneSyncConfiguration) {
     return {
+      deploymentProfile: getZero2DeploymentProfile(),
       studyId: configuration.studyId,
       mode: configuration.mode,
       source: configuration.source,

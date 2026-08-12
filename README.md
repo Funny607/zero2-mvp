@@ -17,6 +17,23 @@ PostgreSQL persistence, durable Clinical One synchronization, filter and saved
 view management, audit/job log inspection, local user administration, and
 administrator-managed runtime credentials.
 
+## Customer final deployment
+
+The Windows customer package uses the `CUSTOMER` deployment profile. Start with
+[`WINDOWS_FRESH_DEPLOYMENT.md`](WINDOWS_FRESH_DEPLOYMENT.md) and run
+`INSTALL_ZERO2.ps1`; do not use the development bootstrap below for a customer
+installation. The installer creates the first `ADMIN` account from a securely
+prompted password, enables every released product capability, keeps automatic
+synchronization stopped until an administrator selects an interval, and stores
+Clinical One credentials only in the external runtime-secret volume.
+
+Before credentials are saved the UI reports `Awaiting Clinical One
+credentials`. Saving valid credentials in Configuration immediately rechecks
+readiness and reports `Clinical One Ready`; no source edit, Acceptance ID, UAT
+script, fixed Subject, Compose change, or system restart is required. The
+development/UAT controls and demo accounts documented later are retained only
+for engineering test environments and are not enabled by the customer profile.
+
 ## Documentation
 
 - [Completed feature status](docs/FEATURE_STATUS.md)
@@ -67,9 +84,9 @@ administrator-managed runtime credentials.
 
 The current source baseline has passed:
 
-- 500 backend Jest tests;
-- 100 foundation and contract tests;
-- 51 frontend Vitest tests across 5 files;
+- 525 backend Jest tests;
+- 109 foundation and contract tests;
+- 53 frontend Vitest tests across 5 files;
 - backend and frontend production builds;
 - ESLint, security, frozen-contract and Prisma validation;
 - 87 frozen `/api/v1` operations with 87 route authorization policies;
@@ -77,8 +94,8 @@ The current source baseline has passed:
 
 The persistent all-subject Clinical One TEST Full Sync path has also been
 verified locally from API discovery through PostgreSQL projection and UI
-display. Private credentials, acceptance records and Subject evidence are not
-stored in this repository.
+display. Private credentials and Subject evidence are not stored in this
+repository or release package.
 
 ## Included capabilities
 
@@ -141,9 +158,11 @@ stored in this repository.
   deduplication/retry, and safe run/attempt/error history.
 - Administrator-managed Clinical One client ID/secret storage, bounded exact
   file discovery, secret-safe responses and audited configuration changes.
-- Explicit Windows BAT and PowerShell controls for enabling all-subject TEST
-  synchronization and restoring the disabled runtime; enabling starts no run
-  and leaves automatic scheduling off.
+- A customer deployment profile with Clinical One credential management, API
+  integration, Full Sync, Incremental Sync, Reprocess, schedule controls,
+  history/logs, filter lifecycle, user administration, and operational
+  monitoring enabled. Automatic scheduling starts disabled until an
+  administrator saves a 10, 30, or 60 minute interval.
 
 Clinical One values are read-only. The only approved local subject write is
 NSC Assignment.
@@ -164,7 +183,7 @@ flowchart TD
   API -->|configure and trigger sync| DB
   Worker -->|read stored CSV| Files[(Upload volume)]
   API --> Files
-  Worker -. disabled-by-default API adapter .-> C1[Clinical One]
+  Worker -. published-mapping API adapter .-> C1[Clinical One]
 ```
 
 The `/api/sync/clinical-one/*` control plane and real TEST API adapter are
@@ -254,6 +273,7 @@ Principal variables:
 | `JWT_SECRET` | Yes | Random non-default value, minimum 32 characters |
 | `JWT_EXPIRES_IN` | Yes | Seconds or duration such as `30m`, `8h`, `7d` |
 | `CORS_ORIGIN` | Yes | Comma-separated exact allowed origins; no `*` |
+| `TRUSTED_PROXY_CIDRS` | Reverse proxy | Comma-separated exact proxy IPs/CIDRs allowed to supply forwarding headers; never trust arbitrary clients |
 | `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD` | Docker | PostgreSQL container credentials; keep synchronized with `DATABASE_URL` |
 | `DATABASE_URL` | Yes | PostgreSQL Prisma connection string |
 | `UPLOAD_DIR` | Yes in Docker | Shared persisted CSV directory |
@@ -264,7 +284,7 @@ Principal variables:
 | `JOB_STALE_AFTER_SECONDS` | No | Lease timeout used for crash recovery |
 | `JOB_MAX_ATTEMPTS` | No | Automatic attempt limit |
 | `JOB_RETRY_DELAY_SECONDS` | No | Base delay for exponential retry |
-| `IMPORT_CONCURRENCY` | No | Hard cross-subject row concurrency limit |
+| `IMPORT_TRANSACTION_TIMEOUT_MS` | No | Timeout for the atomic CSV write and Stage 1/Stage 2 projection transaction; default 10 minutes |
 | `STATUS_RECALC_ENABLED` | No | Enables daily status recalculation; defaults true |
 | `STATUS_RECALC_TIME_ZONE` | No | IANA time zone for the daily slot |
 | `STATUS_RECALC_LOCAL_HOUR` | No | First eligible local hour, `0..23` |
@@ -327,6 +347,9 @@ web
 ```
 
 ## One-command development start
+
+This section is for loopback-only engineering development. Customer
+installations must use `INSTALL_ZERO2.ps1` and must not enable demo users.
 
 With Node.js and Docker Compose available, run:
 
@@ -462,12 +485,12 @@ changing the two consent-delegation choices to text so Clinical One values
 projection. The repeat rule continues to use the form-association source
 sequence, and a missing relevant source sequence rejects the snapshot.
 
-The checked-in base stays fail-closed on `v1`, so installing or opening the UI
-cannot contact Clinical One. A strict, sanitized real v6 PASS report—either a
-normal incremental run with observed subjects or the exact approved-subject
-REPROCESS UAT—can create an immutable acceptance record. That record authorizes
-customer-approved FULL, INCREMENTAL, REPROCESS, and automatic TEST sync;
-production remains blocked. See
+The checked-in `.env.example` stays fail-closed on `v1` for development and UAT
+work. The customer installer does not use that test runtime: it selects the
+published immutable `v6` mapping and the `CUSTOMER` execution policy, then
+authorizes FULL, INCREMENTAL, REPROCESS, and automatic synchronization after
+runtime credentials pass readiness checks. Customer operation does not require
+an Acceptance ID or an approved-subject UAT. See
 [`docs/CLINICAL_ONE_STAGE1_MAPPING.md`](docs/CLINICAL_ONE_STAGE1_MAPPING.md) and
 [`docs/CLINICAL_ONE_API_SOURCE_ADAPTER.md`](docs/CLINICAL_ONE_API_SOURCE_ADAPTER.md).
 Each durable snapshot is also projected into the existing Subject,
@@ -476,8 +499,9 @@ MonitoringValue, Stage 1 field, and status models; see
 Manual, scheduled, and reprocess operations are described in
 [`docs/CLINICAL_ONE_SYNC_CONTROL_PLANE.md`](docs/CLINICAL_ONE_SYNC_CONTROL_PLANE.md).
 
-After a valid v6 TEST acceptance record exists, run the Windows control from
-the project root:
+The following BAT control is a legacy engineering/UAT tool and is not part of
+normal customer deployment. After a valid v6 TEST acceptance record exists in
+that test profile, run it from the project root:
 
 ```text
 CLINICAL_ONE_SYNC_CONTROL.bat

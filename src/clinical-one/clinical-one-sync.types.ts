@@ -60,6 +60,8 @@ export interface ClinicalOneSubjectSnapshotInput {
 
 export interface ClinicalOneSyncSourceAdapter {
   readonly source: ClinicalOneSyncSource;
+  beginJob?(payload: ClinicalOneSyncJobPayload): Promise<void> | void;
+  endJob?(): Promise<void> | void;
   discoverSubjectIds(payload: ClinicalOneSyncJobPayload): Promise<string[]>;
   loadSubjectSnapshot(
     payload: ClinicalOneSyncJobPayload,

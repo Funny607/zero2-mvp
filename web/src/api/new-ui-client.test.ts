@@ -57,6 +57,28 @@ describe('integrated ZERO2 API client', () => {
     expect(String(fetchMock.mock.calls[1][0])).toContain('page=2');
   });
 
+  it('loads all 101 subjects for a personal saved view', async () => {
+    const filterId = '00000000-0000-4000-8000-000000000010';
+    const fetchMock = vi.fn().mockImplementation((_url: string, request: RequestInit) => {
+      const page = JSON.parse(String(request.body)).page;
+      const body = page === 2
+        ? { data: [{ id: 'saved-subject-101' }], pagination: { page: 2, pageSize: 100, total: 101, totalPages: 2 } }
+        : { data: Array.from({ length: 100 }, (_, index) => ({ id: `saved-subject-${index + 1}` })), pagination: { page: 1, pageSize: 100, total: 101, totalPages: 2 } };
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await api.queryAllSavedFilterSubjects(filterId);
+
+    expect(result.data).toHaveLength(101);
+    expect(result.data.at(-1)?.id).toBe('saved-subject-101');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(String((fetchMock.mock.calls[1][1] as RequestInit).body))).toEqual({
+      page: 2,
+      pageSize: 100,
+    });
+  });
+
   it('loads every managed-user page instead of silently stopping at 100 accounts', async () => {
     const fetchMock = vi.fn().mockImplementation((url: string) => {
       const page = new URL(url, 'http://zero2.test').searchParams.get('page');
@@ -75,7 +97,7 @@ describe('integrated ZERO2 API client', () => {
     expect(String(fetchMock.mock.calls[1][0])).toContain('page=2');
   });
 
-  it('posts the exact displayed subject selection for full CSV export', async () => {
+  it('posts all 101 displayed subjects for current-result CSV export', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response('\uFEFFzeroId\r\nZ08-0001', {
       status: 200,
       headers: { 'Content-Type': 'text/csv' },
@@ -85,13 +107,18 @@ describe('integrated ZERO2 API client', () => {
     Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
 
-    await api.exportSubjectSelection(['00000000-0000-4000-8000-000000000001']);
+    const subjectIds = Array.from(
+      { length: 101 },
+      (_, index) =>
+        `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
+    );
+    await api.exportSubjectSelection(subjectIds);
 
     const [url, request] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe('/api/v1/export/subjects/selection');
     expect(request.method).toBe('POST');
     expect(JSON.parse(String(request.body))).toEqual({
-      subjectIds: ['00000000-0000-4000-8000-000000000001'],
+      subjectIds,
     });
   });
 

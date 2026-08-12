@@ -174,10 +174,10 @@ test('CLINICAL_ONE_OPERATOR_CONTROLS', async ({ page }) => {
   await expect(page.getByText('Clinical One API is currently disabled')).toBeVisible();
   await expect(page.getByText('Safely Disabled', { exact: true }).first()).toBeVisible();
   await expect(page.getByText('Full synchronisation controls')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Incremental sync' })).toBeEnabled();
-  await expect(page.getByRole('button', { name: 'Full sync' })).toBeEnabled();
-  await expect(page.getByLabel('Interval')).toBeEnabled();
-  await expect(page.getByRole('button', { name: 'Save and enable' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Incremental sync' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Full sync' })).toBeDisabled();
+  await expect(page.getByLabel('Interval')).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Save and enable' })).toBeDisabled();
   await assertNoWorkspaceAlert(page);
 
   await navigate(page, 'System health');
@@ -197,8 +197,8 @@ test('NCC_MONITOR_ROLE_BOUNDARY', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Audit', exact: true })).toHaveCount(0);
   await navigate(page, 'Synchronisation');
   await expect(page.getByText('Clinical One API is currently disabled')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Incremental sync' })).toBeEnabled();
-  await expect(page.getByRole('button', { name: 'Full sync' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Incremental sync' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Full sync' })).toBeDisabled();
   await expect(page.getByLabel('Interval')).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Save and enable' })).toHaveCount(0);
   await assertNoWorkspaceAlert(page);

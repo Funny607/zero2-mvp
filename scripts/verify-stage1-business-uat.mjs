@@ -255,7 +255,7 @@ function validateImplementation(sources, packageDocument, errors) {
   }
   if (!sources.dashboard.includes('Personal saved views')
     || !sources.dashboard.includes('api.createSavedFilter')
-    || !sources.dashboard.includes('api.querySavedFilter')) {
+    || !sources.dashboard.includes('api.queryAllSavedFilterSubjects')) {
     add(errors, 'The accepted React UI must expose personal saved-filter journeys.');
   }
   if (!sources.dashboard.includes("view === 'users'")

@@ -96,6 +96,22 @@ describe('Stage 2 draft projection', () => {
     );
   });
 
+  it('replays DELETED values and does not retain a stale Stage 2 item', () => {
+    const reports = projectStage2DraftReports([
+      row(),
+      row({ 'Question Label': 'Follow-up Status', Value: 'Pending' }),
+      row({
+        'Question Label': 'Follow-up Status',
+        'Type of Change': 'DELETED',
+        'Date & Time': '02-Jul-2026 10:00',
+        Value: 'Pending',
+      }),
+    ]);
+
+    expect(reports).toHaveLength(1);
+    expect(reports[0].fields.find((field) => field.fieldKey === 'follow_up_status')).toBeUndefined();
+  });
+
   it('preserves unconfirmed C1 questions as typed rows without making them required', () => {
     const reports = projectStage2DraftReports([
       row(),

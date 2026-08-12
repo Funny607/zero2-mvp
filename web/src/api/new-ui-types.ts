@@ -148,6 +148,11 @@ export type ApiDashboardSummary = {
   overdue: number;
   notApplicable: number;
   lastSyncAt?: string | null;
+  latestDataRefreshAt?: string | null;
+  latestClinicalOneSyncAt?: string | null;
+  latestCsvImportAt?: string | null;
+  subjectsWithUnknownSite?: number;
+  siteMappingComplete?: boolean;
 };
 
 export type ApiStage1FieldDefinition = {
@@ -299,7 +304,7 @@ export type ApiAuditSensitiveDetails = {
 export type ApiClinicalOneCredentialStatus = {
   featureEnabled: boolean;
   configured: boolean;
-  source: 'ENVIRONMENT' | 'ADMIN_RUNTIME_FILE' | null;
+  source: 'ENVIRONMENT' | 'EXPLICIT_FILE' | 'ADMIN_RUNTIME_FILE' | null;
   maskedClientId: string | null;
   credentialFingerprint: string | null;
   storedFileState: 'AVAILABLE' | 'MISSING' | 'INVALID';
@@ -408,6 +413,7 @@ export type ApiC1ActionResponse = {
 
 export type ApiC1Status = Record<string, unknown> & {
   configuration?: {
+    deploymentProfile?: 'DEVELOPMENT' | 'UAT' | 'CUSTOMER' | string;
     studyId?: string;
     mode?: string;
     source?: string;
@@ -429,11 +435,13 @@ export type ApiC1Status = Record<string, unknown> & {
     ready?: boolean;
     apiGateEnabled?: boolean;
     clientConfigurationReady?: boolean;
+    credentialsConfigured?: boolean;
     mappingStatus?: string | null;
     activationBlockers?: string[];
     reasons?: string[];
     codes?: string[];
     uatAcceptance?: {
+      executionPolicy?: 'DEVELOPMENT' | 'UAT' | 'CUSTOMER' | string;
       accepted?: boolean;
       controlledUat?: boolean;
       acceptanceId?: string | null;

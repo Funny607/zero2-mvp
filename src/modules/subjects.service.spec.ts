@@ -96,6 +96,27 @@ describe('SubjectsService projection', () => {
     expect(result).toEqual([{ id: 'subject-2' }, { id: 'subject-1' }]);
   });
 
+  it('keeps the generic subject export unpaginated beyond 100 rows', async () => {
+    const rows = Array.from({ length: 101 }, (_, index) => ({
+      id: `subject-${index + 1}`,
+    }));
+    const prisma = {
+      subject: { findMany: jest.fn().mockResolvedValue(rows) },
+    };
+    const exportService = new SubjectsService(prisma as any);
+    jest
+      .spyOn(exportService, 'mapSubject')
+      .mockImplementation((subject: any) => ({ id: subject.id }) as any);
+
+    await expect(exportService.listForExport({})).resolves.toHaveLength(101);
+    expect(prisma.subject.findMany).toHaveBeenCalledWith(
+      expect.not.objectContaining({ take: expect.anything() }),
+    );
+    expect(prisma.subject.findMany).toHaveBeenCalledWith(
+      expect.not.objectContaining({ skip: expect.anything() }),
+    );
+  });
+
   it('ignores a legacy active override and derives the due date from registration', () => {
     const fields = service.projectEffectiveFields({
       registrationDate: new Date('2026-03-20T00:00:00.000Z'),
@@ -259,7 +280,11 @@ describe('SubjectsService import transaction', () => {
         upsert: jest.fn().mockResolvedValue({ id: 'field-nsc' }),
       },
       monitoringValue: { upsert: jest.fn() },
-      manualValue: { upsert: jest.fn().mockResolvedValue({ id: 'manual-1' }) },
+      manualValue: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({ id: 'manual-1' }),
+      },
+      auditLog: { create: jest.fn() },
       subjectFieldProjection: {
         deleteMany: jest.fn(),
         createMany: jest.fn(),
@@ -284,9 +309,17 @@ describe('SubjectsService import transaction', () => {
 
     expect(result.inserted).toBe(true);
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
-    expect(tx.manualValue.upsert).toHaveBeenCalledWith(
+    expect(tx.manualValue.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        create: expect.objectContaining({ valueText: 'MW', updatedById: 'user-1' }),
+        data: expect.objectContaining({ valueText: 'MW', updatedById: 'user-1' }),
+      }),
+    );
+    expect(tx.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          action: 'CSV_NSC_ASSIGNMENT_INITIALIZED',
+          beforeJson: { fieldKey: 'nsc', value: null },
+        }),
       }),
     );
     expect(tx.rawEventObservation.upsert).toHaveBeenCalledWith(
@@ -313,6 +346,41 @@ describe('SubjectsService import transaction', () => {
     );
     expect(tx.subjectFieldProjection.createMany).toHaveBeenCalled();
     expect(tx.subjectStageStatus.upsert).toHaveBeenCalled();
+  });
+
+  it('does not overwrite an existing manual NSC assignment during CSV replay', async () => {
+    const tx = {
+      site: { upsert: jest.fn().mockResolvedValue({ id: 'site-1' }) },
+      subject: {
+        findUnique: jest.fn().mockResolvedValue({ id: 'subject-1' }),
+        upsert: jest.fn().mockResolvedValue({ id: 'subject-1' }),
+      },
+      rawC1Event: { upsert: jest.fn().mockResolvedValue({ id: 'event-1' }) },
+      rawEventObservation: { upsert: jest.fn() },
+      monitoringField: {
+        upsert: jest.fn().mockResolvedValue({ id: 'field-nsc' }),
+      },
+      manualValue: {
+        findUnique: jest.fn().mockResolvedValue({ id: 'manual-existing' }),
+        create: jest.fn(),
+      },
+      auditLog: { create: jest.fn() },
+    };
+    const service = new SubjectsService({
+      $transaction: jest.fn((callback: any) => callback(tx)),
+    } as any);
+
+    await service.upsertSubjectFromImport({
+      subjectNumber: 'Z08-0001',
+      site: 'Z08 - Adelaide',
+      NSC: 'OLD-CSV',
+      'Question Label': 'Registration status',
+      Value: 'Complete',
+    }, 'user-1', 'batch-2');
+
+    expect(tx.manualValue.findUnique).toHaveBeenCalled();
+    expect(tx.manualValue.create).not.toHaveBeenCalled();
+    expect(tx.auditLog.create).not.toHaveBeenCalled();
   });
 
   it('replaces one long-form subject snapshot and persists typed Stage 1 values', async () => {

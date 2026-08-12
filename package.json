@@ -17,6 +17,7 @@
     "start:worker": "tsx src/worker.ts",
     "start:worker:prod": "node dist/src/worker.js",
     "dev:setup": "node scripts/dev-stack.mjs setup",
+    "customer:setup": "node scripts/dev-stack.mjs customer-setup",
     "dev:up": "node scripts/dev-stack.mjs up",
     "dev:verify": "node scripts/dev-stack.mjs verify",
     "dev:status": "node scripts/dev-stack.mjs status",

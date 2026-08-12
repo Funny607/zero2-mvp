@@ -710,6 +710,23 @@ describe('ClinicalOneClient', () => {
 
     expect(fetchMock.mock.calls[1][1].headers.Authorization).toBe('Bearer documented-token');
   });
+
+  it('destroys cached OAuth state and credential values when disposed', () => {
+    const clientConfig = config();
+    const client = new ClinicalOneClient(clientConfig);
+    (client as any).cachedToken = {
+      accessToken: 'cached-token',
+      tokenType: 'Bearer',
+      expiresAt: Date.now() + 60_000,
+    };
+
+    client.dispose();
+
+    expect((client as any).cachedToken).toBeUndefined();
+    expect((client as any).tokenRequest).toBeUndefined();
+    expect(clientConfig.clientId).toBe('');
+    expect(clientConfig.clientSecret).toBe('');
+  });
 });
 
 describe('formatClinicalOneUtcDate', () => {

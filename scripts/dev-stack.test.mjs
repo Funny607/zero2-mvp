@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -54,6 +55,85 @@ test('setup generates a valid private development environment without overwritin
     assert.equal(second.status, 0, second.stderr);
     assert.match(second.stdout, /was not overwritten/);
     assert.equal(await readFile(target, 'utf8'), source);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('customer setup enables product capabilities without credentials, UAT gates, demo users, or a running schedule', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'zero2-customer-stack-'));
+  const target = join(directory, '.env');
+  const profile = join(directory, 'CUSTOMER_PROFILE.env');
+  try {
+    await writeFile(profile, [
+      'CLINICAL_ONE_DOMAIN=https://clinical-one.customer.test',
+      'CLINICAL_ONE_STUDY_ID=6CB2D67E502542918EEE047B62361193',
+      'CLINICAL_ONE_MODE=test',
+      'CLINICAL_ONE_TOKEN_URL=https://identity.customer.test/oauth/token',
+      'CLINICAL_ONE_SCOPE=customer.ec-dc-svc.all customer.ec-dataintegration-svc.all',
+      'CLINICAL_ONE_ALLOWED_API_HOSTS=clinical-one.customer.test',
+      'CLINICAL_ONE_ALLOWED_TOKEN_HOSTS=identity.customer.test',
+      '',
+    ].join('\n'), 'utf8');
+
+    const first = run([
+      'customer-setup',
+      '--stack-env-file', target,
+      '--customer-profile-file', profile,
+    ]);
+    assert.equal(first.status, 0, first.stderr);
+    const source = await readFile(target, 'utf8');
+    assert.equal(value(source, 'COMPOSE_PROJECT_NAME'), 'zero2-mvp-customer');
+    assert.equal(value(source, 'ZERO2_DEPLOYMENT_PROFILE'), 'CUSTOMER');
+    assert.equal(value(source, 'NODE_ENV'), 'production');
+    assert.equal(value(source, 'ENABLE_API_DOCS'), 'false');
+    assert.equal(value(source, 'DEMO_USER_PASSWORD'), '');
+    assert.equal(value(source, 'C1_ADMIN_CREDENTIALS_ENABLED'), 'true');
+    assert.equal(value(source, 'C1_API_SYNC_ENABLED'), 'true');
+    assert.equal(value(source, 'C1_SYNC_SOURCE'), 'API');
+    assert.equal(value(source, 'C1_SYNC_MAPPING_VERSION'), 'zero2-test-stage1-1.0.0.37-v6');
+    assert.equal(value(source, 'C1_SYNC_SCHEDULE_ENABLED'), 'false');
+    assert.equal(value(source, 'C1_UAT_ACTIVE'), 'false');
+    assert.equal(value(source, 'C1_APPROVED_SUBJECT_UAT_ACTIVE'), 'false');
+    assert.equal(value(source, 'C1_LIVE_DEMO_SUBJECT_SCOPE_ACTIVE'), 'false');
+    assert.equal(value(source, 'C1_SYNC_UAT_ACCEPTANCE_ID'), '');
+    assert.equal(value(source, 'C1_SYNC_UAT_ACCEPTANCE_FINGERPRINT'), '');
+    assert.equal(value(source, 'CLINICAL_ONE_CLIENT_ID'), '');
+    assert.equal(value(source, 'CLINICAL_ONE_CLIENT_SECRET'), '');
+    assert.equal(value(source, 'C1_CREDENTIAL_FILE'), '');
+    assert.ok(value(source, 'JWT_SECRET').length >= 32);
+    assert.doesNotMatch(source, /Password123!/);
+
+    const second = run([
+      'customer-setup',
+      '--stack-env-file', target,
+      '--customer-profile-file', profile,
+    ]);
+    assert.equal(second.status, 0, second.stderr);
+    assert.equal(await readFile(target, 'utf8'), source);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('customer setup rejects credentials embedded in its metadata profile', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'zero2-customer-secret-'));
+  const target = join(directory, '.env');
+  const profile = join(directory, 'CUSTOMER_PROFILE.env');
+  try {
+    await writeFile(profile, [
+      'CLINICAL_ONE_CLIENT_SECRET=must-not-be-packaged',
+      'CLINICAL_ONE_DOMAIN=https://clinical-one.customer.test',
+      '',
+    ].join('\n'), 'utf8');
+    const result = run([
+      'customer-setup',
+      '--stack-env-file', target,
+      '--customer-profile-file', profile,
+    ]);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /must never be stored/);
+    assert.equal(existsSync(target), false);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
@@ -119,6 +199,38 @@ test('help documents volume-preserving lifecycle commands', () => {
   assert.match(result.stdout, /dev:up/);
   assert.match(result.stdout, /dev:down/);
   assert.match(result.stdout, /never deletes Docker volumes/);
+});
+
+test('Windows customer installer uses a one-time private administrator and removes bootstrap container metadata', async () => {
+  const [installer, deploy, compose, seed] = await Promise.all([
+    readFile(join(projectRoot, 'INSTALL_ZERO2.ps1'), 'utf8'),
+    readFile(join(projectRoot, 'scripts', 'deploy_product.ps1'), 'utf8'),
+    readFile(join(projectRoot, 'docker-compose.yml'), 'utf8'),
+    readFile(join(projectRoot, 'prisma', 'seed.ts'), 'utf8'),
+  ]);
+  assert.match(installer, /Read-Host "Administrator password" -AsSecureString/);
+  assert.match(installer, /ZERO2_BOOTSTRAP_ADMIN_PASSWORD/);
+  assert.match(installer, /Remove-Item Env:ZERO2_BOOTSTRAP_ADMIN_PASSWORD/);
+  assert.doesNotMatch(installer, /Password123!/);
+  assert.match(deploy, /npm run customer:setup/);
+  assert.match(deploy, /\$ComposeDeploymentAttempted\s*=\s*\$true/);
+  assert.match(
+    deploy,
+    /finally\s*\{[\s\S]*docker compose rm --stop --force migrate/,
+  );
+  for (const key of [
+    'ZERO2_BOOTSTRAP_ADMIN_EMAIL',
+    'ZERO2_BOOTSTRAP_ADMIN_NAME',
+    'ZERO2_BOOTSTRAP_ADMIN_PASSWORD',
+  ]) {
+    assert.equal(
+      [...compose.matchAll(new RegExp(`^\\s+${key}:`, 'gm'))].length,
+      1,
+    );
+  }
+  assert.match(seed, /deploymentProfile === 'CUSTOMER'/);
+  assert.match(seed, /getZero2DeploymentProfile\(\) !== 'CUSTOMER'/);
+  assert.match(seed, /mustChangePassword: false/);
 });
 
 test('database credential mismatch detection recognizes PostgreSQL and Prisma failures', () => {
@@ -462,7 +574,13 @@ test('Windows BAT control enables all-subject TEST sync and restores fail-closed
   assert.match(disable, /disable-clinical-one-sync\.mjs/);
   assert.match(disableApi, /enabled:\s*false/);
   assert.match(disableApi, /apiGateEnabled\s*!==\s*false/);
+  assert.match(disableApi, /clinicalOneSyncConfiguration\.updateMany/);
+  assert.match(disableApi, /remainingEnabled\s*!==\s*0/);
   assert.match(disableApi, /subjectDataDeleted:\s*false/);
+  assert.doesNotMatch(
+    disableApi,
+    /admin@zero2\.local|DEMO_USER_PASSWORD|\/auth\/login/,
+  );
   assert.doesNotMatch(disableApi, /console\.(?:log|error)|accessToken\s*[,}]/);
 
   assert.equal(
@@ -775,7 +893,10 @@ test('web lockfile retains the cross-platform optional dependency graph required
 });
 
 test('backend Docker dependency stage provides the Prisma schema before npm postinstall', async () => {
-  const source = await readFile(join(projectRoot, 'Dockerfile'), 'utf8');
+  const [source, dockerIgnore] = await Promise.all([
+    readFile(join(projectRoot, 'Dockerfile'), 'utf8'),
+    readFile(join(projectRoot, '.dockerignore'), 'utf8'),
+  ]);
   const packageCopy = source.indexOf(
     'COPY package.json package-lock.json .npmrc ./',
   );
@@ -789,6 +910,22 @@ test('backend Docker dependency stage provides the Prisma schema before npm post
   assert.ok(schemaCopy > packageCopy);
   assert.ok(dependencyInstall > schemaCopy);
   assert.ok(remainingSourceCopy > dependencyInstall);
+  assert.match(
+    source,
+    /COPY --chown=node:node --from=builder \/app\/scripts\/disable-clinical-one-sync\.mjs \.\/scripts\/disable-clinical-one-sync\.mjs/,
+  );
+  assert.ok(
+    dockerIgnore
+      .split(/\r?\n/)
+      .includes('!scripts/disable-clinical-one-sync.mjs'),
+    'The internal disable script must be present in the Docker build context',
+  );
+});
+
+test('Docker build context excludes nested dependency and build-output directories', async () => {
+  const source = await readFile(join(projectRoot, '.dockerignore'), 'utf8');
+  assert.match(source, /^\*\*\/node_modules$/m);
+  assert.match(source, /^\*\*\/dist$/m);
 });
 
 test('Release Candidate packaging is tied to frozen hashes and reviewed main', async () => {

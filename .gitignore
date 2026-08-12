@@ -10,6 +10,7 @@ build/
 .env
 .env.*
 !.env.example
+CUSTOMER_PROFILE.env
 
 # Logs
 *.log

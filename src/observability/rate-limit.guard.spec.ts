@@ -5,6 +5,7 @@ import { RateLimitPolicy } from './rate-limit.decorator';
 import {
   AUTHENTICATED_WRITE_LIMIT,
   LOGIN_PRINCIPAL_LIMIT,
+  LOGIN_SOURCE_LIMIT,
   RateLimitService,
 } from './rate-limit.service';
 
@@ -13,6 +14,7 @@ function context(input: {
   email?: string;
   userId?: string;
   policy?: RateLimitPolicy;
+  ip?: string;
 }) {
   const headers = new Map<string, string>();
   const request = {
@@ -20,6 +22,7 @@ function context(input: {
     body: input.email === undefined ? {} : { email: input.email },
     user: input.userId ? { id: input.userId, role: 'ADMIN' } : undefined,
     socket: { remoteAddress: '127.0.0.1' },
+    ip: input.ip,
   };
   const response = {
     setHeader: jest.fn((name: string, value: string) => headers.set(name, value)),
@@ -79,5 +82,29 @@ describe('RateLimitGuard', () => {
     const read = context({ method: 'GET', userId: 'user-safe-id' });
     expect(new RateLimitGuard(read.reflector, rateLimits, telemetry as any)
       .canActivate(read.execution)).toBe(true);
+  });
+
+  it('uses the framework-resolved client IP so proxied clients do not share one global login bucket', () => {
+    const rateLimits = new RateLimitService();
+    const telemetry = { recordRateLimitRejection: jest.fn() };
+    const second = context({
+      method: 'POST',
+      email: 'second@example.test',
+      policy: RateLimitPolicy.AUTH_LOGIN,
+      ip: '198.51.100.11',
+    });
+    const secondGuard = new RateLimitGuard(second.reflector, rateLimits, telemetry as any);
+
+    for (let index = 0; index < LOGIN_SOURCE_LIMIT; index += 1) {
+      const first = context({
+        method: 'POST',
+        email: `first-${index}@example.test`,
+        policy: RateLimitPolicy.AUTH_LOGIN,
+        ip: '198.51.100.10',
+      });
+      expect(new RateLimitGuard(first.reflector, rateLimits, telemetry as any)
+        .canActivate(first.execution)).toBe(true);
+    }
+    expect(secondGuard.canActivate(second.execution)).toBe(true);
   });
 });

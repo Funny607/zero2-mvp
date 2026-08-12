@@ -20,9 +20,10 @@ import { PrismaService } from '../prisma.service';
 import { Prisma } from '@prisma/client';
 import {
   ClinicalOneProbeCredentialError,
-  ClinicalOneProbeCredentials,
   loadClinicalOneProbeCredentialFile,
+  type ClinicalOneProbeCredentials,
 } from './clinical-one-probe-credentials';
+import { loadEffectiveClinicalOneCredentials } from './clinical-one.config';
 
 const CREDENTIAL_ENTITY_ID = 'clinical-one-runtime-credentials';
 
@@ -58,19 +59,12 @@ export class ClinicalOneCredentialService {
 
   async status() {
     const featureEnabled = this.featureEnabled();
-    const environmentClientId = process.env.CLINICAL_ONE_CLIENT_ID?.trim() ?? '';
-    const environmentClientSecret =
-      process.env.CLINICAL_ONE_CLIENT_SECRET?.trim() ?? '';
-    const environmentConfigured = Boolean(
-      environmentClientId && environmentClientSecret,
-    );
     const storePath = this.storePath();
     const selectedCredentialFile = process.env.C1_CREDENTIAL_FILE?.trim();
 
-    let storedCredentials: ClinicalOneProbeCredentials | null = null;
     let storedFileState: 'AVAILABLE' | 'MISSING' | 'INVALID' = 'MISSING';
     try {
-      storedCredentials = await loadClinicalOneProbeCredentialFile({
+      await loadClinicalOneProbeCredentialFile({
         repositoryRoot: process.cwd(),
         credentialPath: storePath,
         allowInsideRepository: true,
@@ -87,13 +81,18 @@ export class ClinicalOneCredentialService {
       }
     }
 
-    const configured = environmentConfigured || storedCredentials != null;
-    const clientId = environmentConfigured
-      ? environmentClientId
-      : storedCredentials?.clientId ?? '';
-    const effectiveRuntimeFile =
-      selectedCredentialFile ||
-      (!environmentConfigured && featureEnabled ? storePath : '');
+    let effectiveCredentials: ReturnType<typeof loadEffectiveClinicalOneCredentials> | null = null;
+    try {
+      effectiveCredentials = loadEffectiveClinicalOneCredentials(process.env, {
+        repositoryRoot: process.cwd(),
+      });
+    } catch {
+      effectiveCredentials = null;
+    }
+    const configured = effectiveCredentials !== null;
+    const clientId = effectiveCredentials?.clientId ?? '';
+    const effectiveRuntimeFile = effectiveCredentials?.credentialFile ??
+      selectedCredentialFile ?? '';
     const runtimeFileSelected = Boolean(
       effectiveRuntimeFile &&
         resolve(process.cwd(), effectiveRuntimeFile) === storePath,
@@ -102,11 +101,7 @@ export class ClinicalOneCredentialService {
     return {
       featureEnabled,
       configured,
-      source: environmentConfigured
-        ? 'ENVIRONMENT'
-        : storedCredentials
-          ? 'ADMIN_RUNTIME_FILE'
-          : null,
+      source: effectiveCredentials?.source ?? null,
       maskedClientId: clientId ? maskClientId(clientId) : null,
       credentialFingerprint: clientId
         ? credentialFingerprint(clientId)

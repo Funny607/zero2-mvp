@@ -4,6 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import {
   resolveExternalBackupRoot,
+  validateOperationalClinicalOneProfile,
   validateArchiveEntries,
   validateBackupManifestDocument,
   validateSanitizedRestoreReport,
@@ -115,6 +116,107 @@ test('requires backup roots outside the repository', () => {
   );
   const external = resolveExternalBackupRoot(PROJECT_ROOT, '../zero2-backups');
   assert.equal(path.dirname(external), path.dirname(PROJECT_ROOT));
+});
+
+test('accepts the customer API capability while keeping schedule and test gates off', () => {
+  const controls = validateOperationalClinicalOneProfile({
+    ZERO2_DEPLOYMENT_PROFILE: 'CUSTOMER',
+    NODE_ENV: 'production',
+    ENABLE_API_DOCS: 'false',
+    DEMO_USER_PASSWORD: '',
+    CLINICAL_ONE_CLIENT_ID: '',
+    CLINICAL_ONE_CLIENT_SECRET: '',
+    C1_CREDENTIAL_FILE: '',
+    C1_ADMIN_CREDENTIALS_ENABLED: 'true',
+    C1_API_SYNC_ENABLED: 'true',
+    C1_SYNC_SOURCE: 'API',
+    C1_SYNC_MAPPING_VERSION: 'zero2-test-stage1-1.0.0.37-v6',
+    C1_SYNC_SCHEDULE_ENABLED: 'false',
+    C1_UAT_ACTIVE: 'false',
+    C1_APPROVED_SUBJECT_UAT_ACTIVE: 'false',
+    C1_UAT_APPROVED_SUBJECT_NUMBER: '',
+    C1_LIVE_DEMO_SUBJECT_SCOPE_ACTIVE: 'false',
+    C1_LIVE_DEMO_SUBJECT_NUMBER: '',
+    C1_LIVE_DEMO_SUBJECT_SCOPE_ACKNOWLEDGE: '',
+    C1_SYNC_UAT_ACCEPTANCE_ID: '',
+    C1_SYNC_UAT_ACCEPTANCE_FINGERPRINT: '',
+  });
+  assert.deepEqual(controls, {
+    deploymentProfile: 'CUSTOMER',
+    apiCapability: 'ENABLED',
+    schedule: 'DISABLED',
+    credentialStorage: 'ADMIN_RUNTIME_VOLUME',
+  });
+});
+
+test('rejects unsafe customer test gates, embedded credentials, and a running schedule', () => {
+  const base = {
+    ZERO2_DEPLOYMENT_PROFILE: 'CUSTOMER',
+    NODE_ENV: 'production',
+    ENABLE_API_DOCS: 'false',
+    DEMO_USER_PASSWORD: '',
+    CLINICAL_ONE_CLIENT_ID: '',
+    CLINICAL_ONE_CLIENT_SECRET: '',
+    C1_CREDENTIAL_FILE: '',
+    C1_ADMIN_CREDENTIALS_ENABLED: 'true',
+    C1_API_SYNC_ENABLED: 'true',
+    C1_SYNC_SOURCE: 'API',
+    C1_SYNC_MAPPING_VERSION: 'zero2-test-stage1-1.0.0.37-v6',
+    C1_SYNC_SCHEDULE_ENABLED: 'false',
+    C1_UAT_ACTIVE: 'false',
+    C1_APPROVED_SUBJECT_UAT_ACTIVE: 'false',
+    C1_UAT_APPROVED_SUBJECT_NUMBER: '',
+    C1_LIVE_DEMO_SUBJECT_SCOPE_ACTIVE: 'false',
+    C1_LIVE_DEMO_SUBJECT_NUMBER: '',
+    C1_LIVE_DEMO_SUBJECT_SCOPE_ACKNOWLEDGE: '',
+    C1_SYNC_UAT_ACCEPTANCE_ID: '',
+    C1_SYNC_UAT_ACCEPTANCE_FINGERPRINT: '',
+  };
+  assert.throws(
+    () => validateOperationalClinicalOneProfile({
+      ...base,
+      C1_SYNC_SCHEDULE_ENABLED: 'true',
+    }),
+    /CLINICAL_ONE_SCHEDULE_MUST_BE_DISABLED_AT_PREFLIGHT/,
+  );
+  assert.throws(
+    () => validateOperationalClinicalOneProfile({
+      ...base,
+      C1_UAT_ACTIVE: 'true',
+    }),
+    /CUSTOMER_PROFILE_REQUIRES_C1_UAT_ACTIVE_FALSE/,
+  );
+  assert.throws(
+    () => validateOperationalClinicalOneProfile({
+      ...base,
+      CLINICAL_ONE_CLIENT_SECRET: 'must-not-be-here',
+    }),
+    /CUSTOMER_PROFILE_REQUIRES_CLINICAL_ONE_CLIENT_SECRET_EMPTY/,
+  );
+});
+
+test('retains the disabled API gate for development and UAT operations', () => {
+  assert.deepEqual(
+    validateOperationalClinicalOneProfile({
+      ZERO2_DEPLOYMENT_PROFILE: 'UAT',
+      C1_API_SYNC_ENABLED: 'false',
+      C1_SYNC_SCHEDULE_ENABLED: 'false',
+    }),
+    {
+      deploymentProfile: 'UAT',
+      apiCapability: 'DISABLED',
+      schedule: 'DISABLED',
+      credentialStorage: 'EXTERNAL_FILE_OR_NOT_CONFIGURED',
+    },
+  );
+  assert.throws(
+    () => validateOperationalClinicalOneProfile({
+      ZERO2_DEPLOYMENT_PROFILE: 'UAT',
+      C1_API_SYNC_ENABLED: 'true',
+      C1_SYNC_SCHEDULE_ENABLED: 'false',
+    }),
+    /CLINICAL_ONE_API_GATE_MUST_BE_DISABLED_FOR_NON_CUSTOMER_PROFILE/,
+  );
 });
 
 test('validates exact sensitive backup manifests without credentials', () => {

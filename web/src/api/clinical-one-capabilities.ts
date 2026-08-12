@@ -17,6 +17,16 @@ function readinessCodes(status?: ApiC1Status | null): Set<string> {
   ]);
 }
 
+export function clinicalOneAwaitingCredentials(
+  status?: ApiC1Status | null,
+): boolean {
+  if (!status || status.readiness?.runnable) return false;
+  return (
+    status.readiness?.credentialsConfigured === false &&
+    readinessCodes(status).has('CREDENTIALS_NOT_CONFIGURED')
+  );
+}
+
 /** Separates intentional standby from a broken runtime for status display only. */
 export function clinicalOneRuntimeState(
   status?: ApiC1Status | null,

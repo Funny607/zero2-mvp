@@ -19,8 +19,68 @@ import {
   buildConfigurationDocument,
   configurationChecksum,
 } from '../src/configuration/configuration-document';
+import { getZero2DeploymentProfile } from '../src/common/config/deployment-profile.config';
+import { assertLocalPasswordPolicy } from '../src/modules/auth/password-policy';
 
 const prisma = new PrismaClient();
+
+async function seedBootstrapAdministrator() {
+  const deploymentProfile = getZero2DeploymentProfile();
+  const email = process.env.ZERO2_BOOTSTRAP_ADMIN_EMAIL?.trim().toLowerCase() ?? '';
+  const name = process.env.ZERO2_BOOTSTRAP_ADMIN_NAME?.trim() ?? '';
+  const password = process.env.ZERO2_BOOTSTRAP_ADMIN_PASSWORD ?? '';
+  const supplied = [email, name, password].filter(Boolean).length;
+
+  if (supplied !== 0 && supplied !== 3) {
+    throw new Error(
+      'ZERO2 bootstrap administrator email, name, and password must be supplied together',
+    );
+  }
+
+  if (supplied === 3) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 320) {
+      throw new Error('ZERO2_BOOTSTRAP_ADMIN_EMAIL must be a valid email address');
+    }
+    if (name.length > 120) {
+      throw new Error('ZERO2_BOOTSTRAP_ADMIN_NAME must contain 1 to 120 characters');
+    }
+    assertLocalPasswordPolicy(password);
+    const existing = await prisma.user.findUnique({ where: { email } });
+    if (existing) {
+      if (existing.role !== UserRoleName.ADMIN || !existing.isActive) {
+        throw new Error(
+          'The bootstrap administrator email belongs to an inactive or non-administrator account',
+        );
+      }
+      console.log('Bootstrap administrator already exists; seed left it unchanged.');
+      return;
+    }
+    await prisma.user.create({
+      data: {
+        email,
+        name,
+        role: UserRoleName.ADMIN,
+        passwordHash: await bcrypt.hash(password, 12),
+        isActive: true,
+        mustChangePassword: false,
+        passwordChangedAt: new Date(),
+      },
+    });
+    console.log('Bootstrap administrator created without storing password material.');
+    return;
+  }
+
+  if (deploymentProfile === 'CUSTOMER') {
+    const activeAdministrators = await prisma.user.count({
+      where: { role: UserRoleName.ADMIN, isActive: true },
+    });
+    if (activeAdministrators < 1) {
+      throw new Error(
+        'A fresh CUSTOMER deployment requires the one-time ZERO2 bootstrap administrator',
+      );
+    }
+  }
+}
 
 async function seedDefaultConfiguration() {
   const filePath = join(process.cwd(), 'config', 'default-subject-filters.json');
@@ -99,6 +159,7 @@ async function seedDefaultConfiguration() {
 }
 
 async function main() {
+  await seedBootstrapAdministrator();
   const configuredPassword = process.env.DEMO_USER_PASSWORD?.trim();
   const demoPassword = configuredPassword ||
     (process.env.NODE_ENV === 'production' ? null : 'Password123!');
@@ -138,11 +199,13 @@ async function main() {
     create: { code: 'Z08', name: "Women and Children's Hospital Adelaide Site" },
   });
 
-  await prisma.site.upsert({
-    where: { code: 'PYTEST' },
-    update: { name: 'Pytest Generated Site' },
-    create: { code: 'PYTEST', name: 'Pytest Generated Site' },
-  });
+  if (getZero2DeploymentProfile() !== 'CUSTOMER') {
+    await prisma.site.upsert({
+      where: { code: 'PYTEST' },
+      update: { name: 'Pytest Generated Site' },
+      create: { code: 'PYTEST', name: 'Pytest Generated Site' },
+    });
+  }
 
   const fields = [
     {
@@ -204,7 +267,7 @@ async function main() {
 
   await seedDefaultConfiguration();
 
-  console.log('Seed complete. Demo credentials are controlled by DEMO_USER_PASSWORD.');
+  console.log('Seed complete. Customer deployments contain no generated demo accounts.');
 }
 
 main()

@@ -86,7 +86,9 @@ export class RateLimitGuard implements CanActivate {
   }
 
   private sourceKey(request: Request) {
-    return request.socket?.remoteAddress || 'unknown-source';
+    // Express derives `ip` only through the explicitly configured trusted
+    // proxy chain. Never read X-Forwarded-For directly here.
+    return request.ip || request.socket?.remoteAddress || 'unknown-source';
   }
 
   private applyHeaders(response: Response, decision: RateLimitDecision) {

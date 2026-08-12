@@ -67,6 +67,10 @@ function hash(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value), 'utf8').digest('hex');
 }
 
+function subjectReference(c1SubjectId: string): string {
+  return createHash('sha256').update(c1SubjectId, 'utf8').digest('hex');
+}
+
 function validDate(value: Date | null | undefined): boolean {
   return value === null || value === undefined || !Number.isNaN(value.getTime());
 }
@@ -168,6 +172,50 @@ export class ClinicalOneSyncPersistenceService {
         unchangedSnapshots: Math.max(0, counters.unchanged),
       },
     });
+  }
+
+  async selectSubjectsForAttempt(
+    jobId: string,
+    attemptNumber: number,
+    discoveredSubjectIds: string[],
+  ): Promise<{ subjectIds: string[]; retrySelectionApplied: boolean }> {
+    if (attemptNumber <= 1 || discoveredSubjectIds.length === 0) {
+      return {
+        subjectIds: discoveredSubjectIds,
+        retrySelectionApplied: false,
+      };
+    }
+    const previousSubjectErrors =
+      await this.prisma.clinicalOneSyncErrorRecord.findMany({
+        where: {
+          run: { jobId },
+          attemptNumber: attemptNumber - 1,
+          subjectReference: { not: null },
+        },
+        select: { subjectReference: true, retryable: true },
+      });
+    if (previousSubjectErrors.length === 0) {
+      return {
+        subjectIds: discoveredSubjectIds,
+        retrySelectionApplied: false,
+      };
+    }
+
+    const retryabilityByReference = new Map<string, boolean>();
+    for (const error of previousSubjectErrors) {
+      if (!error.subjectReference) continue;
+      retryabilityByReference.set(
+        error.subjectReference,
+        (retryabilityByReference.get(error.subjectReference) ?? true) &&
+          error.retryable,
+      );
+    }
+    return {
+      subjectIds: discoveredSubjectIds.filter((c1SubjectId) =>
+        retryabilityByReference.get(subjectReference(c1SubjectId)),
+      ),
+      retrySelectionApplied: true,
+    };
   }
 
   async renewLease(cursorId: string, jobId: string, now = new Date()): Promise<void> {
@@ -361,9 +409,7 @@ export class ClinicalOneSyncPersistenceService {
         attemptNumber: Math.max(1, Math.trunc(attemptNumber)),
         phase,
         subjectReference: options.c1SubjectId
-          ? createHash('sha256')
-              .update(options.c1SubjectId, 'utf8')
-              .digest('hex')
+          ? subjectReference(options.c1SubjectId)
           : null,
         errorCode: safeCode,
         retryable: options.retryable ?? false,

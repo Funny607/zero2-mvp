@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -13,12 +14,14 @@ import {
   ClinicalOneSyncSource,
   JobStatus,
   Prisma,
+  WorkerRuntimeStatus,
 } from '@prisma/client';
 import { Permission, ROLE_PERMISSIONS } from '../common/auth/permission';
 import {
   getJobMaxAttempts,
   getJobRetryDelaySeconds,
   getJobStaleAfterSeconds,
+  getWorkerHealthStaleAfterSeconds,
 } from '../common/config/job.config';
 import { isClinicalOneApiSyncEnabled } from '../common/config/clinical-one-api-source.config';
 import {
@@ -168,6 +171,7 @@ export class JobQueueService {
     execution?: ClinicalOneSyncExecution;
     trigger?: ClinicalOneSyncTrigger;
     source?: ClinicalOneSyncSource;
+    rejectWhenActive?: boolean;
   }) {
     const source = options.source ?? ClinicalOneSyncSource.FIXTURE;
     if (
@@ -197,6 +201,30 @@ export class JobQueueService {
     const dedupeKey = `c1:${payload.execution}:${payload.source}:${payload.studyId}:${payload.mode}:${payload.windowStart}:${payload.windowEnd}:${payload.mappingVersion}`;
 
     return this.prisma.$transaction(async (transaction) => {
+      const lockKey = `clinical-one-active-job:${payload.studyId}:${payload.mode}`;
+      await transaction.$queryRaw`
+        SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))::text
+      `;
+      const activeJob = await transaction.backgroundJob.findFirst({
+        where: {
+          type: BackgroundJobType.C1_INCREMENTAL_SYNC,
+          status: {
+            in: [JobStatus.PENDING, JobStatus.RUNNING, JobStatus.RETRY_WAIT],
+          },
+          c1SyncRun: {
+            is: { studyId: payload.studyId, mode: payload.mode },
+          },
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      });
+      if (activeJob) {
+        if (options.rejectWhenActive) {
+          throw new ConflictException(
+            'A Clinical One sync is already queued or running',
+          );
+        }
+        return activeJob;
+      }
       const job = await transaction.backgroundJob.upsert({
         where: { dedupeKey },
         update: {},
@@ -335,6 +363,24 @@ export class JobQueueService {
       },
       data: { heartbeatAt: now },
     });
+  }
+
+  async heartbeatLease(jobId: string, workerId: string): Promise<boolean> {
+    const now = new Date();
+    const updated = await this.prisma.backgroundJob.updateMany({
+      where: { id: jobId, status: JobStatus.RUNNING, lockedBy: workerId },
+      data: { heartbeatAt: now },
+    });
+    if (updated.count === 0) return false;
+    await this.prisma.jobAttempt.updateMany({
+      where: {
+        jobId,
+        workerId,
+        status: JobStatus.RUNNING,
+      },
+      data: { heartbeatAt: now },
+    });
+    return true;
   }
 
   async complete(
@@ -476,6 +522,9 @@ export class JobQueueService {
     const cutoff = new Date(
       Date.now() - getJobStaleAfterSeconds() * 1000,
     );
+    const workerCutoff = new Date(
+      Date.now() - getWorkerHealthStaleAfterSeconds() * 1000,
+    );
     const staleJobs = await this.prisma.backgroundJob.findMany({
       where: {
         status: JobStatus.RUNNING,
@@ -487,7 +536,7 @@ export class JobQueueService {
     });
     let recovered = 0;
     for (const job of staleJobs) {
-      const changed = await this.recoverStaleJob(job, cutoff);
+      const changed = await this.recoverStaleJob(job, cutoff, workerCutoff);
       if (changed) recovered += 1;
     }
     return recovered;
@@ -498,8 +547,36 @@ export class JobQueueService {
       const current = await transaction.backgroundJob.findUnique({ where: { id } });
       if (!current) throw new NotFoundException('Background job not found');
       this.assertRetryPermission(current.type, user);
+      if (
+        current.status !== JobStatus.FAILED &&
+        current.status !== JobStatus.CANCELLED
+      ) {
+        throw new BadRequestException('Only failed or cancelled jobs can be retried');
+      }
       if (current.type === BackgroundJobType.C1_INCREMENTAL_SYNC) {
         const payload = parseClinicalOneSyncJobPayload(current.payloadJson);
+        const lockKey = `clinical-one-active-job:${payload.studyId}:${payload.mode}`;
+        await transaction.$queryRaw`
+          SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))::text::text
+        `;
+        const activeJob = await transaction.backgroundJob.findFirst({
+          where: {
+            id: { not: current.id },
+            type: BackgroundJobType.C1_INCREMENTAL_SYNC,
+            status: {
+              in: [JobStatus.PENDING, JobStatus.RUNNING, JobStatus.RETRY_WAIT],
+            },
+            c1SyncRun: {
+              is: { studyId: payload.studyId, mode: payload.mode },
+            },
+          },
+          select: { id: true },
+        });
+        if (activeJob) {
+          throw new ConflictException(
+            'A Clinical One sync is already queued or running',
+          );
+        }
         if (payload.source === ClinicalOneSyncSource.API) {
           if (!this.uatAcceptanceProvider) {
             throw new ServiceUnavailableException(
@@ -518,12 +595,6 @@ export class JobQueueService {
             );
           }
         }
-      }
-      if (
-        current.status !== JobStatus.FAILED &&
-        current.status !== JobStatus.CANCELLED
-      ) {
-        throw new BadRequestException('Only failed or cancelled jobs can be retried');
       }
       const job = await transaction.backgroundJob.update({
         where: { id },
@@ -571,15 +642,33 @@ export class JobQueueService {
     });
   }
 
-  private recoverStaleJob(job: BackgroundJob, cutoff: Date): Promise<boolean> {
+  private recoverStaleJob(
+    job: BackgroundJob,
+    cutoff: Date,
+    workerCutoff: Date,
+  ): Promise<boolean> {
     const retry = job.attemptCount < job.maxAttempts;
     const status = retry ? JobStatus.RETRY_WAIT : JobStatus.FAILED;
     const now = new Date();
     return this.prisma.$transaction(async (transaction) => {
+      if (job.lockedBy) {
+        const liveOwner = await transaction.workerHeartbeat.findFirst({
+          where: {
+            workerId: job.lockedBy,
+            currentJobId: job.id,
+            status: WorkerRuntimeStatus.PROCESSING,
+            stoppedAt: null,
+            heartbeatAt: { gte: workerCutoff },
+          },
+          select: { instanceId: true },
+        });
+        if (liveOwner) return false;
+      }
       const changed = await transaction.backgroundJob.updateMany({
         where: {
           id: job.id,
           status: JobStatus.RUNNING,
+          lockedBy: job.lockedBy,
           OR: [
             { heartbeatAt: { lt: cutoff } },
             { heartbeatAt: null, lockedAt: { lt: cutoff } },

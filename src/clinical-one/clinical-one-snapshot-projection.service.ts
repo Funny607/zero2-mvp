@@ -45,6 +45,8 @@ const PRESENCE_ONLY_FIELD_KEYS = new Set([
   'patient_state_recorded',
   'patient_postcode_recorded',
 ]);
+const UNKNOWN_SITE_CODE = 'UNKNOWN';
+const UNKNOWN_SITE_NAME = 'Unknown Clinical One site';
 
 type SnapshotWithObservations = ClinicalOneSubjectSnapshot & {
   observations: ClinicalOneSnapshotObservation[];
@@ -345,8 +347,14 @@ export class ClinicalOneSnapshotProjectionService {
         select: { id: true, subjectNumber: true, c1SubjectId: true },
       });
     }
+    const unknownSite = await transaction.site.upsert({
+      where: { code: UNKNOWN_SITE_CODE },
+      update: {},
+      create: { code: UNKNOWN_SITE_CODE, name: UNKNOWN_SITE_NAME },
+      select: { id: true },
+    });
     return transaction.subject.create({
-      data: identity,
+      data: { ...identity, siteId: unknownSite.id },
       select: { id: true, subjectNumber: true, c1SubjectId: true },
     });
   }

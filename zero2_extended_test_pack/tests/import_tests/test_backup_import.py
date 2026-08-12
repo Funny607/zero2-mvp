@@ -55,15 +55,26 @@ def test_async_backup_import_returns_batch_and_can_be_polled(admin_client, make_
 
 
 @pytest.mark.import_test
-def test_dirty_csv_returns_partial_success_not_server_error(admin_client, make_csv, run_id):
+def test_dirty_csv_is_rejected_atomically_not_server_error(
+    admin_client, make_csv, run_id
+):
     prefix = f"DIRTY-PYTEST-{run_id}"
     csv_path = make_csv(prefix, rows=3, dirty=True)
 
     response = upload_csv(admin_client, csv_path)
     assert response.status_code in (200, 201), response.text
     body = response.json()
-    assert body["status"] in ("SUCCESS", "PARTIAL_SUCCESS")
-    assert body["failedRows"] >= 1
+    assert body["status"] == "FAILED", body
+    assert body["totalRows"] == 4, body
+    assert body["insertedRows"] == 0, body
+    assert body["updatedRows"] == 0, body
+    assert body["failedRows"] == body["totalRows"], body
+
+    subjects = admin_client.get(
+        f"/api/subjects?page=1&pageSize=10&search={prefix}&showHidden=true"
+    )
+    assert subjects.status_code == 200, subjects.text
+    assert subjects.json()["data"] == [], subjects.text
 
 
 @pytest.mark.import_test

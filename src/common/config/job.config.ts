@@ -61,5 +61,11 @@ export const getJobMaxAttempts = (environment = process.env) =>
 export const getJobRetryDelaySeconds = (environment = process.env) =>
   integerSetting('JOB_RETRY_DELAY_SECONDS', 10, 1, 3600, environment);
 
-export const getImportConcurrency = (environment = process.env) =>
-  integerSetting('IMPORT_CONCURRENCY', 8, 1, 32, environment);
+export const getImportTransactionTimeoutMs = (environment = process.env) =>
+  integerSetting(
+    'IMPORT_TRANSACTION_TIMEOUT_MS',
+    10 * 60 * 1000,
+    30_000,
+    60 * 60 * 1000,
+    environment,
+  );

@@ -12,7 +12,7 @@
     "database": "POSTGRESQL_16"
   },
   "capabilities": [
-    "FAIL_CLOSED_PREFLIGHT",
+    "DEPLOYMENT_PROFILE_AWARE_PREFLIGHT",
     "CURRENT_SOURCE_DEPLOY_OR_UPDATE",
     "QUIESCED_DATABASE_AND_UPLOAD_BACKUP",
     "SHA256_BACKUP_MANIFEST",
@@ -26,6 +26,7 @@
     "backupClassification": "SENSITIVE_LOCAL_BACKUP",
     "credentialFileIncluded": false,
     "clinicalOneCheckedInRuntime": "FAIL_CLOSED",
+    "clinicalOneCustomerRuntime": "API_CAPABILITY_ENABLED_SCHEDULE_STOPPED_TEST_GATES_DISABLED",
     "existingDockerVolumeDeletion": "FORBIDDEN",
     "inPlaceDatabaseRestore": "FORBIDDEN",
     "isolatedRestoreRequired": true,

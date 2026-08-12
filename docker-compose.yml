@@ -39,6 +39,10 @@ services:
     restart: "no"
     env_file:
       - .env
+    environment:
+      ZERO2_BOOTSTRAP_ADMIN_EMAIL: "${ZERO2_BOOTSTRAP_ADMIN_EMAIL:-}"
+      ZERO2_BOOTSTRAP_ADMIN_NAME: "${ZERO2_BOOTSTRAP_ADMIN_NAME:-}"
+      ZERO2_BOOTSTRAP_ADMIN_PASSWORD: "${ZERO2_BOOTSTRAP_ADMIN_PASSWORD:-}"
     depends_on:
       db:
         condition: service_healthy
@@ -61,6 +65,7 @@ services:
       - zero2_runtime_secrets:/run/zero2-secrets
     environment:
       C1_ADMIN_CREDENTIAL_STORE: "${C1_ADMIN_CREDENTIAL_STORE:-/run/zero2-secrets/clinical_one.json}"
+      TRUSTED_PROXY_CIDRS: "${TRUSTED_PROXY_CIDRS:-172.30.0.10/32}"
     logging: *zero2-logging
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${API_PORT:-3000}:3000"
@@ -114,6 +119,9 @@ services:
     logging: *zero2-logging
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${WEB_PORT:-8080}:8080"
+    networks:
+      default:
+        ipv4_address: "${WEB_PROXY_IP:-172.30.0.10}"
     healthcheck:
       test: ["CMD-SHELL", "wget --quiet --spider http://127.0.0.1:8080/web-health || exit 1"]
       interval: 10s
@@ -125,3 +133,9 @@ volumes:
   zero2_pgdata:
   zero2_uploads:
   zero2_runtime_secrets:
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: "${DOCKER_NETWORK_SUBNET:-172.30.0.0/24}"

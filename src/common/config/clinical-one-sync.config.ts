@@ -5,6 +5,10 @@ import {
   ClinicalOneMode,
 } from '../../clinical-one/clinical-one.types';
 import { isClinicalOneScheduleInterval } from './clinical-one-schedule.constants';
+import {
+  isCustomerDeploymentProfile,
+  ZERO2_CUSTOMER_MAPPING_VERSION,
+} from './deployment-profile.config';
 
 const ZERO2_STUDY_ID = '6CB2D67E502542918EEE047B62361193';
 const ZERO2_DRAFT_MAPPING_VERSION = 'zero2-test-stage1-1.0.0.37-v1';
@@ -103,7 +107,9 @@ export function getClinicalOneControlPlaneDefaults(
     environment.C1_SYNC_MAPPING_VERSION?.trim() ||
     (source === ClinicalOneSyncSource.FIXTURE
       ? 'fixture-v1'
-      : ZERO2_DRAFT_MAPPING_VERSION);
+      : isCustomerDeploymentProfile(environment)
+        ? ZERO2_CUSTOMER_MAPPING_VERSION
+        : ZERO2_DRAFT_MAPPING_VERSION);
   if (!MAPPING_VERSION_PATTERN.test(mappingVersion)) {
     throw new Error('C1_SYNC_MAPPING_VERSION is invalid');
   }

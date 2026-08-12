@@ -6,6 +6,11 @@ import {
   controlledClinicalOneApprovedSubjectUatState,
   controlledClinicalOneUatState,
 } from '../common/config/clinical-one-uat.config';
+import {
+  customerProfileSafetyViolations,
+  getZero2DeploymentProfile,
+  type Zero2DeploymentProfile,
+} from '../common/config/deployment-profile.config';
 import { ClinicalOneSyncError } from './clinical-one.errors';
 import {
   ClinicalOneUatAcceptanceDocument,
@@ -28,6 +33,7 @@ export const CLINICAL_ONE_UAT_ACCEPTANCE_DIRECTORY = resolve(
 );
 
 export interface ClinicalOneUatAcceptanceState {
+  executionPolicy: Zero2DeploymentProfile;
   accepted: boolean;
   controlledUat: boolean;
   acceptanceId: string | null;
@@ -70,8 +76,12 @@ function selected(environment: NodeJS.ProcessEnv, name: string): string {
   return environment[name]?.trim() ?? '';
 }
 
-function rejected(reason: string): ClinicalOneUatAcceptanceState {
+function rejected(
+  reason: string,
+  executionPolicy: Zero2DeploymentProfile = 'UAT',
+): ClinicalOneUatAcceptanceState {
   return {
+    executionPolicy,
     accepted: false,
     controlledUat: false,
     acceptanceId: null,
@@ -141,6 +151,29 @@ export class ClinicalOneUatAcceptanceProvider {
     environment: NodeJS.ProcessEnv = process.env,
     directory = CLINICAL_ONE_UAT_ACCEPTANCE_DIRECTORY,
   ): Promise<ClinicalOneUatAcceptanceState> {
+    const executionPolicy = getZero2DeploymentProfile(environment);
+    if (executionPolicy === 'CUSTOMER') {
+      const violations = customerProfileSafetyViolations(environment);
+      if (violations.length > 0) {
+        return rejected('CUSTOMER_PROFILE_CONFIGURATION_INVALID', 'CUSTOMER');
+      }
+      return {
+        executionPolicy: 'CUSTOMER',
+        accepted: true,
+        controlledUat: false,
+        acceptanceId: null,
+        fingerprint: null,
+        reason: null,
+        authorizations: {
+          manualIncrementalTestSync: true,
+          manualFullTestSync: true,
+          manualReprocessTestSync: true,
+          automaticTestSync: true,
+          productionSync: true,
+        },
+      };
+    }
+
     const approvedSubject =
       controlledClinicalOneApprovedSubjectUatState(environment);
     if (approvedSubject.requested) {
@@ -148,9 +181,11 @@ export class ClinicalOneUatAcceptanceProvider {
         return rejected(
           approvedSubject.reason ??
             'APPROVED_SUBJECT_UAT_CONFIGURATION_INVALID',
+          executionPolicy,
         );
       }
       return {
+        executionPolicy,
         accepted: true,
         controlledUat: true,
         acceptanceId: null,
@@ -164,9 +199,11 @@ export class ClinicalOneUatAcceptanceProvider {
       if (!controlled.valid) {
         return rejected(
           controlled.reason ?? 'CONTROLLED_UAT_CONFIGURATION_INVALID',
+          executionPolicy,
         );
       }
       return {
+        executionPolicy,
         accepted: true,
         controlledUat: true,
         acceptanceId: null,
@@ -182,10 +219,10 @@ export class ClinicalOneUatAcceptanceProvider {
       'C1_SYNC_UAT_ACCEPTANCE_FINGERPRINT',
     );
     if (!acceptanceId && !expectedFingerprint) {
-      return rejected('UAT_ACCEPTANCE_NOT_CONFIGURED');
+      return rejected('UAT_ACCEPTANCE_NOT_CONFIGURED', executionPolicy);
     }
     if (!acceptanceId || !expectedFingerprint) {
-      return rejected('UAT_ACCEPTANCE_INVALID');
+      return rejected('UAT_ACCEPTANCE_INVALID', executionPolicy);
     }
 
     try {
@@ -195,6 +232,7 @@ export class ClinicalOneUatAcceptanceProvider {
         directory,
       );
       return {
+        executionPolicy,
         accepted: true,
         controlledUat: false,
         acceptanceId: loaded.document.acceptanceId,
@@ -203,7 +241,7 @@ export class ClinicalOneUatAcceptanceProvider {
         authorizations: { ...loaded.document.authorizations },
       };
     } catch {
-      return rejected('UAT_ACCEPTANCE_INVALID');
+      return rejected('UAT_ACCEPTANCE_INVALID', executionPolicy);
     }
   }
 
@@ -213,6 +251,15 @@ export class ClinicalOneUatAcceptanceProvider {
       throw new ClinicalOneSyncError(
         state.reason ?? 'UAT_ACCEPTANCE_NOT_CONFIGURED',
       );
+    }
+    if (state.executionPolicy === 'CUSTOMER') {
+      if (
+        payload.trigger === 'SCHEDULED' &&
+        payload.execution !== ClinicalOneSyncExecution.INCREMENTAL
+      ) {
+        throw new ClinicalOneSyncError('AUTOMATIC_SCHEDULE_INVALID_EXECUTION');
+      }
+      return;
     }
     if (
       payload.studyId !== ZERO2_STUDY_ID ||

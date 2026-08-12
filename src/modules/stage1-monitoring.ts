@@ -208,14 +208,14 @@ function currentRowKey(row: any): string {
   ].join('|');
 }
 
-/** Replays C1 CREATED/UPDATED/REMOVED rows into the current active snapshot. */
+/** Replays C1 create/update/delete rows into the current active snapshot. */
 export function reduceToActiveC1Rows(rows: any[]): any[] {
   const current = new Map<string, any>();
   for (const row of [...rows].sort((left, right) => rowOrder(left) - rowOrder(right))) {
     const key = currentRowKey(row);
     if (!text(row?.['Question Label'])) continue;
     const change = normalized(row?.['Type of Change']);
-    if (change === 'removed' || change === 'cleared') current.delete(key);
+    if (['removed', 'cleared', 'deleted'].includes(change)) current.delete(key);
     else current.set(key, row);
   }
   return [...current.values()];

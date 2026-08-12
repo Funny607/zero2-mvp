@@ -106,7 +106,7 @@ describe('Clinical One configuration', () => {
         C1_ADMIN_CREDENTIALS_ENABLED: 'false',
         C1_ADMIN_CREDENTIAL_STORE: credentialPath,
       }),
-    ).toThrow('CLINICAL_ONE_CLIENT_ID must be configured');
+    ).toThrow('Clinical One credentials must be configured');
   });
 
   it('rejects ambiguous runtime credential sources without exposing either value', () => {

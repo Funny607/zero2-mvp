@@ -39,6 +39,15 @@ export class ApiClinicalOneSyncSource implements ClinicalOneSyncSourceAdapter {
     private readonly uatAcceptanceProvider: ClinicalOneUatAcceptanceProvider,
   ) {}
 
+  beginJob(payload: ClinicalOneSyncJobPayload): void {
+    this.disposeClient();
+    this.clientContext = `${payload.studyId}:${payload.mode}`;
+  }
+
+  endJob(): void {
+    this.disposeClient();
+  }
+
   async discoverSubjectIds(
     payload: ClinicalOneSyncJobPayload,
   ): Promise<string[]> {
@@ -144,14 +153,20 @@ export class ApiClinicalOneSyncSource implements ClinicalOneSyncSourceAdapter {
 
   private clientFor(payload: ClinicalOneSyncJobPayload): ClinicalOneClient {
     const context = `${payload.studyId}:${payload.mode}`;
+    if (this.clientContext && this.clientContext !== context) {
+      throw new ClinicalOneSyncError('CLIENT_CONTEXT_MISMATCH');
+    }
     if (this.client) {
-      if (this.clientContext !== context) {
-        throw new ClinicalOneSyncError('CLIENT_CONTEXT_MISMATCH');
-      }
       return this.client;
     }
     this.client = this.clientFactory.createFor(payload.studyId, payload.mode);
     this.clientContext = context;
     return this.client;
+  }
+
+  private disposeClient(): void {
+    this.client?.dispose?.();
+    this.client = undefined;
+    this.clientContext = undefined;
   }
 }

@@ -6,6 +6,7 @@ import {
   JobStatus,
   ValueType,
 } from '@prisma/client';
+import { createHash } from 'node:crypto';
 import { ClinicalOneConfigError, ClinicalOneSyncError } from './clinical-one.errors';
 import { ClinicalOneSyncPersistenceService } from './clinical-one-sync.persistence';
 import {
@@ -304,6 +305,47 @@ describe('ClinicalOneSyncPersistenceService cursor lifecycle', () => {
       subjectReference: expect.stringMatching(/^[a-f0-9]{64}$/),
     });
     expect(JSON.stringify(data)).not.toContain(c1SubjectId);
+  });
+
+  it('selects only retryable hashed subject references on a later attempt', async () => {
+    const retryableSubjectId = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+    const terminalSubjectId = 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB';
+    const reference = (subjectId: string) =>
+      createHash('sha256').update(subjectId, 'utf8').digest('hex');
+    const prisma = {
+      clinicalOneSyncErrorRecord: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            subjectReference: reference(retryableSubjectId),
+            retryable: true,
+          },
+          {
+            subjectReference: reference(terminalSubjectId),
+            retryable: false,
+          },
+        ]),
+      },
+    };
+    const service = new ClinicalOneSyncPersistenceService(prisma as any);
+
+    await expect(
+      service.selectSubjectsForAttempt('job-1', 2, [
+        retryableSubjectId,
+        terminalSubjectId,
+        'CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC',
+      ]),
+    ).resolves.toEqual({
+      subjectIds: [retryableSubjectId],
+      retrySelectionApplied: true,
+    });
+    expect(prisma.clinicalOneSyncErrorRecord.findMany).toHaveBeenCalledWith({
+      where: {
+        run: { jobId: 'job-1' },
+        attemptNumber: 1,
+        subjectReference: { not: null },
+      },
+      select: { subjectReference: true, retryable: true },
+    });
   });
 
   it('acquires a study/mode lease and detects an already-covered window', async () => {

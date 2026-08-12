@@ -2,9 +2,13 @@ import {
   ClinicalOneSyncExecution,
   ClinicalOneSyncSource,
 } from '@prisma/client';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import draftMappingJson from '../../config/clinical-one/zero2-test-stage1-1.0.0.37-v3.json';
 import { ApiClinicalOneSyncSource } from './api-clinical-one-sync.source';
 import { ClinicalOneSyncError } from './clinical-one.errors';
+import { loadEffectiveClinicalOneCredentials } from './clinical-one.config';
 import {
   clinicalOneMappingAssociationVisitIds,
   clinicalOneMappingItemIds,
@@ -106,6 +110,53 @@ describe('ApiClinicalOneSyncSource', () => {
     });
     expect(mappingProvider.get).not.toHaveBeenCalled();
     expect(clientFactory.createFor).not.toHaveBeenCalled();
+  });
+
+  it('reloads credentials A to B between jobs and rejects deletion without reusing A', async () => {
+    const sandbox = await mkdtemp(join(tmpdir(), 'zero2-c1-rotation-'));
+    const credentialFile = join(sandbox, 'credentials', 'clinical_one.json');
+    await mkdir(join(sandbox, 'credentials'), { recursive: true });
+    process.env.C1_CREDENTIAL_FILE = credentialFile;
+    delete process.env.CLINICAL_ONE_CLIENT_ID;
+    delete process.env.CLINICAL_ONE_CLIENT_SECRET;
+    delete process.env.C1_ADMIN_CREDENTIALS_ENABLED;
+    process.env.C1_API_SYNC_ENABLED = 'true';
+    const loadedClientIds: string[] = [];
+    const disposed: string[] = [];
+    const clientFactory = {
+      createFor: jest.fn(() => {
+        const credentials = loadEffectiveClinicalOneCredentials(process.env);
+        loadedClientIds.push(credentials.clientId);
+        return {
+          dispose: () => disposed.push(credentials.clientId),
+          getIncrementalSubjectEvents: jest.fn().mockResolvedValue({ events: [] }),
+        };
+      }),
+    };
+    const source = new ApiClinicalOneSyncSource(
+      clientFactory as any,
+      provider() as any,
+      uatAcceptance() as any,
+    );
+
+    try {
+      await writeFile(credentialFile, JSON.stringify({ clientId: 'client-A', clientSecret: 'secret-A' }), 'utf8');
+      source.beginJob(payload);
+      await source.discoverSubjectIds(payload);
+      await writeFile(credentialFile, JSON.stringify({ clientId: 'client-B', clientSecret: 'secret-B' }), 'utf8');
+      source.beginJob(payload);
+      await source.discoverSubjectIds(payload);
+      await rm(credentialFile);
+
+      source.beginJob(payload);
+      await expect(source.discoverSubjectIds(payload)).rejects.toThrow();
+      expect(loadedClientIds).toEqual(['client-A', 'client-B']);
+      expect(disposed).toEqual(['client-A', 'client-B']);
+      expect(clientFactory.createFor).toHaveBeenCalledTimes(3);
+    } finally {
+      source.endJob();
+      await rm(sandbox, { recursive: true, force: true });
+    }
   });
 
   it('stops before credential loading when the mapping remains draft', async () => {

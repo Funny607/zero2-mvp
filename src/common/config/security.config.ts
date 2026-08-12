@@ -1,3 +1,5 @@
+import { isIP } from 'node:net';
+
 const INSECURE_JWT_SECRETS = new Set([
   'change-me',
   'change-me-in-real-env',
@@ -36,6 +38,33 @@ export function getCorsOrigins(environment = process.env): string[] {
     throw new Error('CORS_ORIGIN cannot use * when credentialed requests are enabled');
   }
   return [...new Set(origins)];
+}
+
+export function getTrustedProxyCidrs(environment = process.env): string[] {
+  const values = (environment.TRUSTED_PROXY_CIDRS ?? '')
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean);
+
+  for (const value of values) {
+    const [address, prefix, extra] = value.split('/');
+    const version = isIP(address);
+    const maxPrefix = version === 4 ? 32 : version === 6 ? 128 : 0;
+    const prefixNumber = prefix === undefined ? maxPrefix : Number(prefix);
+    if (
+      extra !== undefined ||
+      version === 0 ||
+      !Number.isInteger(prefixNumber) ||
+      prefixNumber < 0 ||
+      prefixNumber > maxPrefix
+    ) {
+      throw new Error(
+        'TRUSTED_PROXY_CIDRS must contain comma-separated IP addresses or CIDR ranges',
+      );
+    }
+  }
+
+  return [...new Set(values)];
 }
 
 export function getJwtExpiresIn(environment = process.env): number {
