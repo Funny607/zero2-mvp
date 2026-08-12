@@ -155,11 +155,12 @@ mapping on `v1`, `C1_API_SYNC_ENABLED=false`, and
 the API and worker containers for one acknowledged bounded run, then recreates
 them from the base Compose file. Successful UAT, acceptance-record creation,
 and explicit activation remain separate decisions.
-`docker-compose.c1-manual-test.yml` is the explicit activation profile: it
-mounts the external credential JSON as a Docker secret, pins the accepted
-record/fingerprint, and boots with scheduling false. The live activation script
-then selects v6, waits for a verified real FULL sync and sensitive API
-projection, and finally enables the persisted 60-minute schedule.
+`docker-compose.c1-all-subject-test.yml` is the current explicit TEST activation
+profile. It mounts the external credential JSON as a Docker secret, pins the
+accepted record/fingerprint, selects v6, and boots with scheduling false. The
+activation script starts no synchronization and never enables the persisted
+schedule. FULL, INCREMENTAL, REPROCESS, and schedule changes remain deliberate
+authorised UI/API operations.
 
 ## Persistent configuration
 
@@ -203,28 +204,29 @@ customer-authorised direct source field allowlist.
 The schedule API, environment parser, database constraint, and both UI pages
 accept only the approved 10, 30, or 60 minute intervals.
 
-## Customer-authorised live TEST activation
+## Customer-authorised all-subject TEST activation
 
 After a real v6 normal-incremental or approved-subject `PASS` report has been
 accepted, run:
 
 ```powershell
 Set-Location "C:\Users\Lu\Downloads\zero2-mvp"
-.\scripts\enable-clinical-one-live-demo.ps1 -AcceptanceId <acceptance-id>
+.\scripts\enable-clinical-one-manual-ui-sync.ps1 -AcceptanceId <acceptance-id>
 ```
 
 The script validates the immutable acceptance record, checks that the
-credential file is outside the repository, refreshes the base stack, mounts
-the file as a Docker secret, completes and validates a real FULL sync, verifies
-the administrator sensitive source projection, and enables 60-minute automatic
-incremental sync. It never prints credential or subject values. To disable the
-schedule, remove the secret mount, and restore the base gates:
+credential file is outside the repository, refreshes the base stack, refuses
+activation while another TEST sync is active, disables the durable schedule,
+and mounts the file as a Docker secret for the all-subject TEST runtime. It
+never starts a sync or prints credential or subject values. To remove the
+secret mount, disable the schedule, and restore the base gates:
 
 ```powershell
-.\scripts\disable-clinical-one-live-demo.ps1
+.\scripts\disable-clinical-one-manual-ui-sync.ps1
 ```
 
-See `docs/CLINICAL_ONE_LIVE_DEMO.md` for the complete Windows sequence.
+See `docs/CLINICAL_ONE_SCRIPT_MIGRATION.md` for the current and compatibility
+entry points.
 
 ## Docker/PostgreSQL acceptance
 

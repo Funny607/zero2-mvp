@@ -32,6 +32,7 @@ administrator-managed runtime credentials.
 - [Backend API reference](docs/API_REFERENCE.md)
 - [Administrator audit logs, job logs, filter deletion, and Clinical One credentials](docs/ADMIN_RUNTIME_MANAGEMENT.md)
 - [Clinical One Windows BAT synchronization control](docs/CLINICAL_ONE_BAT_CONTROL.md)
+- [Clinical One current and legacy script migration](docs/CLINICAL_ONE_SCRIPT_MIGRATION.md)
 - [Code-audit handoff, preserved behaviour, and remaining approvals](docs/CODE_AUDIT_HANDOFF.md)
 - [Phase 1 backend foundation, database bootstrap, and CI](docs/PHASE1_BACKEND_FOUNDATION.md)
 - [Phase 2 Stage 1 backend completion](docs/PHASE2_STAGE1_BACKEND.md)
